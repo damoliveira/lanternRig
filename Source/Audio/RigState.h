@@ -1,0 +1,552 @@
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+
+namespace worship
+{
+
+enum class AmpMode : int
+{
+    NAM      = 0,
+    AC30     = 1,
+    Fender   = 2,
+    Marshall = 3,
+    Fusion   = 4
+};
+
+enum class WahMode : int
+{
+    AutoWah   = 0,
+    ManualWah = 1
+};
+
+enum class WahVoice : int
+{
+    CryClassic   = 0,
+    VoxVocal     = 1,
+    FunkEnvelope = 2
+};
+
+enum class WhammyMode : int
+{
+    Up1Oct   = 0, // +12 st
+    Up2Oct   = 1, // +24 st
+    Down1Oct = 2, // -12 st
+    Up5th    = 3, // +7 st
+    DiveBomb = 4  // -24 st
+};
+
+enum class DelayMode : int
+{
+    Digital     = 0,
+    WarmTape    = 1,
+    PingPong    = 2,
+    DualWorship = 3 // Left = 1/4, Right = Dotted 1/8
+};
+
+enum class DelaySubdivision : int
+{
+    Quarter     = 0, // 1/4
+    Eighth      = 1, // 1/8
+    Dotted8th   = 2, // .1/8
+    DualQuarterDot8 = 3 // Dual 1/4 (L) + .1/8 (R)
+};
+
+enum class ReverbMode : int
+{
+    Hall      = 0,
+    Plate     = 1,
+    Cloud     = 2,
+    Shimmer   = 3,
+    TightRoom = 4
+};
+
+enum class ModMode : int
+{
+    StereoChorus = 0,
+    HarmonicTrem = 1,
+    OpticalTrem  = 2,
+    MicroPitch   = 3,
+    Phaser       = 4
+};
+
+enum class ModSubdivision : int
+{
+    Half      = 0, // 1/2
+    Quarter   = 1, // 1/4
+    Eighth    = 2, // 1/8
+    Dotted8th = 3, // .1/8
+    Sixteenth = 4  // 1/16
+};
+
+enum class LooperState : int
+{
+    Empty     = 0,
+    Waiting   = 1, // Armed & waiting for Metronome Beat 1 when Sync is ON
+    Recording = 2,
+    Playing   = 3,
+    Overdub   = 4,
+    Stopped   = 5
+};
+
+enum class MetroTimeSig : int
+{
+    FourFour  = 0, // 4/4
+    ThreeFour = 1, // 3/4
+    SixEight  = 2, // 6/8
+    TwoFour   = 3  // 2/4
+};
+
+enum class MetroSubdiv : int
+{
+    Quarter   = 0, // 1/4
+    Eighth    = 1, // 1/8
+    Dotted8th = 2, // .1/8
+    Triplets  = 3, // 1/8T
+    Sixteenth = 4  // 1/16 (supports funk Swing %)
+};
+
+enum class MetroSound : int
+{
+    Woodblock = 0,
+    Digital   = 1,
+    ShakerHat = 2
+};
+
+enum class AudioQualityMode : int
+{
+    Ultra    = 0, // Full 4x oversampling on Drives & Amps + studio-grade stretchers
+    Balanced = 1  // Cool & Quiet / Battery Mode: 2x oversampling + low-CPU stretchers
+};
+
+namespace ActiveModuleBit
+{
+    constexpr uint32_t Nam       = 1u << 0;
+    constexpr uint32_t DspAmp    = 1u << 1;
+    constexpr uint32_t Drives    = 1u << 2;
+    constexpr uint32_t Pog       = 1u << 3;
+    constexpr uint32_t Whammy    = 1u << 4;
+    constexpr uint32_t Transpose = 1u << 5;
+    constexpr uint32_t Wah       = 1u << 6;
+    constexpr uint32_t Comp      = 1u << 7;
+    constexpr uint32_t DualIr    = 1u << 8;
+    constexpr uint32_t Mod       = 1u << 9;
+    constexpr uint32_t Delay     = 1u << 10;
+    constexpr uint32_t Reverb    = 1u << 11;
+    constexpr uint32_t Shimmer   = 1u << 12;
+    constexpr uint32_t Pad       = 1u << 13;
+    constexpr uint32_t Looper    = 1u << 14;
+    constexpr uint32_t Track     = 1u << 15;
+    constexpr uint32_t AmpB      = 1u << 16;
+}
+
+struct GlobalEqProfileData
+{
+    float hpfHz       { 40.0f };    // 20 .. 150 Hz
+    float lowShelfDb  { 0.0f };     // -12 .. +12 dB @ 100 Hz
+    float lowMidDb    { 0.0f };     // -12 .. +12 dB @ 350 Hz (Q=1.0)
+    float highMidDb   { 0.0f };     // -12 .. +12 dB @ 2.8 kHz (Q=1.2)
+    float highShelfDb { 0.0f };     // -12 .. +12 dB @ 7.5 kHz
+    float lpfHz       { 18000.0f }; // 5000 .. 20000 Hz
+};
+
+/**
+ * Lock-free atomic state bridge between the UI message thread and the
+ * real-time audio callback thread.
+ *
+ * Audio thread reads parameters with std::memory_order_relaxed once per block
+ * and feeds pre-allocated juce::SmoothedValue instances.
+ */
+struct RigState
+{
+    // -------------------------------------------------------------------------
+    // Section 1: Input Conditioning (Teyun Q12 optimized)
+    // -------------------------------------------------------------------------
+    std::atomic<int>   inputChannel    { 0 };      // 0 = Ch 1, 1 = Ch 2
+    std::atomic<float> inputGainDb     { 0.0f };   // -12.0 .. +24.0 dB
+    std::atomic<bool>  hpf80Enabled    { true };   // 80 Hz 2nd-order Butterworth HPF
+    std::atomic<bool>  gateEnabled     { true };   // Clean-DI-keyed Smart Noise Gate
+    std::atomic<float> gateThresholdDb { -52.0f }; // -80.0 .. -10.0 dB
+    std::atomic<float> gateHoldMs      { 60.0f };  // 0.0 .. 500.0 ms
+    std::atomic<float> gateReleaseMs   { 160.0f }; // 10.0 .. 1000.0 ms
+
+    // Chromatic Tuner (top bar)
+    std::atomic<bool>  tunerEnabled    { false };
+    std::atomic<bool>  tunerMute       { true };   // Mute-on-Tune when tuner is active
+    std::atomic<float> tunerRefA4Hz    { 440.0f }; // 432.0 .. 445.0 Hz reference pitch
+
+    // -------------------------------------------------------------------------
+    // Section 1B: Virtual Capo / Transpose (-12 .. +12 st, 0 latency at 0 st)
+    // -------------------------------------------------------------------------
+    std::atomic<int>   transposeSemitones { 0 };   // -12 .. +12
+
+    // -------------------------------------------------------------------------
+    // Section 1C: Parallel Compressor (Strymon Compadre / Keeley / Cali76)
+    // -------------------------------------------------------------------------
+    std::atomic<bool>  compEnabled     { false };
+    std::atomic<float> compSustain     { 0.45f };  // 0.0 .. 1.0 (2:1 .. 8:1 + threshold)
+    std::atomic<float> compAttackMs    { 15.0f };  // 1.0 .. 60.0 ms
+    std::atomic<float> compToneDb      { 0.0f };   // -6.0 .. +6.0 dB tilt
+    std::atomic<float> compBlend       { 0.65f };  // 0.0 .. 1.0 parallel wet/dry
+    std::atomic<float> compLevelDb     { 0.0f };   // -12.0 .. +18.0 dB
+
+    // -------------------------------------------------------------------------
+    // Section 2: Polyphonic Pitch & Octave (Zero-Latency When Bypassed)
+    // -------------------------------------------------------------------------
+    // POG (Polyphonic Octave Generator)
+    std::atomic<bool>  pogEnabled      { false };
+    std::atomic<float> pogDry          { 1.0f };   // 0.0 .. 1.0 (parallel zero-latency dry)
+    std::atomic<float> pogSubOct       { 0.35f };  // -12 st level (0.0 .. 1.0)
+    std::atomic<float> pogOctUp        { 0.55f };  // +12 st level (0.0 .. 1.0)
+    std::atomic<float> pogOct2Up       { 0.25f };  // +24 st level (0.0 .. 1.0)
+    std::atomic<float> pogToneHz       { 4500.0f };// 800 .. 14000 Hz 2-pole SVF LPF on wet octaves
+    std::atomic<float> pogAttackMs     { 0.0f };   // 0 .. 800 ms Slow Attack Swell
+    std::atomic<bool>  pogSwellAll     { false };  // false = Wet Only (default), true = All (Dry+Wet)
+
+    // Whammy (Continuous Pitch Bend + MIDI CC Expression Learn)
+    std::atomic<bool>  whammyEnabled   { false };
+    std::atomic<int>   whammyMode      { static_cast<int>(WhammyMode::Up1Oct) };
+    std::atomic<float> whammyPosition  { 0.0f };   // 0.0 .. 1.0 treadle
+    std::atomic<float> whammyMix       { 1.0f };   // 0.0 .. 1.0 wet/dry
+    std::atomic<int>   whammyMidiCc    { 11 };     // Default CC 11 (Expression), -1 = None
+    std::atomic<bool>  whammyMidiLearn { false };
+    std::atomic<bool>  whammyUiDirty   { false };  // Set by MIDI thread to sync UI slider
+    std::atomic<float> whammySemitones { 0.0f };   // Live current pitch shift in semitones (telemetry)
+
+    // -------------------------------------------------------------------------
+    // Section 2B: Wah-Wah & Auto-Wah Envelope Filter (Phase 8C — Pre-Drive)
+    // -------------------------------------------------------------------------
+    std::atomic<bool>  wahEnabled         { false };
+    std::atomic<int>   wahMode            { static_cast<int>(WahMode::AutoWah) };
+    std::atomic<int>   wahVoice           { static_cast<int>(WahVoice::CryClassic) };
+    std::atomic<bool>  wahDirectionDown   { false }; // false = Up (funk quack), true = Down
+    std::atomic<float> wahPosition        { 0.50f }; // 0.0 (heel ~320 Hz) .. 1.0 (toe ~2.2 kHz)
+    std::atomic<float> wahSensitivity     { 0.55f }; // 0.0 .. 1.0 Auto-Wah trigger sensitivity
+    std::atomic<float> wahResonance       { 0.55f }; // 0.0 .. 1.0 Q / vocal resonance
+    std::atomic<float> wahRange           { 0.65f }; // 0.0 .. 1.0 sweep ceiling
+    std::atomic<float> wahMix             { 0.85f }; // 0.0 .. 1.0 parallel blend
+    std::atomic<bool>  wahAutoEngage      { false }; // Manual Wah EXP auto-engage (>5% on, <4% 400ms off)
+    std::atomic<bool>  wahUiDirty         { false }; // Set by MIDI thread to sync UI slider
+    std::atomic<float> wahSweepNorm       { 0.0f };  // Live 0..1 sweep telemetry for animated UI meter
+    std::atomic<bool>  wahAutoEngagedLive { false }; // Live telemetry whether Auto-Engage has Wah active
+
+    // -------------------------------------------------------------------------
+    // Section 3: Drive Section (4x Oversampled TS808 + BB Preamp + Order Swap)
+    // -------------------------------------------------------------------------
+    std::atomic<bool>  driveOrderBbFirst { false }; // false = TS8 -> BB, true = BB -> TS8
+
+    // TS8 (Ibanez TS808 Tube Screamer voiced)
+    std::atomic<bool>  ts8Enabled      { false };
+    std::atomic<float> ts8Drive        { 0.35f };  // 0.0 .. 1.0
+    std::atomic<float> ts8Tone         { 0.55f };  // 0.0 .. 1.0
+    std::atomic<float> ts8Level        { 0.60f };  // 0.0 .. 1.0
+
+    // BB Preamp (Xotic BB Preamp voiced, Active +/- 15 dB 2-Band EQ)
+    std::atomic<bool>  bbEnabled       { true };
+    std::atomic<float> bbGain          { 0.30f };  // 0.0 .. 1.0
+    std::atomic<float> bbVolume        { 0.58f };  // 0.0 .. 1.0
+    std::atomic<float> bbBassDb        { 1.5f };   // -15.0 .. +15.0 dB
+    std::atomic<float> bbTrebleDb      { 2.0f };   // -15.0 .. +15.0 dB
+
+    // -------------------------------------------------------------------------
+    // Section 4: Amp Section (NAM Loader OR 4x-Oversampled Built-In DSP Amps)
+    // -------------------------------------------------------------------------
+    std::atomic<bool>  ampEnabled       { true };
+    std::atomic<int>   ampMode          { static_cast<int>(AmpMode::AC30) };
+
+    // NAM Mode controls
+    std::atomic<float> namInputDb       { 0.0f };  // -18.0 .. +18.0 dB
+    std::atomic<float> namOutputDb      { 0.0f };  // -24.0 .. +24.0 dB
+    std::atomic<bool>  namEqEnabled     { false };
+    std::atomic<bool>  namNormalize     { true };
+    std::atomic<float> namBass          { 0.5f };  // 0.0 .. 1.0 (-12..+12 dB)
+    std::atomic<float> namMid           { 0.5f };  // 0.0 .. 1.0 (-12..+12 dB)
+    std::atomic<float> namTreble        { 0.5f };  // 0.0 .. 1.0 (-12..+12 dB)
+
+    // Built-In DSP Amp controls (AC30 / Fender / Marshall / Fusion)
+    std::atomic<float> ampGain          { 0.42f }; // 0.0 .. 1.0
+    std::atomic<float> ampBass          { 0.52f }; // 0.0 .. 1.0
+    std::atomic<float> ampMid           { 0.55f }; // 0.0 .. 1.0 (Fender / Marshall / Fusion)
+    std::atomic<float> ampTreble        { 0.58f }; // 0.0 .. 1.0
+    std::atomic<float> ampCutOrPresence { 0.35f }; // 0.0 .. 1.0 (AC30 Cut / Marshall & Fusion Presence)
+    std::atomic<bool>  ampBright        { true };  // Fender Bright Switch
+    std::atomic<bool>  ampFusionRock    { true };  // Fusion Voicing: false = Jazz, true = Rock
+    std::atomic<bool>  ampFusionMidBoost{ true };  // Fusion Dumble PAB (+4.5 dB vocal lift)
+    std::atomic<float> ampMaster        { 0.65f }; // 0.0 .. 1.0
+
+    // -------------------------------------------------------------------------
+    // Section 4B: Independent Dual Amp B (NAM OR 4x-Oversampled AC30/Fender/Marshall/Fusion)
+    // Sleeps at 0% CPU whenever removed from SignalChainGraph or bypassed!
+    // -------------------------------------------------------------------------
+    std::atomic<bool>  ampBEnabled        { false };
+    std::atomic<int>   ampBMode           { static_cast<int>(AmpMode::Fender) };
+
+    std::atomic<float> namBInputDb        { 0.0f };  // -18.0 .. +18.0 dB
+    std::atomic<float> namBOutputDb       { 0.0f };  // -24.0 .. +24.0 dB
+    std::atomic<bool>  namBEqEnabled      { false };
+    std::atomic<bool>  namBNormalize      { true };
+    std::atomic<float> namBBass           { 0.5f };  // 0.0 .. 1.0 (-12..+12 dB)
+    std::atomic<float> namBMid            { 0.5f };  // 0.0 .. 1.0 (-12..+12 dB)
+    std::atomic<float> namBTreble         { 0.5f };  // 0.0 .. 1.0 (-12..+12 dB)
+
+    std::atomic<float> ampBGain           { 0.36f }; // 0.0 .. 1.0
+    std::atomic<float> ampBBass           { 0.52f }; // 0.0 .. 1.0
+    std::atomic<float> ampBMid            { 0.50f }; // 0.0 .. 1.0
+    std::atomic<float> ampBTreble         { 0.60f }; // 0.0 .. 1.0
+    std::atomic<float> ampBCutOrPresence  { 0.40f }; // 0.0 .. 1.0
+    std::atomic<bool>  ampBBright         { true };  // Fender Bright Switch
+    std::atomic<bool>  ampBFusionRock     { true };  // Fusion Voicing: false=Jazz, true=Rock
+    std::atomic<bool>  ampBFusionMidBoost { true };  // Fusion Dumble PAB
+    std::atomic<float> ampBMaster         { 0.65f }; // 0.0 .. 1.0
+
+    // -------------------------------------------------------------------------
+    // Section 4C: Modular Parallel Split / Merge Controls (Path A <-> Path B)
+    // -------------------------------------------------------------------------
+    std::atomic<float> mergeBalance       { 0.50f }; // 0.0 (100% Path A) .. 0.5 (50/50) .. 1.0 (100% Path B)
+    std::atomic<float> mergePanA          { -0.75f };// -1.0 (L) .. 0.0 (C) .. +1.0 (R)
+    std::atomic<float> mergePanB          { +0.75f };// -1.0 (L) .. 0.0 (C) .. +1.0 (R)
+    std::atomic<float> mergeLevelADb      { 0.0f };  // -24.0 .. +12.0 dB
+    std::atomic<float> mergeLevelBDb      { 0.0f };  // -24.0 .. +12.0 dB
+    std::atomic<bool>  mergePhaseInvertB  { false }; // 180 deg phase invert on Path B
+
+    // Independent Cab B enable (when Cab B is mounted as a separate modular node on Path B)
+    std::atomic<bool>  cabBEnabled        { true };
+
+    // -------------------------------------------------------------------------
+    // Section 5: Dual Cabinet IR Mixer + Built-in 2x12 Alnico Blue + Low/High Cut
+    // -------------------------------------------------------------------------
+    std::atomic<bool>  cabEnabled        { true };
+    std::atomic<bool>  cabUseCustomIr    { true };    // Slot A active (.wav IR)
+    std::atomic<bool>  cabUseCustomIrB   { true };    // Slot B active (.wav IR)
+    std::atomic<float> cabIrBlend        { 0.50f };   // 0.0 (100% A) .. 1.0 (100% B)
+    std::atomic<bool>  cabIrBPhaseInvert { false };   // Phase Invert (Ø) on IR B
+    std::atomic<float> cabIrBAlignMs     { 0.0f };    // 0.0 .. 5.0 ms micro-align on IR B
+    std::atomic<bool>  cabStereoSpread   { false };   // false = Mono Blend, true = Stereo Spread (A=L, B=R)
+    std::atomic<float> cabLowCutHz       { 80.0f };   // 20 .. 250 Hz
+    std::atomic<float> cabHighCutHz      { 8500.0f }; // 3000 .. 18000 Hz
+    std::atomic<float> cabOutputDb       { 12.0f };   // -12 .. +12 dB (default max)
+    std::atomic<bool>  cabFullIrLength   { false };   // false = 45 ms trim (optimal 64-smp ASIO), true = full WAV length
+
+    // Clean Solo Boost (Post-Cab / Pre-Ambience, 0.0 .. +6.0 dB, 15 ms smoothed)
+    std::atomic<float> soloBoostDb       { 0.0f };    // 0.0 .. +6.0 dB
+
+    // -------------------------------------------------------------------------
+    // Section 6A-0: Stereo Modulation (Chorus / Harmonic Trem / Optical Trem)
+    // -------------------------------------------------------------------------
+    std::atomic<bool>  modEnabled        { false };
+    std::atomic<int>   modMode           { static_cast<int>(ModMode::StereoChorus) };
+    std::atomic<bool>  modSync           { false };   // false = Free Hz, true = BPM Sync
+    std::atomic<float> modRateHz         { 0.65f };   // 0.15 .. 8.0 Hz
+    std::atomic<int>   modSubdiv         { static_cast<int>(ModSubdivision::Quarter) };
+    std::atomic<float> modDepth          { 0.55f };   // 0.0 .. 1.0
+    std::atomic<float> modTone           { 0.60f };   // 0.0 .. 1.0
+    std::atomic<float> modMix            { 0.50f };   // 0.0 .. 1.0
+
+    // Secondary Modulation Pool Slot (Mod 2 — e.g. Phaser in parallel with Chorus! Sleeps 0% CPU when unused)
+    std::atomic<bool>  mod2Enabled       { false };
+    std::atomic<int>   mod2Mode          { static_cast<int>(ModMode::Phaser) };
+    std::atomic<bool>  mod2Sync          { false };
+    std::atomic<float> mod2RateHz        { 0.45f };
+    std::atomic<int>   mod2Subdiv        { static_cast<int>(ModSubdivision::Quarter) };
+    std::atomic<float> mod2Depth         { 0.68f };
+    std::atomic<float> mod2Tone          { 0.55f };
+    std::atomic<float> mod2Mix           { 0.55f };
+
+    // -------------------------------------------------------------------------
+    // Section 6: Stereo Worship Ambience (True Stereo, Post-Mod, Trails & Ducking)
+    // -------------------------------------------------------------------------
+    // Worship Stereo Delay
+    std::atomic<bool>  delayEnabled     { true };
+    std::atomic<int>   delayMode        { static_cast<int>(DelayMode::WarmTape) };
+    std::atomic<int>   delaySubdiv      { static_cast<int>(DelaySubdivision::Dotted8th) };
+    std::atomic<float> bpm              { 74.0f };   // 40 .. 240 BPM (shared with Tap Tempo)
+    std::atomic<float> delayFeedback    { 0.42f };   // 0.0 .. 0.95
+    std::atomic<float> delayMix         { 0.30f };   // 0.0 .. 1.0
+    std::atomic<float> delayMod         { 0.28f };   // 0.0 .. 1.0
+    std::atomic<float> delayLowCutHz    { 150.0f };  // 20 .. 800 Hz
+    std::atomic<float> delayHighCutHz   { 4500.0f }; // 1200 .. 16000 Hz
+    std::atomic<float> delayDucking       { 0.0f };    // 0.0 .. 1.0 Clean-DI wet ducking
+    std::atomic<float> delayDuckReleaseMs { 180.0f };  // 50 .. 400 ms ducking release
+    std::atomic<bool>  delayTrails        { true };
+
+    // Secondary Stereo Delay Pool Slot (Delay 2 — sleeps 0% CPU when not on chain!)
+    std::atomic<bool>  delay2Enabled        { false };
+    std::atomic<int>   delay2Mode           { static_cast<int>(DelayMode::Digital) };
+    std::atomic<int>   delay2Subdiv         { static_cast<int>(DelaySubdivision::Quarter) };
+    std::atomic<float> delay2Feedback       { 0.36f };
+    std::atomic<float> delay2Mix            { 0.26f };
+    std::atomic<float> delay2Mod            { 0.22f };
+    std::atomic<float> delay2LowCutHz       { 160.0f };
+    std::atomic<float> delay2HighCutHz      { 5200.0f };
+    std::atomic<float> delay2Ducking        { 0.0f };
+    std::atomic<float> delay2DuckReleaseMs  { 180.0f };
+    std::atomic<bool>  delay2Trails         { true };
+
+    // Worship Stereo Reverb
+    std::atomic<bool>  reverbEnabled       { true };
+    std::atomic<int>   reverbMode          { static_cast<int>(ReverbMode::Hall) };
+    std::atomic<float> reverbPreDelayMs    { 28.0f };   // 0 .. 150 ms
+    std::atomic<float> reverbDecay         { 0.58f };   // 0.0 .. 1.0 (maps 0.25s .. 20s)
+    std::atomic<float> reverbTone          { 0.55f };   // 0.0 .. 1.0 (dark .. airy)
+    std::atomic<float> reverbMod           { 0.38f };   // 0.0 .. 1.0
+    std::atomic<float> reverbShimmer       { 0.35f };   // 0.0 .. 1.0
+    std::atomic<float> reverbMix           { 0.34f };   // 0.0 .. 1.0
+    std::atomic<float> reverbDucking       { 0.0f };    // 0.0 .. 1.0 Clean-DI wet ducking
+    std::atomic<float> reverbDuckReleaseMs { 180.0f };  // 50 .. 400 ms ducking release
+    std::atomic<bool>  reverbTrails        { true };
+    std::atomic<bool>  reverbFreeze        { false };   // Latching / Momentary infinite pad sustain
+
+    // Secondary Stereo Reverb Pool Slot (Reverb 2 — sleeps 0% CPU when not on chain!)
+    std::atomic<bool>  reverb2Enabled       { false };
+    std::atomic<int>   reverb2Mode          { static_cast<int>(ReverbMode::Cloud) };
+    std::atomic<float> reverb2PreDelayMs    { 35.0f };
+    std::atomic<float> reverb2Decay         { 0.75f };
+    std::atomic<float> reverb2Tone          { 0.58f };
+    std::atomic<float> reverb2Mod           { 0.45f };
+    std::atomic<float> reverb2Shimmer       { 0.30f };
+    std::atomic<float> reverb2Mix           { 0.38f };
+    std::atomic<float> reverb2Ducking       { 0.0f };
+    std::atomic<float> reverb2DuckReleaseMs { 180.0f };
+    std::atomic<bool>  reverb2Trails        { true };
+    std::atomic<bool>  reverb2Freeze        { false };
+
+    // -------------------------------------------------------------------------
+    // Section 6C: Built-In 12-Key Worship Pad Synth (Preset-Independent, Post-Tuner-Mute!)
+    // -------------------------------------------------------------------------
+    std::atomic<bool>  padEnabled       { false };
+    std::atomic<int>   padKey           { 7 };       // 0=C .. 7=G .. 11=B
+    std::atomic<float> padLevelDb       { -14.0f };  // -36.0 .. 0.0 dB
+    std::atomic<float> padTone          { 0.40f };   // 0.0 .. 1.0 (250 Hz .. 2800 Hz)
+    std::atomic<float> padShimmer       { 0.35f };   // 0.0 .. 1.0 (+2 oct / fifth airy overtone)
+
+    // -------------------------------------------------------------------------
+    // Section 6D: Global Output EQ (PHONES vs PA/FOH — Preset-Independent!)
+    // -------------------------------------------------------------------------
+    std::atomic<bool>  globalEqBypass      { false };
+    std::atomic<int>   globalEqProfile     { 0 };       // 0 = PHONES, 1 = PA / FOH
+    std::atomic<float> globalEqHpfHz       { 40.0f };   // 20 .. 150 Hz
+    std::atomic<float> globalEqLowShelfDb  { 0.0f };    // -12 .. +12 dB
+    std::atomic<float> globalEqLowMidDb    { 0.0f };    // -12 .. +12 dB
+    std::atomic<float> globalEqHighMidDb   { 0.0f };    // -12 .. +12 dB
+    std::atomic<float> globalEqHighShelfDb { 0.0f };    // -12 .. +12 dB
+    std::atomic<float> globalEqLpfHz       { 18000.0f };// 5000 .. 20000 Hz
+
+    // Global UI Accessibility: Text Size / Stage Zoom (0 = A 100%, 1 = A+ 115%, 2 = A++ 130%)
+    std::atomic<int>   textSizeMode        { 0 };
+
+    // CALL MODE (Secondary Virtual Mic Stream to VB-Cable + Auto-Switch Shared Audio)
+    // Always boots OFF so normal practice starts in low-latency ASIO / Exclusive mode!
+    std::atomic<bool>  callModeEnabled      { false };
+    std::atomic<bool>  callAutoSwitchShared { true };
+    std::atomic<float> callSendLevelDb      { -3.0f };  // -24.0 .. +6.0 dB
+    std::atomic<bool>  callSendMuted        { false };
+    std::atomic<bool>  callMicIn1Enabled    { false };  // Optional clean Voice Mic IN 1 -> Call Stream ONLY
+    std::atomic<float> callMicLevelDb       { 0.0f };   // -24.0 .. +12.0 dB
+    std::atomic<float> callSendPeakL        { 0.0f };   // Live Call Send L meter telemetry
+    std::atomic<float> callSendPeakR        { 0.0f };   // Live Call Send R meter telemetry
+    std::atomic<bool>  callStreamActive     { false };  // True when secondary virtual cable stream is live
+
+    // Phase 9: Performance Quality Mode & Anti-Freeze Overload Watchdog (saved in global_settings.json)
+    std::atomic<int>   audioQualityMode    { static_cast<int>(AudioQualityMode::Ultra) }; // 0 = ULTRA (4x), 1 = BALANCED (2x)
+    std::atomic<bool>  autoProtectEnabled  { true };  // Gracefully protects OS/ears on sustained >92% overload (>1.5s)
+    std::atomic<bool>  autoProtectTripped  { false }; // Set by Watchdog until user clears
+    std::atomic<bool>  dspOverloadActive   { false }; // Flashing HUD warning state
+
+    // -------------------------------------------------------------------------
+    // Section 8B: Practice & Tone-Lab Suite (100% Preset-Independent!)
+    // -------------------------------------------------------------------------
+    // 8B-1: Pre/Post Looper (60s Stereo + Undo/Redo)
+    std::atomic<bool>  looperPostMode      { false };  // false = PRE (Tone Lab DI), true = POST (Stereo Jam)
+    std::atomic<bool>  looperSyncToClick   { false };  // Quantize start/end to Metronome Beat 1
+    std::atomic<float> looperLevelDb       { 0.0f };   // -36.0 .. +6.0 dB
+    std::atomic<int>   looperState         { static_cast<int>(LooperState::Empty) };
+    std::atomic<float> looperLengthSec     { 0.0f };
+    std::atomic<float> looperPosSec        { 0.0f };
+    std::atomic<bool>  looperCanUndo       { false };
+    std::atomic<bool>  looperIsUndone      { false };
+
+    // 8B-2: MP3/WAV Backing Track Player (Pitch-Preserving Speed + A-B Loop)
+    std::atomic<bool>  trackPlaying        { false };
+    std::atomic<float> trackSpeed          { 1.0f };   // 0.50 .. 1.25 (pitch-preserving)
+    std::atomic<int>   trackPitchSemitones { 0 };      // -6 .. +6 st
+    std::atomic<float> trackVolumeDb       { -6.0f };  // -36.0 .. 0.0 dB
+    std::atomic<bool>  trackLoopAB         { false };
+    std::atomic<float> trackPointANorm     { 0.0f };   // 0.0 .. 1.0
+    std::atomic<float> trackPointBNorm     { 1.0f };   // 0.0 .. 1.0
+    std::atomic<float> trackPosSec         { 0.0f };
+    std::atomic<float> trackDurationSec    { 0.0f };
+    std::atomic<bool>  trackLoaded         { false };
+    std::atomic<bool>  trackLoading        { false };
+
+    // 8B-3: BPM-Synced Practice Metronome
+    std::atomic<bool>  metroEnabled        { false };
+    std::atomic<int>   metroTimeSig        { static_cast<int>(MetroTimeSig::FourFour) };
+    std::atomic<int>   metroSubdiv         { static_cast<int>(MetroSubdiv::Quarter) };
+    std::atomic<int>   metroSound          { static_cast<int>(MetroSound::Woodblock) };
+    std::atomic<bool>  metroAccentBeat1    { true };
+    std::atomic<float> metroSwingPercent   { 50.0f };  // 50.0 (Straight) .. 67.0% (Triplet Shuffle)
+    std::atomic<float> metroVolumeDb       { -8.0f };  // -36.0 .. 0.0 dB
+    std::atomic<int>   metroCurrentBeat    { 0 };      // 0 .. beatsPerBar-1 (telemetry)
+    std::atomic<float> metroBeatPulse      { 0.0f };   // 0.0 .. 1.0 flashing LED telemetry
+
+    // -------------------------------------------------------------------------
+    // Section 7: Output Stage & Programmable CTRL Macros / Expression
+    // -------------------------------------------------------------------------
+    std::atomic<float> masterVolumeDb   { -18.0f };  // -60.0 .. +12.0 dB (locked to -18 dB on all patches)
+    std::atomic<bool>  ctrlActive[4]    { false, false, false, false }; // CTRL 1..4 live states
+    std::atomic<float> expPedalValue    { 0.0f };    // 0.0 .. 1.0 global Expression Pedal source
+
+    // -------------------------------------------------------------------------
+    // Live Real-Time Telemetry (Written by Audio Thread, Read by UI)
+    // -------------------------------------------------------------------------
+    std::atomic<float>    inputPeakLinear  { 0.0f };
+    std::atomic<float>    inputRmsLinear   { 0.0f };
+    std::atomic<bool>     inputClipped     { false };
+
+    std::atomic<float>    gateReductionDb  { 0.0f };
+    std::atomic<float>    compReductionDb  { 0.0f };    // 0 .. -18 dB live compressor GR
+    std::atomic<float>    delayDuckGrDb    { 0.0f };    // 0 .. -18 dB live delay ducking GR
+    std::atomic<float>    reverbDuckGrDb   { 0.0f };    // 0 .. -18 dB live reverb ducking GR
+
+    std::atomic<bool>     namModelLoaded     { false };
+    std::atomic<double>   namExpectedRate    { 0.0 };   // 0 = no model, else Hz (e.g. 48000)
+    std::atomic<bool>     namRateMismatch    { false }; // true when model SR != host SR (resampled)
+    std::atomic<bool>     namBModelLoaded    { false };
+    std::atomic<double>   namBExpectedRate   { 0.0 };
+    std::atomic<bool>     namBRateMismatch   { false };
+    std::atomic<bool>     cabIrLoaded        { false };
+    std::atomic<bool>     cabIrBLoaded       { false };
+
+    std::atomic<float>    outputPeakL      { 0.0f };
+    std::atomic<float>    outputPeakR      { 0.0f };
+    std::atomic<float>    outputRmsL       { 0.0f };
+    std::atomic<float>    outputRmsR       { 0.0f };
+
+    std::atomic<float>    limiterGrDb      { 0.0f };
+    std::atomic<bool>     limiterActive    { false };
+    std::atomic<uint32_t> nanFaultCount    { 0 };
+
+    std::atomic<float>    cpuLoadPercent   { 0.0f };
+    std::atomic<float>    cpuPeakPercent   { 0.0f };
+    std::atomic<float>    worstBlockMs     { 0.0f };  // Rolling 1-second worst-case audio callback time (ms)
+    std::atomic<float>    audioBudgetMs    { 2.67f }; // blockSize / sampleRate * 1000.0 (e.g. 1.33 ms @ 64 smp)
+    std::atomic<bool>     stageProfilerEnabled { false }; // True only while Telemetry dialog is open
+    std::atomic<float>    stagePeakInputMs { 0.0f };  // Rolling 1s peak: Input / Gate
+    std::atomic<float>    stagePeakPitchMs { 0.0f };  // Rolling 1s peak: Pitch / Mod / Comp / Wah
+    std::atomic<float>    stagePeakDriveMs { 0.0f };  // Rolling 1s peak: 4x Drives
+    std::atomic<float>    stagePeakAmpMs   { 0.0f };  // Rolling 1s peak: Amps (NAM / 4x DSP)
+    std::atomic<float>    stagePeakCabMs   { 0.0f };  // Rolling 1s peak: Dual Cab IR
+    std::atomic<float>    stagePeakAmbMs   { 0.0f };  // Rolling 1s peak: Delay / Reverb
+    std::atomic<uint32_t> xrunCount        { 0 };
+    std::atomic<uint32_t> activeModuleMask { 0 };     // Bitmask of ActiveModuleBit (ACTIVE vs SLEEP 0%)
+    std::atomic<float>    processRamMb     { 0.0f };  // Polled at 1 Hz on UI thread via GetProcessMemoryInfo
+    std::atomic<uint32_t> reapedObjCount   { 0 };     // Lifetime count of safely freed off-RT NAM/Track objects
+    std::atomic<float>    driverLatencyMs  { 0.0f };  // (inputLatency + outputLatency) / sr * 1000
+    std::atomic<float>    dspLatencyMs     { 0.0f };  // Live added DSP latency (0.0 ms when pitch/capo off!)
+    std::atomic<float>    latencyMs        { 0.0f };  // Total Rig Latency = driverLatencyMs + dspLatencyMs
+    std::atomic<double>   sampleRate       { 48000.0 };
+    std::atomic<int>      bufferSize       { 128 };
+};
+
+} // namespace worship

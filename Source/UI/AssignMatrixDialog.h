@@ -1,0 +1,646 @@
+#pragma once
+
+#include <JuceHeader.h>
+#include <array>
+#include <functional>
+#include <memory>
+#include <vector>
+#include "Audio/AssignManager.h"
+#include "UI/PixelArtAssets.h"
+
+namespace worship
+{
+
+/**
+ * High-Bit Pixel Art RPG Tactical Assign Matrix Editor Dialog.
+ *
+ * - Top Strip: Rename, color, and Toggle/Momentary config for CTRL 1..4
+ * - Center Table: Up to 16 Boss-style Assign Slots with:
+ *     [ON] | [Source (+CC#)] | [Grouped Target Param] | [Min (OFF)] | [Max (ON)] | [Mode] | [X]
+ *   rendering real human-readable values (OFF/ON, Dual Worship/Warm Tape, +2.5 dB, 30%, 420 ms)
+ * - Bottom Bar: + Add Assign, + Quick Solo Combo template, Restore Factory Defaults
+ */
+class AssignMatrixDialog final : public juce::Component
+{
+public:
+    AssignMatrixDialog(const PixelArtAssets& artAssets,
+                       AssignManager& mgr,
+                       RigState& state,
+                       std::function<void()> onMatrixChangedCb,
+                       std::function<void()> onRestoreFactoryCb)
+        : assets(artAssets),
+          assignMgr(mgr),
+          rigState(state),
+          onChanged(std::move(onMatrixChangedCb)),
+          onRestoreFactory(std::move(onRestoreFactoryCb))
+    {
+        titleLabel.setText("Boss-Style Tactical Assign Matrix (16 Slots)", juce::dontSendNotification);
+        titleLabel.setFont(juce::FontOptions(17.5f, juce::Font::bold));
+        titleLabel.setColour(juce::Label::textColourId, PixelPalette::textGold);
+        addAndMakeVisible(titleLabel);
+
+        subLabel.setText("Map CTRL 1-4 [Q/W/E/R], MIDI CC, EXP Pedal, or Internal Pedals (e.g. TS8 ON) simultaneously",
+                         juce::dontSendNotification);
+        subLabel.setFont(juce::FontOptions(13.5f, juce::Font::bold));
+        subLabel.setColour(juce::Label::textColourId, PixelPalette::textSecondary);
+        addAndMakeVisible(subLabel);
+
+        // Top Strip: CTRL 1..4 Editors
+        static const char* kKeys[4] = { "[Q] CTRL 1", "[W] CTRL 2", "[E] CTRL 3", "[R] CTRL 4" };
+        for (int i = 0; i < AssignManager::kNumCtrlMacros; ++i)
+        {
+            auto& ce = ctrlEditors[static_cast<size_t>(i)];
+            const auto& cfg = assignMgr.getCtrlMacro(i);
+
+            ce.header.setText(kKeys[i], juce::dontSendNotification);
+            ce.header.setFont(juce::FontOptions(9.0f, juce::Font::bold));
+            ce.header.setColour(juce::Label::textColourId, AssignManager::getCtrlColour(cfg.color));
+            addAndMakeVisible(ce.header);
+
+            ce.nameEdit.setText(cfg.label, juce::dontSendNotification);
+            ce.nameEdit.setInputRestrictions(10);
+            ce.nameEdit.setFont(assets.makeFont(10.0f, true));
+            ce.nameEdit.onTextChange = [this, i]
+            {
+                auto txt = ctrlEditors[static_cast<size_t>(i)].nameEdit.getText().trim().toUpperCase().substring(0, 10);
+                assignMgr.getCtrlMacro(i).label = txt.isEmpty() ? ("CTRL " + juce::String(i + 1)) : txt;
+                notifyChanged();
+            };
+            addAndMakeVisible(ce.nameEdit);
+
+            ce.colorBox.addItem("Gold", 1);
+            ce.colorBox.addItem("Crimson", 2);
+            ce.colorBox.addItem("Cyan", 3);
+            ce.colorBox.addItem("Emerald", 4);
+            ce.colorBox.addItem("Violet", 5);
+            ce.colorBox.setSelectedId(static_cast<int>(cfg.color) + 1, juce::dontSendNotification);
+            ce.colorBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
+            ce.colorBox.setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
+            ce.colorBox.onChange = [this, i]
+            {
+                const auto col = static_cast<CtrlColor>(std::clamp(ctrlEditors[static_cast<size_t>(i)].colorBox.getSelectedId() - 1, 0, 4));
+                assignMgr.getCtrlMacro(i).color = col;
+                ctrlEditors[static_cast<size_t>(i)].header.setColour(juce::Label::textColourId, AssignManager::getCtrlColour(col));
+                notifyChanged();
+            };
+            addAndMakeVisible(ce.colorBox);
+
+            ce.modeBtn.setButtonText(cfg.momentary ? "MOMENT" : "TOGGLE");
+            ce.modeBtn.setColour(juce::TextButton::buttonColourId,
+                                 cfg.momentary ? juce::Colour(0xFF1D4ED8) : juce::Colour(0xFF0F766E));
+            ce.modeBtn.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
+            ce.modeBtn.onClick = [this, i]
+            {
+                auto& m = assignMgr.getCtrlMacro(i);
+                m.momentary = !m.momentary;
+                auto& btn = ctrlEditors[static_cast<size_t>(i)].modeBtn;
+                btn.setButtonText(m.momentary ? "MOMENT" : "TOGGLE");
+                btn.setColour(juce::TextButton::buttonColourId,
+                              m.momentary ? juce::Colour(0xFF1D4ED8) : juce::Colour(0xFF0F766E));
+                notifyChanged();
+            };
+            addAndMakeVisible(ce.modeBtn);
+        }
+
+        // Column header strip
+        colHeaderLabel.setText("ON   SOURCE                  TARGET PARAMETER             MIN (OFF / 0%)         MAX (ON / 100%)         MODE     DEL",
+                               juce::dontSendNotification);
+        colHeaderLabel.setFont(juce::FontOptions(8.5f, juce::Font::bold));
+        colHeaderLabel.setColour(juce::Label::textColourId, PixelPalette::inputCyan);
+        addAndMakeVisible(colHeaderLabel);
+
+        viewport.setViewedComponent(&listContainer, false);
+        viewport.setScrollBarsShown(true, false);
+        addAndMakeVisible(viewport);
+
+        addButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF15803D));
+        addButton.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
+        addButton.onClick = [this]
+        {
+            AssignSlot s;
+            s.enabled     = true;
+            s.source      = AssignSourceType::Ctrl1;
+            s.target      = RigParamId::SoloBoostDb;
+            s.minValue    = 0.0f;
+            s.maxValue    = 2.5f / 6.0f;
+            s.triggerMode = AssignTriggerMode::Toggle;
+            if (assignMgr.addSlot(s))
+            {
+                rebuildRows();
+                notifyChanged();
+            }
+        };
+        addAndMakeVisible(addButton);
+
+        quickSoloButton.setColour(juce::TextButton::buttonColourId, PixelPalette::bbGold.darker(0.25f));
+        quickSoloButton.setColour(juce::TextButton::textColourOffId, PixelPalette::outlineDark);
+        quickSoloButton.setTooltip("Adds TS8 ON + Solo Boost +2.5dB + Delay Mode->Warm Tape + Delay/Reverb Mix reduction on CTRL 1");
+        quickSoloButton.onClick = [this]
+        {
+            assignMgr.addQuickSoloCombo(0);
+            syncCtrlEditorsFromManager();
+            rebuildRows();
+            notifyChanged();
+        };
+        addAndMakeVisible(quickSoloButton);
+
+        restoreFactoryButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF283254));
+        restoreFactoryButton.setColour(juce::TextButton::textColourOffId, PixelPalette::textGold);
+        restoreFactoryButton.setTooltip("Restore the 5 Factory Worship Presets (including default Boss Assigns)");
+        restoreFactoryButton.onClick = [this]
+        {
+            if (onRestoreFactory)
+                onRestoreFactory();
+            syncCtrlEditorsFromManager();
+            rebuildRows();
+        };
+        addAndMakeVisible(restoreFactoryButton);
+
+        footerHintLabel.setText("Changes apply live! Click [SAVE] on main deck to persist in preset JSON.",
+                                juce::dontSendNotification);
+        footerHintLabel.setFont(juce::FontOptions(8.5f, juce::Font::plain));
+        footerHintLabel.setColour(juce::Label::textColourId, PixelPalette::textMuted);
+        footerHintLabel.setJustificationType(juce::Justification::centredRight);
+        addAndMakeVisible(footerHintLabel);
+
+        rebuildRows();
+        setSize(980, 600);
+    }
+
+    static void show(const PixelArtAssets& artAssets,
+                     AssignManager& mgr,
+                     RigState& state,
+                     juce::Component* parent,
+                     std::function<void()> onMatrixChangedCb,
+                     std::function<void()> onRestoreFactoryCb)
+    {
+        juce::DialogWindow::LaunchOptions opts;
+        opts.dialogTitle = "LanternRig - Boss-Style Assign Matrix";
+        opts.dialogBackgroundColour = PixelPalette::bgCanvas;
+        opts.content.setOwned(new AssignMatrixDialog(artAssets, mgr, state,
+                                                     std::move(onMatrixChangedCb),
+                                                     std::move(onRestoreFactoryCb)));
+        opts.componentToCentreAround = parent;
+        opts.useNativeTitleBar = true;
+        opts.resizable = true;
+        opts.launchAsync();
+    }
+
+    void paint(juce::Graphics& g) override
+    {
+        g.fillAll(PixelPalette::bgCanvas);
+        PixelArtAssets::drawPixelFrame(g, getLocalBounds().reduced(8),
+                                       PixelPalette::panelBody, PixelPalette::outlineDark,
+                                       PixelPalette::bevelLight, PixelPalette::bevelShadow, false);
+        PixelArtAssets::drawPixelBlit(g, assets.getAssignMatrixIcon(), 16, 14, 2);
+
+        // Frame around CTRL 1..4 strip
+        PixelArtAssets::drawPixelFrame(g, ctrlStripBounds,
+                                       PixelPalette::panelWell, PixelPalette::outlineDark,
+                                       PixelPalette::bevelLight, PixelPalette::bevelShadow, false);
+    }
+
+    void resized() override
+    {
+        auto b = getLocalBounds().reduced(16);
+
+        auto hdr = b.removeFromTop(36);
+        hdr.removeFromLeft(40);
+        titleLabel.setBounds(hdr.removeFromTop(20));
+        subLabel.setBounds(hdr);
+        b.removeFromTop(6);
+
+        ctrlStripBounds = b.removeFromTop(64);
+        auto cs = ctrlStripBounds.reduced(8, 6);
+        const int colW = (cs.getWidth() - 18) / 4;
+        for (int i = 0; i < AssignManager::kNumCtrlMacros; ++i)
+        {
+            auto col = (i < 3) ? cs.removeFromLeft(colW) : cs;
+            if (i < 3) cs.removeFromLeft(6);
+
+            auto& ce = ctrlEditors[static_cast<size_t>(i)];
+            auto topRow = col.removeFromTop(24);
+            ce.header.setBounds(topRow.removeFromLeft(76));
+            ce.nameEdit.setBounds(topRow);
+            col.removeFromTop(4);
+            ce.colorBox.setBounds(col.removeFromLeft(col.getWidth() / 2 - 2));
+            col.removeFromLeft(4);
+            ce.modeBtn.setBounds(col);
+        }
+
+        b.removeFromTop(8);
+        colHeaderLabel.setBounds(b.removeFromTop(16));
+        b.removeFromTop(2);
+
+        auto bottomBar = b.removeFromBottom(30);
+        b.removeFromBottom(6);
+        addButton.setBounds(bottomBar.removeFromLeft(118));
+        bottomBar.removeFromLeft(6);
+        quickSoloButton.setBounds(bottomBar.removeFromLeft(154));
+        bottomBar.removeFromLeft(6);
+        restoreFactoryButton.setBounds(bottomBar.removeFromLeft(138));
+        bottomBar.removeFromLeft(8);
+        footerHintLabel.setBounds(bottomBar);
+
+        viewport.setBounds(b);
+        layoutRows();
+    }
+
+private:
+    struct CtrlEditorGroup
+    {
+        juce::Label      header;
+        juce::TextEditor nameEdit;
+        juce::ComboBox   colorBox;
+        juce::TextButton modeBtn { "TOGGLE" };
+    };
+
+    class AssignRowWidget final : public juce::Component
+    {
+    public:
+        AssignRowWidget(int rowIdx,
+                        AssignManager& mgr,
+                        RigState& state,
+                        std::function<void()> onSlotEdited,
+                        std::function<void(int)> onDelete)
+            : index(rowIdx), assignMgr(mgr), rigState(state),
+              onEdited(std::move(onSlotEdited)), onDel(std::move(onDelete))
+        {
+            const auto& slot = assignMgr.getSlots()[static_cast<size_t>(index)];
+
+            enableToggle.setToggleState(slot.enabled, juce::dontSendNotification);
+            enableToggle.setColour(juce::ToggleButton::tickColourId, PixelPalette::ts8Glow);
+            enableToggle.onClick = [this]
+            {
+                auto& s = getSlot();
+                s.enabled = enableToggle.getToggleState();
+                assignMgr.syncToRtTable();
+                onEdited();
+            };
+            addAndMakeVisible(enableToggle);
+
+            for (int i = 0; i < static_cast<int>(AssignSourceType::Count); ++i)
+                sourceBox.addItem(AssignManager::getSourceDisplayName(static_cast<AssignSourceType>(i)), i + 1);
+            sourceBox.setSelectedId(static_cast<int>(slot.source) + 1, juce::dontSendNotification);
+            sourceBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
+            sourceBox.setColour(juce::ComboBox::textColourId, PixelPalette::textGold);
+            sourceBox.onChange = [this]
+            {
+                auto& s = getSlot();
+                s.source = static_cast<AssignSourceType>(std::clamp(sourceBox.getSelectedId() - 1, 0, static_cast<int>(AssignSourceType::Count) - 1));
+                if (s.source == AssignSourceType::ExpPedal)
+                {
+                    s.triggerMode = AssignTriggerMode::Continuous;
+                    modeBox.setSelectedId(3, juce::dontSendNotification);
+                }
+                updateCcVisibility();
+                assignMgr.syncToRtTable();
+                onEdited();
+            };
+            addAndMakeVisible(sourceBox);
+
+            for (int cc = 0; cc < 128; ++cc)
+                ccBox.addItem("CC " + juce::String(cc), cc + 1);
+            ccBox.setSelectedId(std::clamp(slot.midiCc, 0, 127) + 1, juce::dontSendNotification);
+            ccBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
+            ccBox.setColour(juce::ComboBox::textColourId, PixelPalette::inputCyan);
+            ccBox.onChange = [this]
+            {
+                getSlot().midiCc = std::clamp(ccBox.getSelectedId() - 1, 0, 127);
+                assignMgr.syncToRtTable();
+                onEdited();
+            };
+            addAndMakeVisible(ccBox);
+
+            // Grouped Target Parameter Dropdown
+            juce::String lastGroup;
+            for (int i = 0; i < static_cast<int>(RigParamId::Count); ++i)
+            {
+                const auto pid = static_cast<RigParamId>(i);
+                const auto grp = AssignManager::getParamGroupName(pid);
+                if (grp != lastGroup)
+                {
+                    if (lastGroup.isNotEmpty())
+                        targetBox.addSeparator();
+                    targetBox.addSectionHeading(grp.toUpperCase());
+                    lastGroup = grp;
+                }
+                targetBox.addItem("[" + grp + "] " + AssignManager::getParamDisplayName(pid), i + 1);
+            }
+            targetBox.setSelectedId(static_cast<int>(slot.target) + 1, juce::dontSendNotification);
+            targetBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
+            targetBox.setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
+            targetBox.onChange = [this]
+            {
+                auto& s = getSlot();
+                s.target = static_cast<RigParamId>(std::clamp(targetBox.getSelectedId() - 1, 0, static_cast<int>(RigParamId::Count) - 1));
+                // Smart default Min = current value in RigState, Max = musical opposite
+                const float cur = AssignManager::readParamFromState(s.target, rigState);
+                const auto kind = AssignManager::getParamValueKind(s.target);
+                s.minValue = cur;
+                if (kind == ParamValueKind::Bool)
+                    s.maxValue = (cur >= 0.5f) ? 0.0f : 1.0f;
+                else if (kind == ParamValueKind::Discrete)
+                    s.maxValue = static_cast<float>((juce::roundToInt(cur) + 1) % std::max(2, AssignManager::getDiscreteCount(s.target)));
+                else
+                    s.maxValue = (cur > 0.6f) ? std::max(0.0f, cur - 0.25f) : std::min(1.0f, cur + 0.30f);
+
+                refreshValueControls();
+                assignMgr.syncToRtTable();
+                onEdited();
+            };
+            addAndMakeVisible(targetBox);
+
+            // Min / Max discrete combos
+            minCombo.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
+            minCombo.setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
+            minCombo.onChange = [this]
+            {
+                getSlot().minValue = static_cast<float>(std::max(0, minCombo.getSelectedId() - 1));
+                assignMgr.syncToRtTable();
+                onEdited();
+            };
+            addChildComponent(minCombo);
+
+            maxCombo.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
+            maxCombo.setColour(juce::ComboBox::textColourId, PixelPalette::textGold);
+            maxCombo.onChange = [this]
+            {
+                getSlot().maxValue = static_cast<float>(std::max(0, maxCombo.getSelectedId() - 1));
+                assignMgr.syncToRtTable();
+                onEdited();
+            };
+            addChildComponent(maxCombo);
+
+            // Min / Max continuous sliders + human-readable labels
+            auto setupValSlider = [this](juce::Slider& sld, juce::Label& lbl, bool isMax)
+            {
+                sld.setSliderStyle(juce::Slider::LinearHorizontal);
+                sld.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+                sld.setRange(0.0, 1.0, 0.005);
+                sld.setColour(juce::Slider::trackColourId, isMax ? PixelPalette::textGold : PixelPalette::inputCyan);
+                sld.onValueChange = [this, &sld, &lbl, isMax]
+                {
+                    auto& s = getSlot();
+                    const float v = static_cast<float>(sld.getValue());
+                    if (isMax) s.maxValue = v;
+                    else       s.minValue = v;
+                    lbl.setText(AssignManager::formatParamValue(s.target, v), juce::dontSendNotification);
+                    assignMgr.syncToRtTable();
+                    onEdited();
+                };
+                addChildComponent(sld);
+
+                lbl.setFont(juce::FontOptions(13.5f, juce::Font::bold));
+                lbl.getProperties().set("mono", true);
+                lbl.setColour(juce::Label::textColourId, isMax ? PixelPalette::textGold : PixelPalette::textPrimary);
+                lbl.setJustificationType(juce::Justification::centredRight);
+                addChildComponent(lbl);
+            };
+            setupValSlider(minSlider, minValLabel, false);
+            setupValSlider(maxSlider, maxValLabel, true);
+
+            modeBox.addItem("TOG", 1);
+            modeBox.addItem("MOM", 2);
+            modeBox.addItem("CONT", 3);
+            modeBox.setSelectedId(static_cast<int>(slot.triggerMode) + 1, juce::dontSendNotification);
+            modeBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
+            modeBox.setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
+            modeBox.onChange = [this]
+            {
+                getSlot().triggerMode = static_cast<AssignTriggerMode>(std::clamp(modeBox.getSelectedId() - 1, 0, 2));
+                assignMgr.syncToRtTable();
+                onEdited();
+            };
+            addAndMakeVisible(modeBox);
+
+            delButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF4A1A26));
+            delButton.setColour(juce::TextButton::textColourOffId, juce::Colour(0xFFFCA5A5));
+            delButton.onClick = [this] { onDel(index); };
+            addAndMakeVisible(delButton);
+
+            updateCcVisibility();
+            refreshValueControls();
+        }
+
+        void paint(juce::Graphics& g) override
+        {
+            g.setColour((index & 1) == 0 ? juce::Colour(0xFF151B31) : juce::Colour(0xFF12172A));
+            g.fillRect(getLocalBounds().reduced(0, 1));
+            g.setColour(PixelPalette::outlineDark);
+            g.drawRect(getLocalBounds().reduced(0, 1), 1);
+        }
+
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced(4, 3);
+            enableToggle.setBounds(r.removeFromLeft(22));
+            r.removeFromLeft(4);
+
+            const bool showCc = (getSlot().source == AssignSourceType::MidiCc);
+            auto srcArea = r.removeFromLeft(150);
+            if (showCc)
+            {
+                sourceBox.setBounds(srcArea.removeFromLeft(88));
+                srcArea.removeFromLeft(2);
+                ccBox.setBounds(srcArea);
+            }
+            else
+            {
+                sourceBox.setBounds(srcArea);
+            }
+
+            r.removeFromLeft(6);
+            targetBox.setBounds(r.removeFromLeft(190));
+            r.removeFromLeft(6);
+
+            delButton.setBounds(r.removeFromRight(28));
+            r.removeFromRight(5);
+            modeBox.setBounds(r.removeFromRight(62));
+            r.removeFromRight(6);
+
+            const int halfW = (r.getWidth() - 6) / 2;
+            auto minArea = r.removeFromLeft(halfW);
+            r.removeFromLeft(6);
+            auto maxArea = r;
+
+            minCombo.setBounds(minArea);
+            maxCombo.setBounds(maxArea);
+
+            auto minLblArea = minArea.removeFromRight(58);
+            minValLabel.setBounds(minLblArea);
+            minSlider.setBounds(minArea);
+
+            auto maxLblArea = maxArea.removeFromRight(58);
+            maxValLabel.setBounds(maxLblArea);
+            maxSlider.setBounds(maxArea);
+        }
+
+    private:
+        AssignSlot& getSlot() { return assignMgr.getSlots()[static_cast<size_t>(index)]; }
+
+        void updateCcVisibility()
+        {
+            ccBox.setVisible(getSlot().source == AssignSourceType::MidiCc);
+            resized();
+        }
+
+        void refreshValueControls()
+        {
+            const auto& s = getSlot();
+            const auto kind = AssignManager::getParamValueKind(s.target);
+            const bool isCont = (kind == ParamValueKind::Continuous);
+
+            minCombo.setVisible(!isCont);
+            maxCombo.setVisible(!isCont);
+            minSlider.setVisible(isCont);
+            minValLabel.setVisible(isCont);
+            maxSlider.setVisible(isCont);
+            maxValLabel.setVisible(isCont);
+
+            if (!isCont)
+            {
+                const auto opts = (kind == ParamValueKind::Bool)
+                    ? juce::StringArray { "OFF", "ON" }
+                    : AssignManager::getDiscreteOptions(s.target);
+
+                minCombo.clear(juce::dontSendNotification);
+                maxCombo.clear(juce::dontSendNotification);
+                for (int i = 0; i < opts.size(); ++i)
+                {
+                    minCombo.addItem(opts[i], i + 1);
+                    maxCombo.addItem(opts[i], i + 1);
+                }
+                minCombo.setSelectedId(std::clamp(juce::roundToInt(s.minValue), 0, opts.size() - 1) + 1, juce::dontSendNotification);
+                maxCombo.setSelectedId(std::clamp(juce::roundToInt(s.maxValue), 0, opts.size() - 1) + 1, juce::dontSendNotification);
+            }
+            else
+            {
+                minSlider.setValue(std::clamp(s.minValue, 0.0f, 1.0f), juce::dontSendNotification);
+                maxSlider.setValue(std::clamp(s.maxValue, 0.0f, 1.0f), juce::dontSendNotification);
+                minValLabel.setText(AssignManager::formatParamValue(s.target, s.minValue), juce::dontSendNotification);
+                maxValLabel.setText(AssignManager::formatParamValue(s.target, s.maxValue), juce::dontSendNotification);
+            }
+        }
+
+        int                      index;
+        AssignManager&           assignMgr;
+        RigState&                rigState;
+        std::function<void()>    onEdited;
+        std::function<void(int)> onDel;
+
+        juce::ToggleButton enableToggle;
+        juce::ComboBox     sourceBox;
+        juce::ComboBox     ccBox;
+        juce::ComboBox     targetBox;
+        juce::ComboBox     minCombo, maxCombo;
+        juce::Slider       minSlider, maxSlider;
+        juce::Label        minValLabel, maxValLabel;
+        juce::ComboBox     modeBox;
+        juce::TextButton   delButton { "X" };
+    };
+
+    void syncCtrlEditorsFromManager()
+    {
+        for (int i = 0; i < AssignManager::kNumCtrlMacros; ++i)
+        {
+            const auto& cfg = assignMgr.getCtrlMacro(i);
+            auto& ce = ctrlEditors[static_cast<size_t>(i)];
+            ce.nameEdit.setText(cfg.label, juce::dontSendNotification);
+            ce.colorBox.setSelectedId(static_cast<int>(cfg.color) + 1, juce::dontSendNotification);
+            ce.header.setColour(juce::Label::textColourId, AssignManager::getCtrlColour(cfg.color));
+            ce.modeBtn.setButtonText(cfg.momentary ? "MOMENT" : "TOGGLE");
+            ce.modeBtn.setColour(juce::TextButton::buttonColourId,
+                                 cfg.momentary ? juce::Colour(0xFF1D4ED8) : juce::Colour(0xFF0F766E));
+        }
+    }
+
+    void notifyChanged()
+    {
+        if (onChanged)
+            onChanged();
+    }
+
+    void rebuildRows()
+    {
+        rows.clear();
+        emptyLabel.setVisible(false);
+
+        const int count = static_cast<int>(assignMgr.getSlots().size());
+        addButton.setEnabled(count < AssignManager::kMaxAssignSlots);
+        addButton.setButtonText("+ ADD (" + juce::String(count) + "/16)");
+
+        if (count == 0)
+        {
+            emptyLabel.setText("No Assigns configured for this preset yet. Click [+ ADD] or [+ QUICK SOLO COMBO]!",
+                               juce::dontSendNotification);
+            emptyLabel.setFont(juce::FontOptions(10.0f, juce::Font::plain));
+            emptyLabel.setColour(juce::Label::textColourId, PixelPalette::textMuted);
+            emptyLabel.setJustificationType(juce::Justification::centred);
+            listContainer.addAndMakeVisible(emptyLabel);
+            emptyLabel.setVisible(true);
+        }
+        else
+        {
+            for (int i = 0; i < count; ++i)
+            {
+                auto row = std::make_unique<AssignRowWidget>(
+                    i, assignMgr, rigState,
+                    [this] { notifyChanged(); },
+                    [this](int delIdx)
+                    {
+                        assignMgr.removeSlot(delIdx);
+                        rebuildRows();
+                        notifyChanged();
+                    });
+                listContainer.addAndMakeVisible(*row);
+                rows.push_back(std::move(row));
+            }
+        }
+        layoutRows();
+    }
+
+    void layoutRows()
+    {
+        const int w = std::max(720, viewport.getWidth() - 16);
+        constexpr int rowH = 38;
+        if (rows.empty())
+        {
+            listContainer.setSize(w, 80);
+            emptyLabel.setBounds(0, 20, w, 40);
+            return;
+        }
+        listContainer.setSize(w, std::max(viewport.getHeight(), static_cast<int>(rows.size()) * rowH + 6));
+        int y = 2;
+        for (auto& r : rows)
+        {
+            r->setBounds(0, y, w, rowH);
+            y += rowH;
+        }
+    }
+
+    const PixelArtAssets& assets;
+    AssignManager&        assignMgr;
+    RigState&             rigState;
+    std::function<void()> onChanged;
+    std::function<void()> onRestoreFactory;
+
+    juce::Label titleLabel;
+    juce::Label subLabel;
+    juce::Label colHeaderLabel;
+    juce::Label footerHintLabel;
+    juce::Rectangle<int> ctrlStripBounds;
+
+    std::array<CtrlEditorGroup, AssignManager::kNumCtrlMacros> ctrlEditors;
+
+    juce::Viewport   viewport;
+    juce::Component  listContainer;
+    juce::Label      emptyLabel;
+    std::vector<std::unique_ptr<AssignRowWidget>> rows;
+
+    juce::TextButton addButton            { "+ ADD (0/16)" };
+    juce::TextButton quickSoloButton      { "+ QUICK SOLO COMBO" };
+    juce::TextButton restoreFactoryButton { "RESTORE FACTORY" };
+};
+
+} // namespace worship

@@ -1,0 +1,59 @@
+# ==============================================================================
+# LanternRig — .gitignore (C++20 / CMake / JUCE 8 / MSVC / Windows Standalone)
+# ==============================================================================
+
+# Build outputs & CMake artifacts (incl. FetchContent deps: JUCE, Eigen, NAM, Signalsmith, ASIO SDK)
+build/
+build-*/
+out/
+cmake-build-*/
+CMakeUserPresets.json
+compile_commands.json
+
+# Visual Studio / IDE caches
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.sln
+*.vcxproj*
+*.filters
+*.opensdf
+*.sdf
+*.VC.db
+*.ipch
+
+# Compiled binaries & debug symbols
+*.exe
+*.dll
+*.lib
+*.exp
+*.obj
+*.o
+*.pdb
+*.ilk
+*.idb
+*.tlog
+*.log
+
+# Runtime user configs & local personal media/captures (keep private / off Git)
+worshiprig_audio.xml
+global_settings.json
+midi_map.json
+Models/*.nam
+IRs/*.wav
+Tracks/*.mp3
+Tracks/*.wav
+Tracks/*.flac
+Tracks/*.ogg
+Library/
+Presets/
+third_party/asiosdk/
+
+# OS / Misc
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.bak

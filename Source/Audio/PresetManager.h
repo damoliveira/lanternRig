@@ -1,0 +1,471 @@
+#pragma once
+
+#include <JuceHeader.h>
+#include <array>
+#include <vector>
+#include "Audio/AssignManager.h"
+#include "Audio/RigState.h"
+#include "Audio/SignalChainGraph.h"
+
+namespace worship
+{
+
+/**
+ * Gapless Scene / Snapshot inside a Patch (8 Scenes per Patch: Scene 1 .. Scene 8).
+ *
+ * CRITICAL GAPLESS RULE:
+ * Switching Scenes NEVER reloads .nam or .wav files and NEVER resets Delay/Reverb buffers!
+ * All parameter changes apply via atomics -> SmoothedValue in 0 ms with full Trails intact.
+ */
+struct SceneSnapshot
+{
+    static constexpr int kNumScenes = 8;
+
+    juce::String name       { "Scene" };
+    CtrlColor    color      { CtrlColor::Cyan };
+    bool         configured { false };
+
+    // Bypass states for every modular block
+    bool gateEnabled   { true };
+    bool compEnabled   { false };
+    bool pogEnabled    { false };
+    bool whammyEnabled { false };
+    bool wahEnabled    { false };
+    bool ts8Enabled    { false };
+    bool bbEnabled     { true };
+    bool ampEnabled    { true };
+    bool ampBEnabled   { false };
+    bool cabEnabled    { true };
+    bool cabBEnabled   { true };
+    bool modEnabled    { false };
+    bool mod2Enabled   { false };
+    bool delayEnabled  { true };
+    bool delay2Enabled { false };
+    bool reverbEnabled { true };
+    bool reverb2Enabled{ false };
+    bool reverbFreeze  { false };
+
+    // Pitch / Comp / Wah / Drives / Solo Boost
+    int   transposeSemitones { 0 };
+    float compSustain        { 0.45f };
+    float compBlend          { 0.65f };
+    float pogDry             { 1.0f };
+    float pogSubOct          { 0.35f };
+    float pogOctUp           { 0.55f };
+    float pogOct2Up          { 0.25f };
+    float pogAttackMs        { 0.0f };
+    int   whammyMode         { 0 };
+    float whammyPosition     { 0.0f };
+    float whammyMix          { 1.0f };
+    int   wahMode            { static_cast<int>(WahMode::AutoWah) };
+    float wahPosition        { 0.50f };
+    float wahMix             { 0.85f };
+    float ts8Drive           { 0.35f };
+    float ts8Tone            { 0.55f };
+    float ts8Level           { 0.60f };
+    float bbGain             { 0.30f };
+    float bbVolume           { 0.58f };
+    float bbBassDb           { 1.5f };
+    float bbTrebleDb         { 2.0f };
+    float soloBoostDb        { 0.0f };
+
+    // Amp A channel/gain/EQ/master
+    int   ampMode            { static_cast<int>(AmpMode::AC30) };
+    float namInputDb         { 0.0f };
+    float namOutputDb        { 0.0f };
+    float ampGain            { 0.42f };
+    float ampBass            { 0.52f };
+    float ampMid             { 0.55f };
+    float ampTreble          { 0.58f };
+    float ampCutOrPresence   { 0.35f };
+    bool  ampBright          { true };
+    bool  ampFusionRock      { true };
+    bool  ampFusionMidBoost  { true };
+    float ampMaster          { 0.65f };
+
+    // Amp B channel/gain/EQ/master (Dual Amp rigs)
+    int   ampBMode           { static_cast<int>(AmpMode::Fender) };
+    float namBInputDb        { 0.0f };
+    float namBOutputDb       { 0.0f };
+    float ampBGain           { 0.36f };
+    float ampBBass           { 0.52f };
+    float ampBMid            { 0.50f };
+    float ampBTreble         { 0.60f };
+    float ampBCutOrPresence  { 0.40f };
+    bool  ampBBright         { true };
+    bool  ampBFusionRock     { true };
+    bool  ampBFusionMidBoost { true };
+    float ampBMaster         { 0.65f };
+
+    // Parallel Split / Merge balance
+    float mergeBalance       { 0.50f };
+    float mergePanA          { -0.75f };
+    float mergePanB          { +0.75f };
+    float mergeLevelADb      { 0.0f };
+    float mergeLevelBDb      { 0.0f };
+    bool  mergePhaseInvertB  { false };
+
+    // Stereo Ambience (Mod 1/2, Delay 1/2, Reverb 1/2)
+    int   modMode            { static_cast<int>(ModMode::StereoChorus) };
+    float modDepth           { 0.55f };
+    float modMix             { 0.50f };
+    int   mod2Mode           { static_cast<int>(ModMode::Phaser) };
+    float mod2Depth          { 0.68f };
+    float mod2Mix            { 0.55f };
+    int   delayMode          { static_cast<int>(DelayMode::WarmTape) };
+    int   delaySubdiv        { static_cast<int>(DelaySubdivision::Dotted8th) };
+    float delayFeedback      { 0.42f };
+    float delayMix           { 0.30f };
+    float delayDucking       { 0.0f };
+    int   delay2Mode         { static_cast<int>(DelayMode::Digital) };
+    int   delay2Subdiv       { static_cast<int>(DelaySubdivision::Quarter) };
+    float delay2Feedback     { 0.36f };
+    float delay2Mix          { 0.26f };
+    int   reverbMode         { static_cast<int>(ReverbMode::Hall) };
+    float reverbDecay        { 0.58f };
+    float reverbTone         { 0.55f };
+    float reverbShimmer      { 0.35f };
+    float reverbMix          { 0.34f };
+    float reverbDucking      { 0.0f };
+    int   reverb2Mode        { static_cast<int>(ReverbMode::Cloud) };
+    float reverb2Decay       { 0.75f };
+    float reverb2Mix         { 0.38f };
+
+    static SceneSnapshot captureFromState(const RigState& s, const juce::String& sceneName, CtrlColor col) noexcept;
+    static void applyToStateGapless(const SceneSnapshot& sc, RigState& s) noexcept;
+
+    juce::var toJsonVar() const;
+    static bool fromJsonVar(const juce::var& v, SceneSnapshot& out);
+};
+
+struct PresetData
+{
+    juce::String name;
+    juce::File   file;
+    bool         isFactory { false };
+
+    // Phase 10: Free Modular Signal Chain Topology (Pre-Split -> [Path A || Path B] -> Post-Merge)
+    ChainTopology chainTopology { ChainTopology::makeDefaultSeries(false) };
+
+    // Section 1: Input & Gate
+    float inputGainDb     { 0.0f };
+    bool  hpf80Enabled    { true };
+    bool  gateEnabled     { true };
+    float gateThresholdDb { -52.0f };
+    float gateHoldMs      { 60.0f };
+    float gateReleaseMs   { 160.0f };
+
+    // Section 1B & 1C: Virtual Capo / Transpose + Parallel Compressor
+    int   transposeSemitones { 0 };
+    bool  compEnabled        { false };
+    float compSustain        { 0.45f };
+    float compAttackMs       { 15.0f };
+    float compToneDb         { 0.0f };
+    float compBlend          { 0.65f };
+    float compLevelDb        { 0.0f };
+
+    // Section 2: POG & Whammy
+    bool  pogEnabled      { false };
+    float pogDry          { 1.0f };
+    float pogSubOct       { 0.35f };
+    float pogOctUp        { 0.55f };
+    float pogOct2Up       { 0.25f };
+    float pogToneHz       { 4500.0f };
+    float pogAttackMs     { 0.0f };
+    bool  pogSwellAll     { false };
+
+    bool  whammyEnabled   { false };
+    int   whammyMode      { 0 };
+    float whammyPosition  { 0.0f };
+    float whammyMix       { 1.0f };
+
+    // Section 2B: Wah / Auto-Wah (Phase 8C)
+    bool  wahEnabled       { false };
+    int   wahMode          { static_cast<int>(WahMode::AutoWah) };
+    int   wahVoice         { static_cast<int>(WahVoice::CryClassic) };
+    bool  wahDirectionDown { false };
+    float wahPosition      { 0.50f };
+    float wahSensitivity   { 0.55f };
+    float wahResonance     { 0.55f };
+    float wahRange         { 0.65f };
+    float wahMix           { 0.85f };
+    bool  wahAutoEngage    { false };
+
+    // Section 3: Drives
+    bool  driveOrderBbFirst { false };
+    bool  ts8Enabled        { false };
+    float ts8Drive          { 0.35f };
+    float ts8Tone           { 0.55f };
+    float ts8Level          { 0.60f };
+
+    bool  bbEnabled         { true };
+    float bbGain            { 0.30f };
+    float bbVolume          { 0.58f };
+    float bbBassDb          { 1.5f };
+    float bbTrebleDb        { 2.0f };
+
+    // Section 4A: Amp A
+    bool  ampEnabled        { true };
+    int   ampMode           { static_cast<int>(AmpMode::AC30) };
+    float namInputDb        { 0.0f };
+    float namOutputDb       { 0.0f };
+    bool  namEqEnabled      { false };
+    bool  namNormalize      { true };
+    float namBass           { 0.5f };
+    float namMid            { 0.5f };
+    float namTreble         { 0.5f };
+    juce::String namFilePath;
+
+    float ampGain           { 0.42f };
+    float ampBass           { 0.52f };
+    float ampMid            { 0.55f };
+    float ampTreble         { 0.58f };
+    float ampCutOrPresence  { 0.35f };
+    bool  ampBright         { true };
+    bool  ampFusionRock     { true };
+    bool  ampFusionMidBoost { true };
+    float ampMaster         { 0.65f };
+
+    // Section 4B: Independent Dual Amp B
+    bool  ampBEnabled        { false };
+    int   ampBMode           { static_cast<int>(AmpMode::Fender) };
+    float namBInputDb        { 0.0f };
+    float namBOutputDb       { 0.0f };
+    bool  namBEqEnabled      { false };
+    bool  namBNormalize      { true };
+    float namBBass           { 0.5f };
+    float namBMid            { 0.5f };
+    float namBTreble         { 0.5f };
+    juce::String namBFilePath;
+
+    float ampBGain           { 0.36f };
+    float ampBBass           { 0.52f };
+    float ampBMid            { 0.50f };
+    float ampBTreble         { 0.60f };
+    float ampBCutOrPresence  { 0.40f };
+    bool  ampBBright         { true };
+    bool  ampBFusionRock     { true };
+    bool  ampBFusionMidBoost { true };
+    float ampBMaster         { 0.65f };
+
+    // Section 4C: Parallel Split / Merge Controls
+    float mergeBalance       { 0.50f };
+    float mergePanA          { -0.75f };
+    float mergePanB          { +0.75f };
+    float mergeLevelADb      { 0.0f };
+    float mergeLevelBDb      { 0.0f };
+    bool  mergePhaseInvertB  { false };
+
+    // Section 5: Dual Cab IR Mixer (Slot A & Independent Slot B)
+    bool  cabEnabled        { true };
+    bool  cabBEnabled       { true };
+    bool  cabUseCustomIr    { true };
+    bool  cabUseCustomIrB   { true };
+    float cabIrBlend        { 0.50f };
+    bool  cabIrBPhaseInvert { false };
+    float cabIrBAlignMs     { 0.0f };
+    bool  cabStereoSpread   { false };
+    float cabLowCutHz       { 80.0f };
+    float cabHighCutHz      { 8500.0f };
+    float cabOutputDb       { 12.0f };
+    juce::String cabIrPath;
+    juce::String cabIrBPath;
+
+    // Section 6A-0: Stereo Modulation (Slot 1 & Slot 2)
+    bool  modEnabled        { false };
+    int   modMode           { static_cast<int>(ModMode::StereoChorus) };
+    bool  modSync           { false };
+    float modRateHz         { 0.65f };
+    int   modSubdiv         { static_cast<int>(ModSubdivision::Quarter) };
+    float modDepth          { 0.55f };
+    float modTone           { 0.60f };
+    float modMix            { 0.50f };
+
+    bool  mod2Enabled       { false };
+    int   mod2Mode          { static_cast<int>(ModMode::Phaser) };
+    bool  mod2Sync          { false };
+    float mod2RateHz        { 0.45f };
+    int   mod2Subdiv        { static_cast<int>(ModSubdivision::Quarter) };
+    float mod2Depth         { 0.68f };
+    float mod2Tone          { 0.55f };
+    float mod2Mix           { 0.55f };
+
+    // Section 6: Stereo Delay (1 & 2) & Reverb (1 & 2)
+    bool  delayEnabled      { true };
+    int   delayMode         { static_cast<int>(DelayMode::WarmTape) };
+    int   delaySubdiv       { static_cast<int>(DelaySubdivision::Dotted8th) };
+    float bpm               { 120.0f };
+    float delayFeedback     { 0.42f };
+    float delayMix          { 0.30f };
+    float delayMod          { 0.28f };
+    float delayLowCutHz     { 140.0f };
+    float delayHighCutHz    { 4200.0f };
+    float delayDucking       { 0.0f };
+    float delayDuckReleaseMs { 180.0f };
+    bool  delayTrails        { true };
+
+    bool  delay2Enabled       { false };
+    int   delay2Mode          { static_cast<int>(DelayMode::Digital) };
+    int   delay2Subdiv        { static_cast<int>(DelaySubdivision::Quarter) };
+    float delay2Feedback      { 0.36f };
+    float delay2Mix           { 0.26f };
+    float delay2Mod           { 0.22f };
+    float delay2LowCutHz      { 160.0f };
+    float delay2HighCutHz     { 5200.0f };
+    float delay2Ducking       { 0.0f };
+    float delay2DuckReleaseMs { 180.0f };
+    bool  delay2Trails        { true };
+
+    bool  reverbEnabled       { true };
+    int   reverbMode          { static_cast<int>(ReverbMode::Hall) };
+    float reverbPreDelayMs    { 28.0f };
+    float reverbDecay         { 0.58f };
+    float reverbTone          { 0.55f };
+    float reverbMod           { 0.38f };
+    float reverbShimmer       { 0.35f };
+    float reverbMix           { 0.34f };
+    float reverbDucking       { 0.0f };
+    float reverbDuckReleaseMs { 180.0f };
+    bool  reverbTrails        { true };
+
+    bool  reverb2Enabled       { false };
+    int   reverb2Mode          { static_cast<int>(ReverbMode::Cloud) };
+    float reverb2PreDelayMs    { 35.0f };
+    float reverb2Decay         { 0.75f };
+    float reverb2Tone          { 0.58f };
+    float reverb2Mod           { 0.45f };
+    float reverb2Shimmer       { 0.30f };
+    float reverb2Mix           { 0.38f };
+    float reverb2Ducking       { 0.0f };
+    float reverb2DuckReleaseMs { 180.0f };
+    bool  reverb2Trails        { true };
+
+    // Section 7: Output, Boss-Style CTRL Macros / Assigns & 8 Gapless Scenes
+    float masterVolumeDb    { -18.0f };
+    float soloBoostDb       { 0.0f };
+    std::array<CtrlMacroConfig, AssignManager::kNumCtrlMacros> ctrlMacros { AssignManager::makeDefaultCtrlMacros() };
+    std::vector<AssignSlot> assigns;
+
+    int                                                 activeSceneIndex { 0 };
+    std::array<SceneSnapshot, SceneSnapshot::kNumScenes> scenes {};
+
+    void ensureDefaultScenesPopulated();
+    static PresetData makeBlankPatch(const juce::String& patchName);
+};
+
+struct BankData
+{
+    juce::String            name;
+    juce::File              folder;
+    std::vector<PresetData> patches;
+};
+
+/**
+ * Phase 10 Pro Editor Library Manager: Banks -> Patches -> 8 Gapless Scenes.
+ *
+ * - Stores structured Banks as folders inside Library/ (auto-migrating any legacy
+ *   Phase 6-9 Presets/*.json files into Bank 01 - Worship without deleting originals!).
+ * - Backward-compatible getPresets()/getNumPresets()/savePreset()/deletePreset()
+ *   operate seamlessly on the currently active Bank.
+ * - Full Bank & Patch CRUD: Create, Rename, Duplicate, Copy/Paste, Delete, Import/Export JSON.
+ */
+class PresetManager
+{
+public:
+    PresetManager(const juce::File& legacyPresetsDirectory, const juce::File& libraryDirectory = {});
+
+    void ensureFactoryPresetsInstalled();
+    void restoreFactoryPresets();
+    void scanLibrary();
+    void scanPresets() { scanLibrary(); }
+
+    // -------------------------------------------------------------------------
+    // 3-Tier Library API: Banks
+    // -------------------------------------------------------------------------
+    const std::vector<BankData>& getBanks() const noexcept { return banks; }
+    int  getNumBanks() const noexcept { return static_cast<int>(banks.size()); }
+    int  getActiveBankIndex() const noexcept { return activeBankIndex; }
+    bool selectBank(int bankIdx);
+
+    int  createBank(const juce::String& bankName);
+    bool renameBank(int bankIdx, const juce::String& newName);
+    int  duplicateBank(int bankIdx, const juce::String& newName);
+    bool deleteBank(int bankIdx);
+    bool exportBankToFile(int bankIdx, const juce::File& destJsonFile) const;
+    int  importBankFromFile(const juce::File& srcJsonFile);
+
+    // -------------------------------------------------------------------------
+    // Patches inside Active Bank (and Bank-addressed helpers)
+    // -------------------------------------------------------------------------
+    const std::vector<PresetData>& getPresets() const noexcept;
+    int  getNumPresets() const noexcept;
+    const PresetData* getPatch(int bankIdx, int patchIdx) const noexcept;
+    PresetData*       getPatchMutable(int bankIdx, int patchIdx) noexcept;
+
+    bool savePreset(const juce::String& name, const RigState& state,
+                    const AssignManager& assignManager,
+                    const juce::File& currentNamFile,
+                    const juce::File& currentIrFile,
+                    const juce::File& currentIrFileB = {},
+                    const ChainTopology* topology = nullptr,
+                    const juce::File& currentNamFileB = {},
+                    const std::array<SceneSnapshot, SceneSnapshot::kNumScenes>* scenesOverride = nullptr,
+                    int activeSceneIdx = 0);
+
+    bool savePatchObject(int bankIdx, const PresetData& patch, const juce::File& overwriteFile = {});
+    bool createBlankPatch(int bankIdx, const juce::String& name);
+    bool renamePatch(int bankIdx, int patchIdx, const juce::String& newName);
+    bool deletePatch(int bankIdx, int patchIdx);
+    bool deletePreset(int index) { return deletePatch(activeBankIndex, index); }
+
+    void copyPatchToClipboard(int bankIdx, int patchIdx);
+    bool hasClipboardPatch() const noexcept { return clipboardValid; }
+    bool pasteClipboardPatch(int bankIdx, const juce::String& overrideName = {});
+
+    bool exportPatchToFile(int bankIdx, int patchIdx, const juce::File& destJsonFile) const;
+    bool importPatchFromFile(int bankIdx, const juce::File& srcJsonFile);
+
+    // -------------------------------------------------------------------------
+    // Scene Clipboard Helpers (Copy Scene -> Paste Scene)
+    // -------------------------------------------------------------------------
+    void copySceneToClipboard(const SceneSnapshot& sc) { sceneClipboard = sc; sceneClipboardValid = true; }
+    bool hasClipboardScene() const noexcept { return sceneClipboardValid; }
+    const SceneSnapshot& getClipboardScene() const noexcept { return sceneClipboard; }
+
+    // -------------------------------------------------------------------------
+    // State Capture & Application (Full Patch + Gapless Scene)
+    // -------------------------------------------------------------------------
+    static PresetData captureFromState(const juce::String& name, const RigState& state,
+                                       const AssignManager& assignManager,
+                                       const juce::File& namFile,
+                                       const juce::File& irFile,
+                                       const juce::File& irFileB = {},
+                                       const ChainTopology* topology = nullptr,
+                                       const juce::File& namFileB = {});
+
+    static void applyToState(const PresetData& preset,
+                             RigState& state,
+                             AssignManager& assignManager,
+                             SignalChainGraph* chainGraph = nullptr);
+
+    static juce::var toJsonVar(const PresetData& p);
+    static bool      fromJsonVar(const juce::var& v, PresetData& out);
+
+private:
+    void migrateLegacyPresetsIfNeeded();
+    static std::vector<PresetData> buildFactoryPresets();
+    static juce::String sanitizeFileName(const juce::String& name);
+
+    juce::File            legacyPresetsDir;
+    juce::File            libraryDir;
+    std::vector<BankData> banks;
+    int                   activeBankIndex { 0 };
+    std::vector<PresetData> emptyFallback;
+
+    PresetData    clipboardPatch;
+    bool          clipboardValid { false };
+    SceneSnapshot sceneClipboard;
+    bool          sceneClipboardValid { false };
+};
+
+} // namespace worship

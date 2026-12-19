@@ -1,0 +1,2483 @@
+#pragma once
+
+#include <JuceHeader.h>
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <memory>
+#include <vector>
+#include "Audio/AudioEngine.h"
+#include "Audio/RigState.h"
+#include "Audio/SignalChainGraph.h"
+#include "UI/AmpFaceplateComponent.h"
+#include "UI/PixelArtAssets.h"
+#include "UI/RealisticAmpHeadView.h"
+
+namespace worship
+{
+
+/**
+ * LanternRig Visual Node-Based Pedalboard Signal Chain Canvas (CHAIN View).
+ *
+ * - Top ~46%: Clean, spacious dark-emerald-slate (#0B1A18) visual pedalboard canvas
+ *   with circular Input/Output Jacks, smooth cubicTo S-curve parallel cables,
+ *   color-coded stylized miniature hardware pedals/amps/cabs with LIVE rotating knobs,
+ *   glowing LEDs, clickable footswitches, hover (+) cable insertion, hover (⑂ / ×)
+ *   parallel split & remove icons, full Drag-and-Drop (series & DROP FOR PARALLEL),
+ *   and clickable Merge Junctions for per-split Parallel Mixer editing!
+ * - Bottom ~54%: Large 1-meter readable Inspector Panel (Interactive Amp Faceplate
+ *   for Amp 1 / Amp 2, Parallel Mixer for Merge Junctions, or large pedal controls
+ *   for every block including Mod 2 / Phaser / Delay 2 / Reverb 2).
+ */
+class ChainEditorView final : public juce::Component
+{
+public:
+    struct SceneDockItem
+    {
+        juce::String name;
+        bool         active { false };
+    };
+
+    std::function<void()>               onRigEdited;
+    std::function<void(int)>            onSelectScene;
+    std::function<void()>               onTapTempo;
+    std::function<void()>               onToggleTuner;
+    std::function<void(float)>          onSetBpm;
+    std::function<std::vector<SceneDockItem>()> getSceneDockItems;
+
+    ChainEditorView(const PixelArtAssets& artAssets, AudioEngine& engine, RigState& state)
+        : assets(artAssets), audioEngine(engine), rigState(state)
+    {
+        auto setupToolBtn = [this](juce::TextButton& btn, const juce::String& txt,
+                                   juce::Colour bg, juce::Colour fg, std::function<void()> cb)
+        {
+            btn.setButtonText(txt);
+            btn.setWantsKeyboardFocus(false);
+            btn.setColour(juce::TextButton::buttonColourId, bg);
+            btn.setColour(juce::TextButton::textColourOffId, fg);
+            btn.onClick = std::move(cb);
+            addAndMakeVisible(btn);
+        };
+
+        setupToolBtn(addBlockBtn, "+ Add Block", juce::Colour(0xFF14532D), PixelPalette::ts8Glow,
+                     [this] { showInsertMenuForSeries(cachedTopology.stageCount); });
+        setupToolBtn(tplMultiBtn, "Multi-Split", juce::Colour(0xFF123029), PixelPalette::inputCyan,
+                     [this]
+                     {
+                         auto topo = ChainTopology::makeReferenceMultiSplit();
+                         rigState.modEnabled.store(true, std::memory_order_relaxed);
+                         rigState.modMode.store(static_cast<int>(ModMode::StereoChorus), std::memory_order_relaxed);
+                         rigState.mod2Enabled.store(true, std::memory_order_relaxed);
+                         rigState.mod2Mode.store(static_cast<int>(ModMode::Phaser), std::memory_order_relaxed);
+                         rigState.delayEnabled.store(true, std::memory_order_relaxed);
+                         rigState.reverbEnabled.store(true, std::memory_order_relaxed);
+                         rigState.delay2Enabled.store(true, std::memory_order_relaxed);
+                         publishAndRefresh(topo);
+                     });
+        setupToolBtn(tplDualAmpBtn, "Dual Amp", juce::Colour(0xFF2B2212), PixelPalette::textGold,
+                     [this]
+                     {
+                         auto topo = ChainTopology::makeDualAmpStereo();
+                         rigState.ampBEnabled.store(true, std::memory_order_relaxed);
+                         rigState.cabBEnabled.store(true, std::memory_order_relaxed);
+                         publishAndRefresh(topo);
+                     });
+        setupToolBtn(tplSeriesBtn, "Series", juce::Colour(0xFF172621), PixelPalette::textSecondary,
+                     [this]
+                     {
+                         auto topo = ChainTopology::makeDefaultSeries(rigState.driveOrderBbFirst.load(std::memory_order_relaxed));
+                         publishAndRefresh(topo);
+                     });
+
+        // Bottom Center-Stage Sub-Header (Category + Model Name | Center Mode Pills | Right LIGADO Pill)
+        inspCatLabel.setFont(assets.makeFont(12.5f, true));
+        inspCatLabel.setColour(juce::Label::textColourId, juce::Colour(0xFF7D9A90));
+        inspCatLabel.setJustificationType(juce::Justification::centredLeft);
+        addAndMakeVisible(inspCatLabel);
+
+        inspTitleLabel.setFont(assets.makeFont(16.5f, true));
+        inspTitleLabel.setColour(juce::Label::textColourId, PixelPalette::textPrimary);
+        inspTitleLabel.setJustificationType(juce::Justification::centredLeft);
+        addAndMakeVisible(inspTitleLabel);
+
+        static const char* kAmpTabLbls[5] = { "AC30", "FENDER", "MARSHALL", "FUSION", "NAM" };
+        static const int   kAmpTabModes[5]= { 1, 2, 3, 4, 0 };
+        for (int i = 0; i < 5; ++i)
+        {
+            auto& b = ampModelPills[static_cast<size_t>(i)];
+            b.setButtonText(kAmpTabLbls[i]);
+            b.setWantsKeyboardFocus(false);
+            b.onClick = [this, m = kAmpTabModes[i]]
+            {
+                const bool isB = (selectedNode == ChainNodeType::AmpB);
+                (isB ? rigState.ampBMode : rigState.ampMode).store(m, std::memory_order_relaxed);
+                syncAmpModelPills();
+                if (realisticAmpView != nullptr) realisticAmpView->syncFromState();
+                notifyEdited();
+                repaint();
+            };
+            addChildComponent(b);
+        }
+
+        inspBypassBtn.setWantsKeyboardFocus(false);
+        inspBypassBtn.onClick = [this]
+        {
+            if (selectionKind == SelectionKind::Node)
+            {
+                toggleNodeBypass(selectedNode);
+                syncInspectorHeader();
+                notifyEdited();
+                repaint();
+            }
+        };
+        addAndMakeVisible(inspBypassBtn);
+
+        inspSplitBtn.setButtonText("Split");
+        inspSplitBtn.setWantsKeyboardFocus(false);
+        inspSplitBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF132621));
+        inspSplitBtn.setColour(juce::TextButton::textColourOffId, PixelPalette::inputCyan);
+        inspSplitBtn.onClick = [this]
+        {
+            if (selectionKind == SelectionKind::Node)
+            {
+                int s = -1, l = -1;
+                bool isBot = false;
+                if (cachedTopology.findNode(selectedNode, s, isBot, l))
+                    showInsertMenuForParallel(s, true);
+            }
+        };
+        addAndMakeVisible(inspSplitBtn);
+
+        inspRemoveBtn.setButtonText("Remove");
+        inspRemoveBtn.setWantsKeyboardFocus(false);
+        inspRemoveBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF2D1419));
+        inspRemoveBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xFFFCA5A5));
+        inspRemoveBtn.onClick = [this]
+        {
+            if (selectionKind == SelectionKind::Node)
+            {
+                auto topo = cachedTopology;
+                if (topo.removeNode(selectedNode))
+                    publishAndRefresh(topo);
+            }
+        };
+        addAndMakeVisible(inspRemoveBtn);
+
+        // Cabinet IR Selector Bar (shown inside Cab Hero Enclosure when CabA / CabB is selected)
+        auto setupCabBtn = [this](juce::TextButton& b, const juce::String& txt, juce::Colour bg, juce::Colour fg, std::function<void()> cb)
+        {
+            b.setButtonText(txt);
+            b.setWantsKeyboardFocus(false);
+            b.setColour(juce::TextButton::buttonColourId, bg);
+            b.setColour(juce::TextButton::textColourOffId, fg);
+            b.onClick = std::move(cb);
+            addChildComponent(b);
+        };
+
+        setupCabBtn(cabSlotABtn, "IR A", juce::Colour(0xFFC2591A), PixelPalette::textPrimary, [this]
+        {
+            cabEditingSlotB = false;
+            syncCabSlotButtons();
+            refreshCabIrList();
+        });
+        setupCabBtn(cabSlotBBtn, "IR B", juce::Colour(0xFF1A2220), PixelPalette::textSecondary, [this]
+        {
+            cabEditingSlotB = true;
+            syncCabSlotButtons();
+            refreshCabIrList();
+        });
+
+        cabIrCombo.setWantsKeyboardFocus(false);
+        cabIrCombo.setTextWhenNoChoicesAvailable("No .wav IRs in IRs/ folder");
+        cabIrCombo.setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xFF14110E));
+        cabIrCombo.setColour(juce::ComboBox::outlineColourId, PixelPalette::cabCopper.withAlpha(0.75f));
+        cabIrCombo.setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
+        cabIrCombo.setColour(juce::ComboBox::arrowColourId, PixelPalette::emeraldMint);
+        cabIrCombo.onChange = [this]
+        {
+            const int id = cabIrCombo.getSelectedId();
+            if (id <= 0) return;
+            if (id == 1)
+            {
+                if (cabEditingSlotB)
+                {
+                    rigState.cabUseCustomIrB.store(false, std::memory_order_relaxed);
+                    audioEngine.getCabSection().clearIrB();
+                }
+                else
+                {
+                    rigState.cabUseCustomIr.store(false, std::memory_order_relaxed);
+                    audioEngine.getCabSection().selectBuiltInCab();
+                }
+            }
+            else
+            {
+                const int idx = id - 2;
+                if (idx >= 0 && idx < static_cast<int>(scannedIrFiles.size()))
+                {
+                    const auto& f = scannedIrFiles[static_cast<size_t>(idx)];
+                    if (cabEditingSlotB)
+                    {
+                        rigState.cabUseCustomIrB.store(true, std::memory_order_relaxed);
+                        audioEngine.getCabSection().loadIrFileB(f);
+                    }
+                    else
+                    {
+                        rigState.cabUseCustomIr.store(true, std::memory_order_relaxed);
+                        audioEngine.getCabSection().loadIrFile(f);
+                    }
+                }
+            }
+            syncInspectorHeader();
+            notifyEdited();
+            repaint();
+        };
+        addChildComponent(cabIrCombo);
+
+        setupCabBtn(cabLoadBtn, "Load .wav", juce::Colour(0xFF9A4618), PixelPalette::textPrimary, [this]
+        {
+            cabFileChooser = std::make_unique<juce::FileChooser>(
+                cabEditingSlotB ? "Select Cabinet IR B (.wav)" : "Select Cabinet IR A (.wav)",
+                AudioEngine::getIrsDirectory(), "*.wav");
+            cabFileChooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                [this](const juce::FileChooser& fc)
+                {
+                    const auto f = fc.getResult();
+                    if (!f.existsAsFile()) return;
+                    if (cabEditingSlotB)
+                    {
+                        rigState.cabUseCustomIrB.store(true, std::memory_order_relaxed);
+                        audioEngine.getCabSection().loadIrFileB(f);
+                    }
+                    else
+                    {
+                        rigState.cabUseCustomIr.store(true, std::memory_order_relaxed);
+                        audioEngine.getCabSection().loadIrFile(f);
+                    }
+                    refreshCabIrList();
+                    syncInspectorHeader();
+                    notifyEdited();
+                    repaint();
+                });
+        });
+
+        setupCabBtn(cabRefreshBtn, "Ref", juce::Colour(0xFF1A2521), PixelPalette::emeraldMint, [this]
+        {
+            refreshCabIrList();
+        });
+
+        setupCabBtn(cabBuiltInBtn, "2x12", juce::Colour(0xFF1F2740), PixelPalette::textGold, [this]
+        {
+            if (cabEditingSlotB)
+            {
+                rigState.cabUseCustomIrB.store(false, std::memory_order_relaxed);
+                audioEngine.getCabSection().clearIrB();
+            }
+            else
+            {
+                rigState.cabUseCustomIr.store(false, std::memory_order_relaxed);
+                audioEngine.getCabSection().selectBuiltInCab();
+            }
+            refreshCabIrList();
+            syncInspectorHeader();
+            notifyEdited();
+            repaint();
+        });
+
+        // Realistic Studio Hardware Amp Head Centerpiece (serves both Amp A & Amp B!)
+        realisticAmpView = std::make_unique<RealisticAmpHeadView>(assets, audioEngine, rigState, AmpSlotId::AmpA);
+        realisticAmpView->onStateEdited = [this] { notifyEdited(); syncInspectorHeader(); repaint(canvasBounds); };
+        addChildComponent(*realisticAmpView);
+
+        refreshFromGraph();
+    }
+
+    void refreshFromGraph()
+    {
+        cachedTopology = audioEngine.getSignalChainGraph().getCurrentTopology();
+
+        if (selectionKind == SelectionKind::Node && !cachedTopology.contains(selectedNode))
+        {
+            if (cachedTopology.contains(ChainNodeType::AmpA))
+                selectedNode = ChainNodeType::AmpA;
+            else if (cachedTopology.stageCount > 0 && cachedTopology.stages[0].topCount > 0)
+                selectedNode = cachedTopology.stages[0].topNodes[0];
+        }
+        if (selectionKind == SelectionKind::Merge
+            && (selectedMergeStage < 0 || selectedMergeStage >= cachedTopology.stageCount
+                || !cachedTopology.stages[static_cast<size_t>(selectedMergeStage)].isParallel))
+        {
+            selectionKind = SelectionKind::Node;
+        }
+
+        layoutChainGeometry();
+        rebuildInspectorControls();
+        repaint();
+    }
+
+    void syncInspectorValues()
+    {
+        if (realisticAmpView != nullptr && realisticAmpView->isVisible())
+            realisticAmpView->syncFromState();
+        syncInspectorHeader();
+        repaint();
+    }
+
+    void updateLiveTelemetry(uint32_t frameCounter)
+    {
+        if (!isVisible())
+            return;
+        // Live telemetry for realistic amp head & curved chain canvas (UnifiedFootswitchDock owns the bottom tuner!)
+        if (realisticAmpView != nullptr && realisticAmpView->isVisible())
+            realisticAmpView->updateLiveTelemetry(frameCounter);
+
+        if ((frameCounter % 4u) == 0u)
+            repaint(canvasBounds);
+    }
+
+    void resized() override
+    {
+        auto b = getLocalBounds();
+
+        // ZONE 1 (~37%): Top Free Curved Visual Signal Chain (spacious & breathable!)
+        const int canvasH = std::clamp(static_cast<int>(b.getHeight() * 0.37f), 190, 268);
+        canvasBounds = b.removeFromTop(canvasH);
+
+        auto bar = canvasBounds.reduced(10, 5).removeFromTop(24);
+        tplSeriesBtn.setBounds(bar.removeFromRight(58));
+        bar.removeFromRight(4);
+        tplDualAmpBtn.setBounds(bar.removeFromRight(72));
+        bar.removeFromRight(4);
+        tplMultiBtn.setBounds(bar.removeFromRight(80));
+        bar.removeFromRight(8);
+        addBlockBtn.setBounds(bar.removeFromRight(94));
+
+        // Bottom Footswitch Dock is now unified in MainComponent across BOTH CHAIN & BOARD views!
+        dockBounds = {};
+
+        // ZONE 2 (~63%): Center Spotlighted Hero Stage (Sub-Header + Realistic Amp / Pedal / Cab)
+        b.removeFromTop(2);
+        inspectorBounds = b;
+
+        subHeaderBounds = inspectorBounds.removeFromTop(38);
+        auto sh = subHeaderBounds.reduced(14, 5);
+        inspCatLabel.setBounds(sh.removeFromLeft(116));
+        inspTitleLabel.setBounds(sh.removeFromLeft(185));
+
+        inspBypassBtn.setBounds(sh.removeFromRight(108));
+        sh.removeFromRight(6);
+        inspRemoveBtn.setBounds(sh.removeFromRight(72));
+        sh.removeFromRight(4);
+        inspSplitBtn.setBounds(sh.removeFromRight(56));
+        sh.removeFromRight(10);
+
+        // Center Amp Model Pills (AC30 | FENDER | MARSHALL | FUSION | NAM)
+        const int pillW = 76;
+        const int pillGap = 4;
+        const int totalPillW = 5 * pillW + 4 * pillGap;
+        int px = sh.getCentreX() - totalPillW / 2;
+        for (int i = 0; i < 5; ++i)
+        {
+            ampModelPills[static_cast<size_t>(i)].setBounds(px, sh.getY() + 1, pillW, sh.getHeight() - 2);
+            px += pillW + pillGap;
+        }
+
+        inspectorContentBounds = inspectorBounds;
+        if (realisticAmpView != nullptr)
+            realisticAmpView->setBounds(inspectorContentBounds);
+
+        layoutChainGeometry();
+        layoutBottomDockGeometry();
+        layoutGenericInspectorControls();
+    }
+
+    // =========================================================================
+    // Painting — Clean Reference-Image Pedalboard Canvas!
+    // =========================================================================
+    void paint(juce::Graphics& g) override
+    {
+        // ZONE 1: Spacious Deep Obsidian-Emerald Signal Chain Canvas
+        g.setColour(juce::Colour(0xFF0C1311));
+        g.fillRect(canvasBounds);
+        g.setColour(juce::Colour(0xFF1A2D26));
+        g.drawHorizontalLine(canvasBounds.getBottom() - 1, static_cast<float>(canvasBounds.getX()), static_cast<float>(canvasBounds.getRight()));
+
+        {
+            juce::Graphics::ScopedSaveState clipState(g);
+            g.reduceClipRegion(canvasBounds.reduced(4));
+
+            drawCablesAndJacks(g);
+            drawAllPedalNodes(g);
+            drawHoverAddButtons(g);
+            drawDragOverlay(g);
+        }
+
+        // ZONE 2: Clean Sub-Header Strip + Dark Radial Spotlight Stage
+        g.setColour(juce::Colour(0xFF101916));
+        g.fillRect(subHeaderBounds);
+        g.setColour(juce::Colour(0xFF1E332B));
+        g.drawHorizontalLine(subHeaderBounds.getBottom() - 1, static_cast<float>(subHeaderBounds.getX()), static_cast<float>(subHeaderBounds.getRight()));
+
+        if (realisticAmpView == nullptr || !realisticAmpView->isVisible())
+        {
+            auto st = inspectorContentBounds.toFloat();
+            juce::ColourGradient spot(juce::Colour(0xFF15241F), st.getCentreX(), st.getCentreY(),
+                                      juce::Colour(0xFF0A100E), st.getCentreX(), st.getY(), true);
+            g.setGradientFill(spot);
+            g.fillRect(st);
+            drawHeroPedalOrCabEnclosure(g);
+        }
+
+        // ZONE 3: Bottom Footswitch Dock (CENAS A..H + TAP + Inline AFINADOR)
+        drawBottomFootswitchDock(g);
+    }
+
+    // =========================================================================
+    // Mouse Interaction: Click / Footswitch / Right-Click / Hover (+) / Drag-Drop
+    // =========================================================================
+    void mouseMove(const juce::MouseEvent& e) override
+    {
+        const auto pt = e.getPosition();
+        ChainNodeType newHoverNode = ChainNodeType::None;
+        int newHoverWire = -1;
+        int newHoverMerge = -1;
+
+        for (const auto& nb : nodeBoxes)
+        {
+            if (nb.hitBounds.contains(pt))
+            {
+                newHoverNode = nb.node;
+                break;
+            }
+        }
+        if (newHoverNode == ChainNodeType::None)
+        {
+            for (size_t i = 0; i < mergeDots.size(); ++i)
+            {
+                if (mergeDots[i].bounds.expanded(5).contains(pt))
+                {
+                    newHoverMerge = mergeDots[i].stageIdx;
+                    break;
+                }
+            }
+        }
+        if (newHoverNode == ChainNodeType::None && newHoverMerge < 0)
+        {
+            for (size_t i = 0; i < wirePlusZones.size(); ++i)
+            {
+                if (wirePlusZones[i].hitZone.contains(pt))
+                {
+                    newHoverWire = static_cast<int>(i);
+                    break;
+                }
+            }
+        }
+
+        if (newHoverNode != hoveredNode || newHoverWire != hoveredWireIdx || newHoverMerge != hoveredMergeStage)
+        {
+            hoveredNode       = newHoverNode;
+            hoveredWireIdx    = newHoverWire;
+            hoveredMergeStage = newHoverMerge;
+            repaint(canvasBounds);
+        }
+    }
+
+    void mouseExit(const juce::MouseEvent&) override
+    {
+        hoveredNode       = ChainNodeType::None;
+        hoveredWireIdx    = -1;
+        hoveredMergeStage = -1;
+        repaint(canvasBounds);
+    }
+
+    void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override
+    {
+        if (canvasBounds.contains(e.getPosition()) && maxScrollX > 0.0f)
+        {
+            const float delta = (std::abs(wheel.deltaX) > 0.001f ? wheel.deltaX : wheel.deltaY) * 180.0f;
+            scrollOffsetX = std::clamp(scrollOffsetX - delta, 0.0f, maxScrollX);
+            layoutChainGeometry();
+            repaint(canvasBounds);
+        }
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        const auto pt = e.getPosition();
+
+        // Check Zone 3 Bottom Footswitch Dock (Scenes A..H, TAP Tempo, Inline Tuner)
+        if (dockBounds.contains(pt))
+        {
+            for (int i = 0; i < 8; ++i)
+            {
+                if (sceneTileBounds[static_cast<size_t>(i)].contains(pt))
+                {
+                    if (onSelectScene) onSelectScene(i);
+                    repaint(dockBounds);
+                    return;
+                }
+            }
+            if (tapTileBounds.contains(pt))
+            {
+                if (e.mods.isPopupMenu())
+                {
+                    // Right-click on TAP tile: quick BPM preset menu
+                    juce::PopupMenu m;
+                    for (int bpmOpt : { 68, 72, 74, 80, 96, 104, 118, 124, 128, 140 })
+                        m.addItem(bpmOpt, juce::String(bpmOpt) + " BPM");
+                    m.showMenuAsync(juce::PopupMenu::Options(), [this](int res)
+                    {
+                        if (res >= 40 && onSetBpm) { onSetBpm(static_cast<float>(res)); repaint(dockBounds); }
+                    });
+                }
+                else
+                {
+                    tapPressStartMs = juce::Time::getMillisecondCounter();
+                    tapTilePressed  = true;
+                    if (onTapTempo) onTapTempo();
+                    repaint(dockBounds);
+                }
+                return;
+            }
+            if (tunerDockBounds.contains(pt))
+            {
+                if (onToggleTuner) onToggleTuner();
+                repaint(dockBounds);
+                return;
+            }
+            return;
+        }
+
+        if (!canvasBounds.contains(pt))
+            return;
+
+        // 1. Check Hover (+) button on any wire
+        for (const auto& wz : wirePlusZones)
+        {
+            if (wz.btnBounds.expanded(3).contains(pt))
+            {
+                if (wz.isParallelLane)
+                    showInsertMenuForParallelLane(wz.stageIdx, wz.bottomLane, wz.insertIdx);
+                else
+                    showInsertMenuForSeries(wz.stageIdx);
+                return;
+            }
+        }
+
+        // 2. Check Merge Junction dots
+        for (const auto& md : mergeDots)
+        {
+            if (md.bounds.expanded(5).contains(pt))
+            {
+                selectionKind      = SelectionKind::Merge;
+                selectedMergeStage = md.stageIdx;
+                rebuildInspectorControls();
+                repaint();
+                return;
+            }
+        }
+
+        // 3. Check Pedal / Amp / Cab nodes
+        for (const auto& nb : nodeBoxes)
+        {
+            if (!nb.hitBounds.contains(pt))
+                continue;
+
+            // Floating top-right (×) remove icon
+            if (nb.node == hoveredNode && nb.removeBtnBounds.expanded(2).contains(pt))
+            {
+                auto topo = cachedTopology;
+                if (topo.removeNode(nb.node))
+                    publishAndRefresh(topo);
+                return;
+            }
+
+            // Floating top-left (⑂) split parallel icon
+            if (nb.node == hoveredNode && nb.splitBtnBounds.expanded(2).contains(pt))
+            {
+                showInsertMenuForParallel(nb.stageIdx, true);
+                return;
+            }
+
+            // Right-click OR clicking directly on stompbox footswitch -> toggle Bypass!
+            if (e.mods.isPopupMenu() || (nb.hasFootswitch && nb.footswitchBounds.expanded(3).contains(pt)))
+            {
+                toggleNodeBypass(nb.node);
+                selectionKind = SelectionKind::Node;
+                selectedNode  = nb.node;
+                syncInspectorHeader();
+                notifyEdited();
+                repaint();
+                return;
+            }
+
+            // Select node & arm Drag-and-Drop
+            selectionKind = SelectionKind::Node;
+            selectedNode  = nb.node;
+            rebuildInspectorControls();
+            dragCandidateNode = nb.node;
+            dragStartPt       = pt;
+            isDraggingNode    = false;
+            repaint();
+            return;
+        }
+    }
+
+    void mouseDrag(const juce::MouseEvent& e) override
+    {
+        if (dragCandidateNode == ChainNodeType::None)
+            return;
+
+        const auto pt = e.getPosition();
+        if (!isDraggingNode && pt.getDistanceFrom(dragStartPt) > 7)
+            isDraggingNode = true;
+
+        if (isDraggingNode)
+        {
+            dragCurrentPt = pt;
+            computeDropTarget(pt);
+            repaint(canvasBounds);
+        }
+    }
+
+    void mouseUp(const juce::MouseEvent&) override
+    {
+        if (tapTilePressed)
+        {
+            const auto heldMs = juce::Time::getMillisecondCounter() - tapPressStartMs;
+            tapTilePressed = false;
+            if (heldMs >= 480u && onToggleTuner)
+                onToggleTuner();
+            repaint(dockBounds);
+            return;
+        }
+
+        if (isDraggingNode && dragCandidateNode != ChainNodeType::None)
+        {
+            auto topo = cachedTopology;
+            bool changed = false;
+
+            if (dropMode == DropMode::Parallel && dropTargetNode != ChainNodeType::None && dropTargetNode != dragCandidateNode)
+                changed = topo.moveNodeToParallelWith(dragCandidateNode, dropTargetNode, dropParallelBottom);
+            else if (dropMode == DropMode::Series && dropSeriesStageIdx >= 0)
+                changed = topo.moveNodeToSeries(dragCandidateNode, dropSeriesStageIdx);
+
+            if (changed)
+            {
+                syncDriveOrderFlagFromTopology(topo);
+                publishAndRefresh(topo);
+            }
+        }
+
+        dragCandidateNode = ChainNodeType::None;
+        isDraggingNode    = false;
+        dropMode          = DropMode::None;
+        repaint(canvasBounds);
+    }
+
+private:
+    enum class SelectionKind { Node, Merge };
+    enum class DropMode      { None, Series, Parallel };
+
+    struct NodeBox
+    {
+        ChainNodeType        node { ChainNodeType::None };
+        int                  stageIdx { 0 };
+        bool                 isBottom { false };
+        int                  laneIdx  { 0 };
+        juce::Rectangle<int> bodyBounds;
+        juce::Rectangle<int> hitBounds;
+        juce::Rectangle<int> footswitchBounds;
+        juce::Rectangle<int> splitBtnBounds;
+        juce::Rectangle<int> removeBtnBounds;
+        bool                 hasFootswitch { true };
+    };
+
+    struct WirePlusZone
+    {
+        int                  stageIdx { 0 };
+        bool                 isParallelLane { false };
+        bool                 bottomLane { false };
+        int                  insertIdx { 0 };
+        juce::Rectangle<int> btnBounds;
+        juce::Rectangle<int> hitZone;
+    };
+
+    struct MergeDot
+    {
+        int                  stageIdx { 0 };
+        juce::Point<float>   pos;
+        juce::Rectangle<int> bounds;
+    };
+
+    struct StageGeom
+    {
+        float xStart { 0.0f };
+        float xEnd   { 0.0f };
+        float splitX { 0.0f };
+        float mergeX { 0.0f };
+    };
+
+    // =========================================================================
+    // Helper Queries & Actions
+    // =========================================================================
+    void notifyEdited()
+    {
+        if (onRigEdited) onRigEdited();
+    }
+
+    void publishAndRefresh(const ChainTopology& newTopo)
+    {
+        audioEngine.getSignalChainGraph().publishTopology(newTopo);
+        refreshFromGraph();
+        notifyEdited();
+    }
+
+    void syncDriveOrderFlagFromTopology(const ChainTopology& topo) noexcept
+    {
+        int tsS = -1, tsL = -1, bbS = -1, bbL = -1;
+        bool tsB = false, bbB = false;
+        if (topo.findNode(ChainNodeType::Ts8, tsS, tsB, tsL) && topo.findNode(ChainNodeType::Bb, bbS, bbB, bbL))
+        {
+            const bool bbFirst = (bbS < tsS) || (bbS == tsS && bbL < tsL);
+            rigState.driveOrderBbFirst.store(bbFirst, std::memory_order_relaxed);
+        }
+    }
+
+    bool isNodeEngaged(ChainNodeType node) const noexcept
+    {
+        switch (node)
+        {
+            case ChainNodeType::Gate:      return rigState.gateEnabled.load(std::memory_order_relaxed);
+            case ChainNodeType::Transpose: return rigState.transposeSemitones.load(std::memory_order_relaxed) != 0;
+            case ChainNodeType::Comp:      return rigState.compEnabled.load(std::memory_order_relaxed);
+            case ChainNodeType::Pog:       return rigState.pogEnabled.load(std::memory_order_relaxed);
+            case ChainNodeType::Whammy:    return rigState.whammyEnabled.load(std::memory_order_relaxed);
+            case ChainNodeType::Wah:       return rigState.wahEnabled.load(std::memory_order_relaxed);
+            case ChainNodeType::Ts8:       return rigState.ts8Enabled.load(std::memory_order_relaxed);
+            case ChainNodeType::Bb:        return rigState.bbEnabled.load(std::memory_order_relaxed);
+            case ChainNodeType::AmpA:      return rigState.ampEnabled.load(std::memory_order_relaxed);
+            case ChainNodeType::AmpB:      return rigState.ampBEnabled.load(std::memory_order_relaxed);
+            case ChainNodeType::CabA:      return rigState.cabEnabled.load(std::memory_order_relaxed);
+            case ChainNodeType::CabB:      return rigState.cabBEnabled.load(std::memory_order_relaxed);
+            case ChainNodeType::SoloBoost: return rigState.soloBoostDb.load(std::memory_order_relaxed) > 0.05f;
+            case ChainNodeType::Mod:       return rigState.modEnabled.load(std::memory_order_relaxed);
+            case ChainNodeType::Mod2:      return rigState.mod2Enabled.load(std::memory_order_relaxed);
+            case ChainNodeType::Delay:     return rigState.delayEnabled.load(std::memory_order_relaxed);
+            case ChainNodeType::Delay2:    return rigState.delay2Enabled.load(std::memory_order_relaxed);
+            case ChainNodeType::Reverb:    return rigState.reverbEnabled.load(std::memory_order_relaxed);
+            case ChainNodeType::Reverb2:   return rigState.reverb2Enabled.load(std::memory_order_relaxed);
+            default:                       return false;
+        }
+    }
+
+    void toggleNodeBypass(ChainNodeType node) noexcept
+    {
+        const bool next = !isNodeEngaged(node);
+        switch (node)
+        {
+            case ChainNodeType::Gate:      rigState.gateEnabled.store(next, std::memory_order_relaxed); break;
+            case ChainNodeType::Transpose: rigState.transposeSemitones.store(next ? -1 : 0, std::memory_order_relaxed); break;
+            case ChainNodeType::Comp:      rigState.compEnabled.store(next, std::memory_order_relaxed); break;
+            case ChainNodeType::Pog:       rigState.pogEnabled.store(next, std::memory_order_relaxed); break;
+            case ChainNodeType::Whammy:    rigState.whammyEnabled.store(next, std::memory_order_relaxed); break;
+            case ChainNodeType::Wah:       rigState.wahEnabled.store(next, std::memory_order_relaxed); break;
+            case ChainNodeType::Ts8:       rigState.ts8Enabled.store(next, std::memory_order_relaxed); break;
+            case ChainNodeType::Bb:        rigState.bbEnabled.store(next, std::memory_order_relaxed); break;
+            case ChainNodeType::AmpA:      rigState.ampEnabled.store(next, std::memory_order_relaxed); break;
+            case ChainNodeType::AmpB:      rigState.ampBEnabled.store(next, std::memory_order_relaxed); break;
+            case ChainNodeType::CabA:      rigState.cabEnabled.store(next, std::memory_order_relaxed); break;
+            case ChainNodeType::CabB:      rigState.cabBEnabled.store(next, std::memory_order_relaxed); break;
+            case ChainNodeType::SoloBoost: rigState.soloBoostDb.store(next ? 2.5f : 0.0f, std::memory_order_relaxed); break;
+            case ChainNodeType::Mod:       rigState.modEnabled.store(next, std::memory_order_relaxed); break;
+            case ChainNodeType::Mod2:      rigState.mod2Enabled.store(next, std::memory_order_relaxed); break;
+            case ChainNodeType::Delay:     rigState.delayEnabled.store(next, std::memory_order_relaxed); break;
+            case ChainNodeType::Delay2:    rigState.delay2Enabled.store(next, std::memory_order_relaxed); break;
+            case ChainNodeType::Reverb:    rigState.reverbEnabled.store(next, std::memory_order_relaxed); break;
+            case ChainNodeType::Reverb2:   rigState.reverb2Enabled.store(next, std::memory_order_relaxed); break;
+            default: break;
+        }
+    }
+
+    juce::String getDynamicLabelForNode(ChainNodeType node) const
+    {
+        auto modLabel = [](int modeInt) -> juce::String
+        {
+            switch (static_cast<ModMode>(std::clamp(modeInt, 0, 4)))
+            {
+                case ModMode::StereoChorus: return "CHORUS";
+                case ModMode::HarmonicTrem: return "H. TREM";
+                case ModMode::OpticalTrem:  return "O. TREM";
+                case ModMode::MicroPitch:   return "MICRO";
+                case ModMode::Phaser:       return "PHASER";
+            }
+            return "MOD";
+        };
+        auto ampLabel = [](int modeInt, bool isB) -> juce::String
+        {
+            static const char* kAmp[5] = { "NAM", "AC30", "FENDER", "PLEXI", "FUSION" };
+            const juce::String base = kAmp[std::clamp(modeInt, 0, 4)];
+            return isB ? (base + " 2") : base;
+        };
+
+        switch (node)
+        {
+            case ChainNodeType::Mod:  return modLabel(rigState.modMode.load(std::memory_order_relaxed));
+            case ChainNodeType::Mod2: return modLabel(rigState.mod2Mode.load(std::memory_order_relaxed));
+            case ChainNodeType::AmpA: return ampLabel(rigState.ampMode.load(std::memory_order_relaxed), false);
+            case ChainNodeType::AmpB: return ampLabel(rigState.ampBMode.load(std::memory_order_relaxed), true);
+            default:                  return ChainTopology::getNodeShortLabel(node);
+        }
+    }
+
+    juce::Colour getPedalBodyColour(ChainNodeType node) const noexcept
+    {
+        auto modCol = [](int modeInt) -> juce::Colour
+        {
+            switch (static_cast<ModMode>(std::clamp(modeInt, 0, 4)))
+            {
+                case ModMode::StereoChorus: return juce::Colour(0xFF38A3E8); // Reference Sky Blue
+                case ModMode::Phaser:       return juce::Colour(0xFFEE8A2B); // Reference Vivid Orange
+                case ModMode::HarmonicTrem: return juce::Colour(0xFF2DD4BF);
+                case ModMode::OpticalTrem:  return juce::Colour(0xFFF59E0B);
+                case ModMode::MicroPitch:   return juce::Colour(0xFF818CF8);
+            }
+            return juce::Colour(0xFF38A3E8);
+        };
+
+        switch (node)
+        {
+            case ChainNodeType::Gate:      return juce::Colour(0xFF52C99A); // Reference Mint Teal
+            case ChainNodeType::Comp:      return juce::Colour(0xFF38BDF8);
+            case ChainNodeType::Transpose: return juce::Colour(0xFF06B6D4);
+            case ChainNodeType::Pog:       return juce::Colour(0xFF9333EA);
+            case ChainNodeType::Whammy:    return juce::Colour(0xFFEF4444);
+            case ChainNodeType::Wah:       return juce::Colour(0xFFEC4899);
+            case ChainNodeType::Ts8:       return juce::Colour(0xFF4CC854); // Reference TS9 Green
+            case ChainNodeType::Bb:        return juce::Colour(0xFFEAB308);
+            case ChainNodeType::SoloBoost: return juce::Colour(0xFFF59E0B);
+            case ChainNodeType::Mod:       return modCol(rigState.modMode.load(std::memory_order_relaxed));
+            case ChainNodeType::Mod2:      return modCol(rigState.mod2Mode.load(std::memory_order_relaxed));
+            case ChainNodeType::Delay:
+            case ChainNodeType::Delay2:    return juce::Colour(0xFF30B8CC); // Reference Delay Cyan
+            case ChainNodeType::Reverb:
+            case ChainNodeType::Reverb2:   return juce::Colour(0xFFA56AF0); // Reference Reverb Violet
+            default:                       return juce::Colour(0xFF334155);
+        }
+    }
+
+    // Returns 2..5 normalized knob values (0..1) reflecting the block's real live parameters!
+    int getLiveKnobValues(ChainNodeType node, float outVals[5]) const noexcept
+    {
+        auto norm = [](float v, float lo, float hi) noexcept { return std::clamp((v - lo) / std::max(1e-5f, hi - lo), 0.0f, 1.0f); };
+        switch (node)
+        {
+            case ChainNodeType::Gate:
+                outVals[0] = norm(rigState.gateThresholdDb.load(), -80.0f, -10.0f);
+                outVals[1] = norm(rigState.gateHoldMs.load(), 0.0f, 500.0f);
+                outVals[2] = norm(rigState.gateReleaseMs.load(), 10.0f, 1000.0f);
+                return 3;
+            case ChainNodeType::Comp:
+                outVals[0] = rigState.compSustain.load();
+                outVals[1] = norm(rigState.compAttackMs.load(), 1.0f, 60.0f);
+                outVals[2] = rigState.compBlend.load();
+                return 3;
+            case ChainNodeType::Transpose:
+                outVals[0] = norm(static_cast<float>(rigState.transposeSemitones.load()), -12.0f, 12.0f);
+                outVals[1] = 0.5f;
+                return 2;
+            case ChainNodeType::Pog:
+                outVals[0] = rigState.pogDry.load();
+                outVals[1] = rigState.pogSubOct.load();
+                outVals[2] = rigState.pogOctUp.load();
+                outVals[3] = rigState.pogOct2Up.load();
+                return 4;
+            case ChainNodeType::Whammy:
+                outVals[0] = rigState.whammyPosition.load();
+                outVals[1] = rigState.whammyMix.load();
+                return 2;
+            case ChainNodeType::Wah:
+                outVals[0] = rigState.wahPosition.load();
+                outVals[1] = rigState.wahResonance.load();
+                outVals[2] = rigState.wahMix.load();
+                return 3;
+            case ChainNodeType::Ts8:
+                outVals[0] = rigState.ts8Drive.load();
+                outVals[1] = rigState.ts8Tone.load();
+                outVals[2] = rigState.ts8Level.load();
+                return 3;
+            case ChainNodeType::Bb:
+                outVals[0] = rigState.bbGain.load();
+                outVals[1] = rigState.bbVolume.load();
+                outVals[2] = norm(rigState.bbBassDb.load(), -15.0f, 15.0f);
+                outVals[3] = norm(rigState.bbTrebleDb.load(), -15.0f, 15.0f);
+                return 4;
+            case ChainNodeType::SoloBoost:
+                outVals[0] = norm(rigState.soloBoostDb.load(), 0.0f, 6.0f);
+                outVals[1] = 0.7f;
+                return 2;
+            case ChainNodeType::AmpA:
+                outVals[0] = rigState.ampGain.load();
+                outVals[1] = rigState.ampBass.load();
+                outVals[2] = rigState.ampMid.load();
+                outVals[3] = rigState.ampTreble.load();
+                outVals[4] = rigState.ampMaster.load();
+                return 5;
+            case ChainNodeType::AmpB:
+                outVals[0] = rigState.ampBGain.load();
+                outVals[1] = rigState.ampBBass.load();
+                outVals[2] = rigState.ampBMid.load();
+                outVals[3] = rigState.ampBTreble.load();
+                outVals[4] = rigState.ampBMaster.load();
+                return 5;
+            case ChainNodeType::Mod:
+                outVals[0] = norm(rigState.modRateHz.load(), 0.15f, 8.0f);
+                outVals[1] = rigState.modDepth.load();
+                outVals[2] = rigState.modMix.load();
+                return 3;
+            case ChainNodeType::Mod2:
+                outVals[0] = norm(rigState.mod2RateHz.load(), 0.15f, 8.0f);
+                outVals[1] = rigState.mod2Depth.load();
+                return 2;
+            case ChainNodeType::Delay:
+                outVals[0] = rigState.delayFeedback.load();
+                outVals[1] = rigState.delayMix.load();
+                outVals[2] = rigState.delayMod.load();
+                outVals[3] = norm(rigState.delayHighCutHz.load(), 1200.0f, 16000.0f);
+                return 4;
+            case ChainNodeType::Delay2:
+                outVals[0] = rigState.delay2Feedback.load();
+                outVals[1] = rigState.delay2Mix.load();
+                outVals[2] = rigState.delay2Mod.load();
+                outVals[3] = norm(rigState.delay2HighCutHz.load(), 1200.0f, 16000.0f);
+                return 4;
+            case ChainNodeType::Reverb:
+                outVals[0] = rigState.reverbDecay.load();
+                outVals[1] = rigState.reverbTone.load();
+                outVals[2] = rigState.reverbMix.load();
+                return 3;
+            case ChainNodeType::Reverb2:
+                outVals[0] = rigState.reverb2Decay.load();
+                outVals[1] = rigState.reverb2Tone.load();
+                outVals[2] = rigState.reverb2Mix.load();
+                return 3;
+            default:
+                return 0;
+        }
+    }
+
+    // =========================================================================
+    // Categorized Add Block Picker (Shows Free Pool Slots!)
+    // =========================================================================
+    juce::PopupMenu buildAddBlockMenu() const
+    {
+        juce::PopupMenu m;
+        auto addCategory = [&](const juce::String& catName, std::initializer_list<ChainNodeType> nodes)
+        {
+            int freeCnt = 0;
+            juce::PopupMenu sub;
+            for (auto n : nodes)
+            {
+                const bool placed = cachedTopology.contains(n);
+                if (!placed) ++freeCnt;
+                sub.addItem(static_cast<int>(n),
+                            juce::String(ChainTopology::getNodeFullName(n)) + (placed ? " (In Chain)" : ""),
+                            !placed);
+            }
+            const juce::String label = catName + " (" + juce::String(freeCnt) + "/" + juce::String(static_cast<int>(nodes.size())) + " free)";
+            m.addSubMenu(label, sub);
+        };
+
+        addCategory("Dynamics",    { ChainNodeType::Gate, ChainNodeType::Comp });
+        addCategory("Pitch & Wah", { ChainNodeType::Transpose, ChainNodeType::Pog, ChainNodeType::Whammy, ChainNodeType::Wah });
+        addCategory("Drives",      { ChainNodeType::Ts8, ChainNodeType::Bb, ChainNodeType::SoloBoost });
+        addCategory("Amps",        { ChainNodeType::AmpA, ChainNodeType::AmpB });
+        addCategory("Cab IR",      { ChainNodeType::CabA, ChainNodeType::CabB });
+        addCategory("Modulation",  { ChainNodeType::Mod, ChainNodeType::Mod2 });
+        addCategory("Delay",       { ChainNodeType::Delay, ChainNodeType::Delay2 });
+        addCategory("Reverb",      { ChainNodeType::Reverb, ChainNodeType::Reverb2 });
+        return m;
+    }
+
+    void enableAddedNodeDefault(ChainNodeType n) noexcept
+    {
+        switch (n)
+        {
+            case ChainNodeType::Comp:   rigState.compEnabled.store(true, std::memory_order_relaxed); break;
+            case ChainNodeType::AmpB:   rigState.ampBEnabled.store(true, std::memory_order_relaxed); break;
+            case ChainNodeType::CabB:   rigState.cabBEnabled.store(true, std::memory_order_relaxed); break;
+            case ChainNodeType::Mod:    rigState.modEnabled.store(true, std::memory_order_relaxed); break;
+            case ChainNodeType::Mod2:   rigState.mod2Enabled.store(true, std::memory_order_relaxed); break;
+            case ChainNodeType::Delay:  rigState.delayEnabled.store(true, std::memory_order_relaxed); break;
+            case ChainNodeType::Delay2: rigState.delay2Enabled.store(true, std::memory_order_relaxed); break;
+            case ChainNodeType::Reverb: rigState.reverbEnabled.store(true, std::memory_order_relaxed); break;
+            case ChainNodeType::Reverb2:rigState.reverb2Enabled.store(true, std::memory_order_relaxed); break;
+            default: break;
+        }
+    }
+
+    void showInsertMenuForSeries(int stageIdx)
+    {
+        auto menu = buildAddBlockMenu();
+        menu.showMenuAsync(juce::PopupMenu::Options(), [this, stageIdx](int res)
+        {
+            if (res <= 0 || res >= static_cast<int>(ChainNodeType::Count)) return;
+            const auto node = static_cast<ChainNodeType>(res);
+            auto topo = cachedTopology;
+            if (topo.insertSeriesAt(node, stageIdx))
+            {
+                enableAddedNodeDefault(node);
+                selectedNode  = node;
+                selectionKind = SelectionKind::Node;
+                publishAndRefresh(topo);
+            }
+        });
+    }
+
+    void showInsertMenuForParallel(int stageIdx, bool onBottom)
+    {
+        auto menu = buildAddBlockMenu();
+        menu.showMenuAsync(juce::PopupMenu::Options(), [this, stageIdx, onBottom](int res)
+        {
+            if (res <= 0 || res >= static_cast<int>(ChainNodeType::Count)) return;
+            const auto node = static_cast<ChainNodeType>(res);
+            auto topo = cachedTopology;
+            if (topo.splitStageWithParallel(stageIdx, node, onBottom))
+            {
+                enableAddedNodeDefault(node);
+                selectedNode  = node;
+                selectionKind = SelectionKind::Node;
+                publishAndRefresh(topo);
+            }
+        });
+    }
+
+    void showInsertMenuForParallelLane(int stageIdx, bool bottomLane, int laneIdx)
+    {
+        auto menu = buildAddBlockMenu();
+        menu.showMenuAsync(juce::PopupMenu::Options(), [this, stageIdx, bottomLane, laneIdx](int res)
+        {
+            if (res <= 0 || res >= static_cast<int>(ChainNodeType::Count)) return;
+            const auto node = static_cast<ChainNodeType>(res);
+            auto topo = cachedTopology;
+            if (topo.insertIntoParallelLane(node, stageIdx, bottomLane, laneIdx))
+            {
+                enableAddedNodeDefault(node);
+                selectedNode  = node;
+                selectionKind = SelectionKind::Node;
+                publishAndRefresh(topo);
+            }
+        });
+    }
+
+    // =========================================================================
+    // Auto-Fit Geometry Engine (Centered, Balanced, Smooth Scroll for Huge Chains)
+    // =========================================================================
+    static bool isAmpNode(ChainNodeType n) noexcept { return n == ChainNodeType::AmpA || n == ChainNodeType::AmpB; }
+    static bool isCabNode(ChainNodeType n) noexcept { return n == ChainNodeType::CabA || n == ChainNodeType::CabB; }
+
+    float getBaseUnitWidth(ChainNodeType n) const noexcept
+    {
+        if (isAmpNode(n)) return 92.0f;
+        if (isCabNode(n)) return 58.0f;
+        return 62.0f;
+    }
+
+    float getBaseUnitHeight(ChainNodeType n) const noexcept
+    {
+        if (isAmpNode(n)) return 64.0f;
+        if (isCabNode(n)) return 74.0f;
+        return 82.0f;
+    }
+
+    void layoutChainGeometry()
+    {
+        nodeBoxes.clear();
+        wirePlusZones.clear();
+        mergeDots.clear();
+        stageGeoms.clear();
+
+        if (canvasBounds.isEmpty())
+            return;
+
+        auto area = canvasBounds.reduced(20, 14);
+        area.removeFromTop(18); // breathing room below subtle toolbar
+
+        const float cy = static_cast<float>(area.getCentreY()) - 4.0f;
+        const bool anyPar = cachedTopology.hasAnyParallelSplit();
+
+        // Compute natural total width in unscaled units
+        constexpr float kJackW    = 30.0f;
+        constexpr float kWireGap  = 44.0f;
+        constexpr float kSplitPad = 36.0f;
+        constexpr float kInLaneGap= 28.0f;
+
+        auto computeStageNaturalW = [&](const ChainStage& st) -> float
+        {
+            if (!st.isParallel)
+                return (st.topCount > 0) ? getBaseUnitWidth(st.topNodes[0]) : 62.0f;
+
+            float topW = 0.0f;
+            for (int i = 0; i < st.topCount; ++i)
+                topW += getBaseUnitWidth(st.topNodes[static_cast<size_t>(i)]) + (i > 0 ? kInLaneGap : 0.0f);
+            float botW = 0.0f;
+            for (int i = 0; i < st.bottomCount; ++i)
+                botW += getBaseUnitWidth(st.bottomNodes[static_cast<size_t>(i)]) + (i > 0 ? kInLaneGap : 0.0f);
+            return std::max(topW, botW) + 2.0f * kSplitPad;
+        };
+
+        float naturalTotalW = kJackW * 2.0f + kWireGap * static_cast<float>(cachedTopology.stageCount + 1);
+        for (int s = 0; s < cachedTopology.stageCount; ++s)
+            naturalTotalW += computeStageNaturalW(cachedTopology.stages[static_cast<size_t>(s)]);
+
+        // Auto-fit scale (keep between 0.78 and 1.12 so pedals look crisp and balanced like the reference!)
+        const float availW = static_cast<float>(area.getWidth());
+        const float availH = static_cast<float>(area.getHeight());
+        const float fitScaleW = (naturalTotalW > 1.0f) ? (availW / naturalTotalW) : 1.0f;
+        const float maxScaleH = anyPar ? (availH / 238.0f) : (availH / 128.0f);
+        uiScale = std::clamp(std::min(fitScaleW, maxScaleH), 0.78f, 1.08f);
+
+        const float scaledTotalW = naturalTotalW * uiScale;
+        maxScrollX = std::max(0.0f, scaledTotalW - availW);
+        scrollOffsetX = std::clamp(scrollOffsetX, 0.0f, maxScrollX);
+
+        float x = static_cast<float>(area.getX()) + (maxScrollX <= 0.5f ? (availW - scaledTotalW) * 0.5f : -scrollOffsetX);
+
+        const float jackR = 13.0f * uiScale;
+        inJackPos  = { x + jackR, cy };
+        x += kJackW * uiScale;
+
+        const float wireGapS   = kWireGap * uiScale;
+        const float splitPadS  = kSplitPad * uiScale;
+        const float inLaneGapS = kInLaneGap * uiScale;
+        const float laneDy     = std::min(availH * 0.28f, 62.0f * uiScale);
+
+        auto addWireZone = [&](float x1, float x2, float y, int stIdx, bool isPar, bool bot, int insIdx)
+        {
+            const int cx = juce::roundToInt(0.5f * (x1 + x2));
+            const int iy = juce::roundToInt(y);
+            wirePlusZones.push_back({
+                stIdx, isPar, bot, insIdx,
+                juce::Rectangle<int>(cx - 10, iy - 10, 20, 20),
+                juce::Rectangle<int>(juce::roundToInt(std::min(x1, x2)), iy - 22,
+                                     std::max(24, juce::roundToInt(std::abs(x2 - x1))), 44)
+            });
+        };
+
+        auto pushNodeBox = [&](ChainNodeType node, int stIdx, bool isBot, int lIdx, float cx, float cyNode)
+        {
+            const int w = juce::roundToInt(getBaseUnitWidth(node) * uiScale);
+            const int h = juce::roundToInt(getBaseUnitHeight(node) * uiScale);
+            juce::Rectangle<int> body(juce::roundToInt(cx) - w / 2, juce::roundToInt(cyNode) - h / 2, w, h);
+            juce::Rectangle<int> hit = body.expanded(6, 4).withBottom(body.getBottom() + 22);
+
+            const bool hasFs = !isAmpNode(node) && !isCabNode(node);
+            const int fsR = std::max(7, juce::roundToInt(9.0f * uiScale));
+            juce::Rectangle<int> fsRect(body.getCentreX() - fsR, body.getBottom() - fsR * 2 - 4, fsR * 2, fsR * 2);
+
+            juce::Rectangle<int> spRect(body.getX() - 4, body.getY() - 6, 18, 18);
+            juce::Rectangle<int> rmRect(body.getRight() - 14, body.getY() - 6, 18, 18);
+            nodeBoxes.push_back({ node, stIdx, isBot, lIdx, body, hit, fsRect, spRect, rmRect, hasFs });
+        };
+
+        // Initial wire before Stage 0
+        addWireZone(x, x + wireGapS, cy, 0, false, false, 0);
+        x += wireGapS;
+
+        for (int s = 0; s < cachedTopology.stageCount; ++s)
+        {
+            const auto& st = cachedTopology.stages[static_cast<size_t>(s)];
+            const float stW = computeStageNaturalW(st) * uiScale;
+            StageGeom sg;
+            sg.xStart = x;
+            sg.xEnd   = x + stW;
+            sg.splitX = x;
+            sg.mergeX = x + stW;
+            stageGeoms.push_back(sg);
+
+            if (!st.isParallel)
+            {
+                if (st.topCount > 0)
+                    pushNodeBox(st.topNodes[0], s, false, 0, x + stW * 0.5f, cy);
+            }
+            else
+            {
+                const float laneInnerW = stW - 2.0f * splitPadS;
+                const float laneStartX = x + splitPadS;
+
+                auto placeLane = [&](const std::array<ChainNodeType, ChainStage::kMaxPerLane>& arr,
+                                     int cnt, bool isBot, float laneY)
+                {
+                    float sumW = 0.0f;
+                    for (int i = 0; i < cnt; ++i)
+                        sumW += getBaseUnitWidth(arr[static_cast<size_t>(i)]) * uiScale + (i > 0 ? inLaneGapS : 0.0f);
+                    float lx = laneStartX + (laneInnerW - sumW) * 0.5f;
+                    for (int i = 0; i < cnt; ++i)
+                    {
+                        const float nw = getBaseUnitWidth(arr[static_cast<size_t>(i)]) * uiScale;
+                        pushNodeBox(arr[static_cast<size_t>(i)], s, isBot, i, lx + nw * 0.5f, laneY);
+                        if (i + 1 < cnt)
+                            addWireZone(lx + nw, lx + nw + inLaneGapS, laneY, s, true, isBot, i + 1);
+                        lx += nw + inLaneGapS;
+                    }
+                };
+
+                placeLane(st.topNodes,    st.topCount,    false, cy - laneDy);
+                placeLane(st.bottomNodes, st.bottomCount, true,  cy + laneDy);
+
+                // Clickable Merge Junction dot at right end of split stage
+                const juce::Point<float> mp(sg.mergeX, cy);
+                mergeDots.push_back({ s, mp, juce::Rectangle<int>(juce::roundToInt(mp.x) - 8, juce::roundToInt(mp.y) - 8, 16, 16) });
+            }
+
+            x += stW;
+            addWireZone(x, x + wireGapS, cy, s + 1, false, false, 0);
+            x += wireGapS;
+        }
+
+        outJackPos = { x + jackR, cy };
+    }
+
+    // =========================================================================
+    // Drawing: Curved Cables, Jacks, Stylized Hardware Units, Live Knobs
+    // =========================================================================
+    void drawJack(juce::Graphics& g, juce::Point<float> c, float signalPeak) const
+    {
+        const float rOuter = 13.0f * uiScale;
+        const float rInner = 6.2f * uiScale;
+        const float glow = std::clamp(signalPeak * 2.5f, 0.0f, 1.0f);
+
+        if (glow > 0.03f)
+        {
+            g.setColour(PixelPalette::emeraldMint.withAlpha(0.28f * glow));
+            g.fillEllipse(c.x - rOuter - 4.0f, c.y - rOuter - 4.0f, (rOuter + 4.0f) * 2.0f, (rOuter + 4.0f) * 2.0f);
+        }
+
+        g.setColour(juce::Colour(0xFF424E50));
+        g.fillEllipse(c.x - rOuter, c.y - rOuter, rOuter * 2.0f, rOuter * 2.0f);
+        g.setColour(glow > 0.05f ? PixelPalette::emeraldMint.withAlpha(0.75f) : juce::Colour(0xFF6B7B7E));
+        g.drawEllipse(c.x - rOuter, c.y - rOuter, rOuter * 2.0f, rOuter * 2.0f, 1.8f);
+
+        g.setColour(juce::Colour(0xFFB5C2C4));
+        g.fillEllipse(c.x - rInner, c.y - rInner, rInner * 2.0f, rInner * 2.0f);
+    }
+
+    void drawCablesAndJacks(juce::Graphics& g) const
+    {
+        const float cy = inJackPos.y;
+        const float strokeW = std::max(2.2f, 2.8f * uiScale);
+        const juce::Colour wireCol(0xFF4F706A);
+
+        auto drawStraight = [&](float x1, float y1, float x2, float y2, juce::Colour col)
+        {
+            g.setColour(col);
+            g.drawLine(x1, y1, x2, y2, strokeW);
+        };
+
+        auto drawSCurve = [&](float x1, float y1, float x2, float y2, juce::Colour col)
+        {
+            juce::Path p;
+            p.startNewSubPath(x1, y1);
+            const float dx = (x2 - x1) * 0.55f;
+            p.cubicTo(x1 + dx, y1, x2 - dx, y2, x2, y2);
+            g.setColour(col);
+            g.strokePath(p, juce::PathStrokeType(strokeW, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        };
+
+        // Main trunk from Input Jack to first stage (or directly to Output Jack if empty)
+        float prevX = inJackPos.x + 12.0f * uiScale;
+        if (stageGeoms.empty())
+        {
+            drawStraight(prevX, cy, outJackPos.x - 12.0f * uiScale, cy, wireCol);
+        }
+        else
+        {
+            for (int s = 0; s < cachedTopology.stageCount; ++s)
+            {
+                const auto& st = cachedTopology.stages[static_cast<size_t>(s)];
+                const auto& sg = stageGeoms[static_cast<size_t>(s)];
+
+                drawStraight(prevX, cy, sg.xStart, cy, wireCol);
+
+                if (st.isParallel)
+                {
+                    // Find leftmost & rightmost node box in Top and Bottom lanes for exact cable anchors!
+                    auto drawParallelBranch = [&](bool isBot)
+                    {
+                        std::vector<const NodeBox*> laneBoxes;
+                        for (const auto& nb : nodeBoxes)
+                            if (nb.stageIdx == s && nb.isBottom == isBot)
+                                laneBoxes.push_back(&nb);
+
+                        if (laneBoxes.empty())
+                            return;
+
+                        const float laneY = static_cast<float>(laneBoxes.front()->bodyBounds.getCentreY());
+                        const float firstL = static_cast<float>(laneBoxes.front()->bodyBounds.getX());
+                        const float lastR  = static_cast<float>(laneBoxes.back()->bodyBounds.getRight());
+
+                        bool anyOn = false;
+                        for (auto* b : laneBoxes)
+                            if (isNodeEngaged(b->node)) anyOn = true;
+                        const auto c = anyOn ? wireCol.brighter(0.12f) : wireCol.withAlpha(0.55f);
+
+                        // Graceful symmetric S-curves branching out and merging back!
+                        drawSCurve(sg.splitX, cy, firstL, laneY, c);
+                        for (size_t i = 0; i + 1 < laneBoxes.size(); ++i)
+                        {
+                            drawStraight(static_cast<float>(laneBoxes[i]->bodyBounds.getRight()), laneY,
+                                         static_cast<float>(laneBoxes[i + 1]->bodyBounds.getX()), laneY, c);
+                        }
+                        drawSCurve(lastR, laneY, sg.mergeX, cy, c);
+                    };
+
+                    drawParallelBranch(false);
+                    drawParallelBranch(true);
+                }
+
+                prevX = sg.xEnd;
+            }
+            drawStraight(prevX, cy, outJackPos.x - 12.0f * uiScale, cy, wireCol);
+        }
+
+        // Clickable Merge Junction Dots
+        for (const auto& md : mergeDots)
+        {
+            const bool sel = (selectionKind == SelectionKind::Merge && selectedMergeStage == md.stageIdx);
+            const bool hov = (hoveredMergeStage == md.stageIdx);
+            const float r = (sel || hov) ? 6.5f : 4.5f;
+            g.setColour(sel ? PixelPalette::emeraldMint : (hov ? PixelPalette::inputCyan : juce::Colour(0xFF6B948C)));
+            g.fillEllipse(md.pos.x - r, md.pos.y - r, r * 2.0f, r * 2.0f);
+            if (sel)
+            {
+                g.setColour(PixelPalette::emeraldMint.withAlpha(0.35f));
+                g.drawEllipse(md.pos.x - r - 3.0f, md.pos.y - r - 3.0f, (r + 3.0f) * 2.0f, (r + 3.0f) * 2.0f, 2.0f);
+            }
+        }
+
+        // Input & Output Jacks
+        drawJack(g, inJackPos, rigState.inputPeakLinear.load(std::memory_order_relaxed));
+        const float outPk = std::max(rigState.outputPeakL.load(std::memory_order_relaxed),
+                                     rigState.outputPeakR.load(std::memory_order_relaxed));
+        drawJack(g, outJackPos, outPk);
+    }
+
+    void drawMiniKnob(juce::Graphics& g, float cx, float cy, float radius, float normVal) const
+    {
+        g.setColour(juce::Colour(0xFF182022));
+        g.fillEllipse(cx - radius, cy - radius, radius * 2.0f, radius * 2.0f);
+        g.setColour(juce::Colour(0xFF0A0E10));
+        g.drawEllipse(cx - radius, cy - radius, radius * 2.0f, radius * 2.0f, 1.0f);
+
+        // White pointer tick rotating from -135° to +135° according to live parameter value!
+        const float angle = juce::degreesToRadians(-135.0f + std::clamp(normVal, 0.0f, 1.0f) * 270.0f)
+                          - juce::MathConstants<float>::halfPi;
+        const float tx = cx + std::cos(angle) * (radius * 0.78f);
+        const float ty = cy + std::sin(angle) * (radius * 0.78f);
+        g.setColour(juce::Colour(0xFFEAF5EF));
+        g.drawLine(cx, cy, tx, ty, std::max(1.2f, radius * 0.24f));
+    }
+
+    void drawSingleHardwareUnit(juce::Graphics& g, const NodeBox& nb, float alphaOverride = 1.0f) const
+    {
+        const bool engaged  = isNodeEngaged(nb.node);
+        const bool selected = (selectionKind == SelectionKind::Node && selectedNode == nb.node);
+        const bool hovered  = (hoveredNode == nb.node);
+        const float alpha   = alphaOverride * (engaged ? 1.0f : 0.48f);
+
+        auto r = nb.bodyBounds.toFloat();
+
+        // Selected Lantern Emerald glow outline
+        if (selected)
+        {
+            g.setColour(PixelPalette::emeraldWill.withAlpha(0.26f));
+            g.fillRoundedRectangle(r.expanded(5.0f), 10.0f);
+            g.setColour(PixelPalette::emeraldMint);
+            g.drawRoundedRectangle(r.expanded(3.0f), 9.0f, 2.2f);
+        }
+        else if (hovered)
+        {
+            g.setColour(juce::Colour(0xFF6EE7B7).withAlpha(0.55f));
+            g.drawRoundedRectangle(r.expanded(2.0f), 8.0f, 1.5f);
+        }
+
+        // Drop shadow
+        g.setColour(juce::Colours::black.withAlpha(0.32f * alpha));
+        g.fillRoundedRectangle(r.translated(0.0f, 3.0f), 7.0f);
+
+        float knobVals[5] {};
+        const int numKnobs = getLiveKnobValues(nb.node, knobVals);
+
+        if (isAmpNode(nb.node))
+        {
+            // Clean Horizontal Amp Head (Faceplate Strip + 5 Live Knobs + Slatted Grille)
+            const int modeInt = (nb.node == ChainNodeType::AmpB)
+                ? rigState.ampBMode.load(std::memory_order_relaxed)
+                : rigState.ampMode.load(std::memory_order_relaxed);
+            juce::Colour plateCol(0xFFD99B38); // Classic brass/gold (Marshall / Reference)
+            if (modeInt == static_cast<int>(AmpMode::NAM))         plateCol = juce::Colour(0xFF10B981);
+            else if (modeInt == static_cast<int>(AmpMode::AC30))   plateCol = juce::Colour(0xFFC84B31);
+            else if (modeInt == static_cast<int>(AmpMode::Fender)) plateCol = juce::Colour(0xFF94A3B8);
+            else if (modeInt == static_cast<int>(AmpMode::Fusion)) plateCol = juce::Colour(0xFFD4A373);
+
+            g.setColour(juce::Colour(0xFF2B2219).withAlpha(alpha));
+            g.fillRoundedRectangle(r, 6.0f);
+
+            auto faceplate = r.reduced(5.0f, 5.0f).removeFromTop(r.getHeight() * 0.34f);
+            g.setColour(plateCol.withAlpha(alpha));
+            g.fillRoundedRectangle(faceplate, 3.0f);
+
+            // 5 Miniature Live Knobs across faceplate
+            const float kr = std::max(3.2f, faceplate.getHeight() * 0.28f);
+            for (int k = 0; k < 5; ++k)
+            {
+                const float kx = faceplate.getX() + faceplate.getWidth() * (0.12f + 0.19f * static_cast<float>(k));
+                drawMiniKnob(g, kx, faceplate.getCentreY(), kr, knobVals[k]);
+            }
+
+            // Slatted dark grille cloth below faceplate
+            auto grille = r.reduced(6.0f, 5.0f);
+            grille.removeFromTop(r.getHeight() * 0.40f);
+            g.setColour(juce::Colour(0xFF191511).withAlpha(alpha));
+            g.fillRoundedRectangle(grille, 2.0f);
+            g.setColour(juce::Colour(0xFF3A3127).withAlpha(0.75f * alpha));
+            for (float gy = grille.getY() + 3.0f; gy < grille.getBottom() - 2.0f; gy += 4.5f)
+                g.drawHorizontalLine(juce::roundToInt(gy), grille.getX() + 2.0f, grille.getRight() - 2.0f);
+        }
+        else if (isCabNode(nb.node))
+        {
+            // Clean Speaker Cabinet with Two Stacked Bronze Cones (exact reference silhouette!)
+            g.setColour(juce::Colour(0xFF2C1B12).withAlpha(alpha));
+            g.fillRoundedRectangle(r, 6.0f);
+
+            const float cx = r.getCentreX();
+            const float topR = r.getWidth() * 0.28f;
+            const float botR = r.getWidth() * 0.19f;
+            const float topY = r.getY() + r.getHeight() * 0.35f;
+            const float botY = r.getY() + r.getHeight() * 0.74f;
+
+            auto drawCone = [&](float y, float rad)
+            {
+                g.setColour(juce::Colour(0xFFC87838).withAlpha(alpha));
+                g.fillEllipse(cx - rad, y - rad, rad * 2.0f, rad * 2.0f);
+                g.setColour(juce::Colour(0xFF24160E).withAlpha(alpha));
+                const float cap = rad * 0.38f;
+                g.fillEllipse(cx - cap, y - cap, cap * 2.0f, cap * 2.0f);
+            };
+            drawCone(topY, topR);
+            drawCone(botY, botR);
+        }
+        else
+        {
+            // Clean Stylized Stompbox Pedal (Vivid Body + Live Knobs + LED + Recessed Stripe + Metallic Footswitch)
+            const auto bodyCol = getPedalBodyColour(nb.node);
+            g.setColour(bodyCol.withAlpha(alpha));
+            g.fillRoundedRectangle(r, 7.0f);
+
+            // Subtle top highlight bevel
+            g.setColour(juce::Colours::white.withAlpha(0.14f * alpha));
+            g.fillRoundedRectangle(r.withHeight(4.0f), 4.0f);
+
+            // 2..4 Miniature Live Knobs across the top
+            if (numKnobs > 0)
+            {
+                const float ky = r.getY() + r.getHeight() * 0.20f;
+                const float kr = std::max(3.6f, (numKnobs >= 4 ? 4.8f : 5.6f) * uiScale);
+                for (int k = 0; k < numKnobs; ++k)
+                {
+                    const float frac = (static_cast<float>(k) + 0.5f) / static_cast<float>(numKnobs);
+                    const float kx = r.getX() + 5.0f + frac * (r.getWidth() - 10.0f);
+                    drawMiniKnob(g, kx, ky, kr, knobVals[k]);
+                }
+            }
+
+            // Centered Status LED (bright crimson when ON like reference, dark when bypassed)
+            const float ledR = std::max(2.2f, 2.8f * uiScale);
+            const float ledY = r.getY() + r.getHeight() * 0.45f;
+            if (engaged)
+            {
+                g.setColour(juce::Colour(0xFFFF3B30).withAlpha(0.35f));
+                g.fillEllipse(r.getCentreX() - ledR * 2.0f, ledY - ledR * 2.0f, ledR * 4.0f, ledR * 4.0f);
+                g.setColour(juce::Colour(0xFFFF3B30));
+            }
+            else
+            {
+                g.setColour(juce::Colour(0xFF1F2937));
+            }
+            g.fillEllipse(r.getCentreX() - ledR, ledY - ledR, ledR * 2.0f, ledR * 2.0f);
+
+            // Subtle recessed horizontal bar
+            auto stripe = juce::Rectangle<float>(r.getX() + r.getWidth() * 0.16f,
+                                                 r.getY() + r.getHeight() * 0.56f,
+                                                 r.getWidth() * 0.68f,
+                                                 std::max(4.0f, 5.5f * uiScale));
+            g.setColour(bodyCol.darker(0.30f).withAlpha(alpha));
+            g.fillRoundedRectangle(stripe, 2.0f);
+
+            // Metallic circular Footswitch at bottom
+            auto fs = nb.footswitchBounds.toFloat();
+            g.setColour(juce::Colour(0xFF9CA3AF).withAlpha(alpha));
+            g.fillEllipse(fs);
+            g.setColour(juce::Colour(0xFFE5E7EB).withAlpha(alpha));
+            g.fillEllipse(fs.reduced(fs.getWidth() * 0.22f));
+        }
+
+        // Crisp Uppercase Label Centered Below Unit (Atkinson Hyperlegible Bold, 14-15 pt!)
+        auto lblRect = juce::Rectangle<int>(nb.bodyBounds.getCentreX() - 48, nb.bodyBounds.getBottom() + 3, 96, 19);
+        g.setFont(assets.makeFont(std::clamp(14.5f * uiScale, 13.0f, 15.0f), true));
+        g.setColour(selected ? PixelPalette::emeraldMint
+                             : (engaged ? PixelPalette::textPrimary : PixelPalette::textMuted));
+        g.drawText(getDynamicLabelForNode(nb.node), lblRect, juce::Justification::centred, false);
+
+        // Floating Hover Corner Controls: [⑂] (Parallel Split) & [×] (Remove -> 0% CPU)
+        if (hovered && !isDraggingNode)
+        {
+            auto drawMiniPill = [&](juce::Rectangle<int> pr, const juce::String& sym, juce::Colour bg, juce::Colour fg)
+            {
+                g.setColour(bg);
+                g.fillRoundedRectangle(pr.toFloat(), 4.0f);
+                g.setColour(PixelPalette::outlineDark);
+                g.drawRoundedRectangle(pr.toFloat(), 4.0f, 1.2f);
+                g.setFont(assets.makeFont(12.5f, true));
+                g.setColour(fg);
+                g.drawText(sym, pr, juce::Justification::centred, false);
+            };
+            drawMiniPill(nb.splitBtnBounds,  "Y", juce::Colour(0xFF0E3A47), PixelPalette::inputCyan);
+            drawMiniPill(nb.removeBtnBounds, "x", juce::Colour(0xFF581822), juce::Colour(0xFFFCA5A5));
+        }
+    }
+
+    void drawAllPedalNodes(juce::Graphics& g) const
+    {
+        for (const auto& nb : nodeBoxes)
+        {
+            const float dragFade = (isDraggingNode && nb.node == dragCandidateNode) ? 0.30f : 1.0f;
+            drawSingleHardwareUnit(g, nb, dragFade);
+        }
+    }
+
+    void drawHoverAddButtons(juce::Graphics& g) const
+    {
+        const bool alwaysShow = (cachedTopology.totalNodeCount() <= 1);
+        for (size_t i = 0; i < wirePlusZones.size(); ++i)
+        {
+            if (!alwaysShow && static_cast<int>(i) != hoveredWireIdx)
+                continue;
+            const auto r = wirePlusZones[i].btnBounds.toFloat();
+            g.setColour(juce::Colour(0xFF14532D));
+            g.fillEllipse(r);
+            g.setColour(PixelPalette::emeraldMint);
+            g.drawEllipse(r, 1.6f);
+            g.setFont(assets.makeFont(15.0f, true));
+            g.setColour(PixelPalette::textPrimary);
+            g.drawText("+", wirePlusZones[i].btnBounds, juce::Justification::centred, false);
+        }
+    }
+
+    void drawDragOverlay(juce::Graphics& g) const
+    {
+        if (!isDraggingNode || dragCandidateNode == ChainNodeType::None)
+            return;
+
+        if (dropMode == DropMode::Series && dropSeriesLineX > 0)
+        {
+            g.setColour(PixelPalette::emeraldMint);
+            g.fillRect(dropSeriesLineX - 2, canvasBounds.getY() + 36, 4, canvasBounds.getHeight() - 52);
+        }
+        else if (dropMode == DropMode::Parallel && !dropParallelHighlight.isEmpty())
+        {
+            g.setColour(PixelPalette::inputCyan.withAlpha(0.22f));
+            g.fillRoundedRectangle(dropParallelHighlight.toFloat(), 8.0f);
+            g.setColour(PixelPalette::inputCyan);
+            g.drawRoundedRectangle(dropParallelHighlight.toFloat(), 8.0f, 2.0f);
+            g.setFont(assets.makeFont(12.5f, true));
+            g.drawText("DROP FOR PARALLEL", dropParallelHighlight, juce::Justification::centred, false);
+        }
+
+        // Ghost dragged unit under cursor
+        NodeBox ghost;
+        ghost.node       = dragCandidateNode;
+        ghost.bodyBounds = juce::Rectangle<int>(dragCurrentPt.x - 28, dragCurrentPt.y - 34, 56, 68);
+        ghost.footswitchBounds = juce::Rectangle<int>(ghost.bodyBounds.getCentreX() - 7, ghost.bodyBounds.getBottom() - 18, 14, 14);
+        drawSingleHardwareUnit(g, ghost, 0.85f);
+    }
+
+    void computeDropTarget(juce::Point<int> pt)
+    {
+        dropMode              = DropMode::None;
+        dropTargetNode        = ChainNodeType::None;
+        dropSeriesStageIdx    = -1;
+        dropSeriesLineX       = -1;
+        dropParallelHighlight = {};
+
+        // 1. Check if hovering directly above or below an existing node -> DROP FOR PARALLEL!
+        for (const auto& nb : nodeBoxes)
+        {
+            if (nb.node == dragCandidateNode)
+                continue;
+            const auto parZone = nb.bodyBounds.expanded(6, 42);
+            if (parZone.contains(pt))
+            {
+                dropMode           = DropMode::Parallel;
+                dropTargetNode     = nb.node;
+                dropParallelBottom = (pt.y >= nb.bodyBounds.getCentreY());
+                dropParallelHighlight = dropParallelBottom
+                    ? juce::Rectangle<int>(nb.bodyBounds.getX() - 10, nb.bodyBounds.getBottom() + 4, nb.bodyBounds.getWidth() + 20, 26)
+                    : juce::Rectangle<int>(nb.bodyBounds.getX() - 10, nb.bodyBounds.getY() - 30, nb.bodyBounds.getWidth() + 20, 26);
+                return;
+            }
+        }
+
+        // 2. Otherwise snap to nearest Series stage boundary
+        dropMode = DropMode::Series;
+        int bestStage = cachedTopology.stageCount;
+        int bestDist  = 99999;
+        int bestX     = juce::roundToInt(outJackPos.x - 24.0f);
+
+        for (int s = 0; s < static_cast<int>(stageGeoms.size()); ++s)
+        {
+            const int xLeft = juce::roundToInt(stageGeoms[static_cast<size_t>(s)].xStart - 16.0f);
+            const int d = std::abs(pt.x - xLeft);
+            if (d < bestDist) { bestDist = d; bestStage = s; bestX = xLeft; }
+        }
+        if (!stageGeoms.empty())
+        {
+            const int xRight = juce::roundToInt(stageGeoms.back().xEnd + 16.0f);
+            const int d = std::abs(pt.x - xRight);
+            if (d < bestDist) { bestDist = d; bestStage = cachedTopology.stageCount; bestX = xRight; }
+        }
+        dropSeriesStageIdx = bestStage;
+        dropSeriesLineX    = bestX;
+    }
+
+    // =========================================================================
+    // Bottom Inspector Panel (Amp Faceplate / Parallel Mixer / Pedal Controls)
+    // =========================================================================
+    void syncAmpModelPills()
+    {
+        const bool showAmp = (selectionKind == SelectionKind::Node && isAmpNode(selectedNode));
+        const int curMode = showAmp
+            ? ((selectedNode == ChainNodeType::AmpB) ? rigState.ampBMode.load(std::memory_order_relaxed)
+                                                     : rigState.ampMode.load(std::memory_order_relaxed))
+            : -1;
+        static const int kTabModes[5] = { 1, 2, 3, 4, 0 }; // AC30, Fender, Marshall, Fusion, NAM
+        for (int i = 0; i < 5; ++i)
+        {
+            auto& b = ampModelPills[static_cast<size_t>(i)];
+            b.setVisible(showAmp);
+            const bool active = (kTabModes[i] == curMode);
+            b.setColour(juce::TextButton::buttonColourId, active ? juce::Colour(0xFFE6D5B8) : juce::Colour(0xFF16221E));
+            b.setColour(juce::TextButton::textColourOffId, active ? juce::Colour(0xFF101614) : juce::Colour(0xFF9EB3AA));
+        }
+    }
+
+    void syncInspectorHeader()
+    {
+        syncAmpModelPills();
+
+        if (selectionKind == SelectionKind::Merge)
+        {
+            inspCatLabel.setText("SPLIT PARALELO", juce::dontSendNotification);
+            inspTitleLabel.setText("Mixer #" + juce::String(selectedMergeStage + 1), juce::dontSendNotification);
+            inspTitleLabel.setColour(juce::Label::textColourId, PixelPalette::inputCyan);
+            inspBypassBtn.setVisible(false);
+            inspSplitBtn.setVisible(false);
+            inspRemoveBtn.setVisible(false);
+            return;
+        }
+
+        if (isAmpNode(selectedNode))
+        {
+            const int m = (selectedNode == ChainNodeType::AmpB)
+                ? rigState.ampBMode.load(std::memory_order_relaxed)
+                : rigState.ampMode.load(std::memory_order_relaxed);
+            static const char* kAmpTitle[5] = { "Lantern NAM Core", "Lantern AC30", "Lantern Blackface", "Lantern Plexi", "Lantern Fusion" };
+            inspCatLabel.setText(selectedNode == ChainNodeType::AmpB ? "AMPLIFICADOR B" : "AMPLIFICADOR", juce::dontSendNotification);
+            inspTitleLabel.setText(kAmpTitle[std::clamp(m, 0, 4)], juce::dontSendNotification);
+            inspTitleLabel.setColour(juce::Label::textColourId, PixelPalette::textPrimary);
+        }
+        else if (isCabNode(selectedNode))
+        {
+            inspCatLabel.setText("GABINETE IR", juce::dontSendNotification);
+            inspTitleLabel.setText(audioEngine.getCabSection().getIrStatusText(), juce::dontSendNotification);
+            inspTitleLabel.setColour(juce::Label::textColourId, PixelPalette::textPrimary);
+        }
+        else
+        {
+            inspCatLabel.setText("PEDAL / EFEITO", juce::dontSendNotification);
+            inspTitleLabel.setText(ChainTopology::getNodeFullName(selectedNode), juce::dontSendNotification);
+            inspTitleLabel.setColour(juce::Label::textColourId, PixelPalette::textPrimary);
+        }
+
+        inspBypassBtn.setVisible(true);
+        inspSplitBtn.setVisible(true);
+        inspRemoveBtn.setVisible(true);
+
+        const bool on = isNodeEngaged(selectedNode);
+        inspBypassBtn.setButtonText(on ? juce::String::fromUTF8("\xE2\x97\x8F LIGADO") : "DESLIGADO");
+        inspBypassBtn.setColour(juce::TextButton::buttonColourId, on ? juce::Colour(0xFF103B24) : juce::Colour(0xFF1A2220));
+        inspBypassBtn.setColour(juce::TextButton::textColourOffId, on ? PixelPalette::emeraldMint : PixelPalette::textMuted);
+    }
+
+    void syncCabSlotButtons()
+    {
+        cabSlotABtn.setColour(juce::TextButton::buttonColourId,
+                              !cabEditingSlotB ? PixelPalette::cabCopper : juce::Colour(0xFF191D1C));
+        cabSlotABtn.setColour(juce::TextButton::textColourOffId,
+                              !cabEditingSlotB ? PixelPalette::textPrimary : PixelPalette::textMuted);
+        cabSlotBBtn.setColour(juce::TextButton::buttonColourId,
+                              cabEditingSlotB ? PixelPalette::cabCopper : juce::Colour(0xFF191D1C));
+        cabSlotBBtn.setColour(juce::TextButton::textColourOffId,
+                              cabEditingSlotB ? PixelPalette::textPrimary : PixelPalette::textMuted);
+        cabBuiltInBtn.setButtonText(cabEditingSlotB ? "Clear B" : "2x12");
+    }
+
+    void setCabIrBarVisible(bool vis)
+    {
+        cabSlotABtn.setVisible(vis);
+        cabSlotBBtn.setVisible(vis);
+        cabIrCombo.setVisible(vis);
+        cabLoadBtn.setVisible(vis);
+        cabRefreshBtn.setVisible(vis);
+        cabBuiltInBtn.setVisible(vis);
+    }
+
+    void refreshCabIrList()
+    {
+        scannedIrFiles.clear();
+        const auto dir = AudioEngine::getIrsDirectory();
+        if (dir.isDirectory())
+        {
+            auto files = dir.findChildFiles(juce::File::findFiles, true, "*.wav");
+            files.sort();
+            for (const auto& f : files)
+                scannedIrFiles.push_back(f);
+        }
+
+        const auto curFile = cabEditingSlotB
+            ? audioEngine.getCabSection().getCurrentIrFileB()
+            : audioEngine.getCabSection().getCurrentIrFile();
+        const bool curLoaded = cabEditingSlotB
+            ? audioEngine.getCabSection().hasCustomIrBLoaded()
+            : audioEngine.getCabSection().hasCustomIrLoaded();
+
+        // If user loaded an external IR outside IRs/, keep it selectable in the dropdown too
+        if (curLoaded && curFile.existsAsFile())
+        {
+            const bool found = std::any_of(scannedIrFiles.begin(), scannedIrFiles.end(),
+                                           [&curFile](const juce::File& f) { return f == curFile; });
+            if (!found)
+                scannedIrFiles.insert(scannedIrFiles.begin(), curFile);
+        }
+
+        cabIrCombo.clear(juce::dontSendNotification);
+        cabIrCombo.addItem(cabEditingSlotB ? "Empty (Slot B)" : "Built-In 2x12 Alnico", 1);
+
+        int selId = 1;
+        for (int i = 0; i < static_cast<int>(scannedIrFiles.size()); ++i)
+        {
+            const auto& f = scannedIrFiles[static_cast<size_t>(i)];
+            cabIrCombo.addItem(f.getFileNameWithoutExtension(), i + 2);
+            if (curLoaded && f == curFile)
+                selId = i + 2;
+        }
+        cabIrCombo.setSelectedId(selId, juce::dontSendNotification);
+    }
+
+    void clearGenericInspector()
+    {
+        genericKnobs.clear();
+        genericLabels.clear();
+        genericButtons.clear();
+        setCabIrBarVisible(false);
+    }
+
+    void addKnob(const juce::String& name, double lo, double hi, double cur, double defVal,
+                 const juce::String& suffix, int decimals, juce::Colour col, std::function<void(float)> onChange)
+    {
+        auto lbl = std::make_unique<juce::Label>();
+        lbl->setText(name, juce::dontSendNotification);
+        lbl->setFont(assets.makeFont(13.5f, true));
+        lbl->setColour(juce::Label::textColourId, PixelPalette::textPrimary);
+        lbl->setJustificationType(juce::Justification::centred);
+        addAndMakeVisible(*lbl);
+        genericLabels.push_back(std::move(lbl));
+
+        auto sl = std::make_unique<StudioHardwareKnob>(assets, StudioHardwareKnob::Style::SkirtedAmp);
+        sl->setRange(lo, hi, (hi - lo) / 200.0);
+        sl->setDoubleClickReturnValue(true, defVal);
+        sl->setValueSuffix(suffix, decimals);
+        sl->setRingColour(col);
+        sl->setValue(cur, juce::dontSendNotification);
+        sl->onValueChange = [this, s = sl.get(), cb = std::move(onChange)]
+        {
+            cb(static_cast<float>(s->getValue()));
+            notifyEdited();
+            repaint(canvasBounds);
+        };
+        addAndMakeVisible(*sl);
+        genericKnobs.push_back(std::move(sl));
+    }
+
+    void addToggleBtn(const juce::String& txt, bool on, std::function<void(bool)> cb)
+    {
+        auto btn = std::make_unique<juce::TextButton>(txt);
+        btn->setWantsKeyboardFocus(false);
+        btn->setClickingTogglesState(true);
+        btn->setToggleState(on, juce::dontSendNotification);
+        btn->setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF172722));
+        btn->setColour(juce::TextButton::buttonOnColourId, PixelPalette::emeraldWill);
+        btn->setColour(juce::TextButton::textColourOffId, PixelPalette::textSecondary);
+        btn->setColour(juce::TextButton::textColourOnId, PixelPalette::textDarkInk);
+        btn->onClick = [this, b = btn.get(), f = std::move(cb)]
+        {
+            f(b->getToggleState());
+            notifyEdited();
+            repaint(canvasBounds);
+        };
+        addAndMakeVisible(*btn);
+        genericButtons.push_back(std::move(btn));
+    }
+
+    void addModeRow(const std::vector<juce::String>& names, int activeIdx, std::function<void(int)> cb)
+    {
+        for (int i = 0; i < static_cast<int>(names.size()); ++i)
+        {
+            const bool isCur = (i == activeIdx);
+            auto btn = std::make_unique<juce::TextButton>(names[static_cast<size_t>(i)]);
+            btn->setWantsKeyboardFocus(false);
+            btn->setColour(juce::TextButton::buttonColourId, isCur ? PixelPalette::inputCyan : juce::Colour(0xFF172722));
+            btn->setColour(juce::TextButton::textColourOffId, isCur ? PixelPalette::textDarkInk : PixelPalette::textSecondary);
+            btn->onClick = [this, i, cb]
+            {
+                cb(i);
+                notifyEdited();
+                rebuildInspectorControls();
+                repaint(canvasBounds);
+            };
+            addAndMakeVisible(*btn);
+            genericButtons.push_back(std::move(btn));
+        }
+    }
+
+    void rebuildInspectorControls()
+    {
+        clearGenericInspector();
+        syncInspectorHeader();
+
+        const bool showAmp = (selectionKind == SelectionKind::Node && isAmpNode(selectedNode));
+        if (realisticAmpView != nullptr)
+        {
+            realisticAmpView->setVisible(showAmp);
+            if (showAmp)
+            {
+                realisticAmpView->setSlot(selectedNode == ChainNodeType::AmpB ? AmpSlotId::AmpB : AmpSlotId::AmpA);
+                realisticAmpView->syncFromState();
+            }
+        }
+        if (showAmp) return;
+
+        // Per-Split Parallel Merge Mixer Inspector
+        if (selectionKind == SelectionKind::Merge && selectedMergeStage >= 0 && selectedMergeStage < cachedTopology.stageCount)
+        {
+            const auto& m = cachedTopology.stages[static_cast<size_t>(selectedMergeStage)].merge;
+            auto editMerge = [this](std::function<void(ParallelMergeConfig&)> fn)
+            {
+                auto topo = audioEngine.getSignalChainGraph().getCurrentTopology();
+                if (selectedMergeStage >= 0 && selectedMergeStage < topo.stageCount)
+                {
+                    fn(topo.stages[static_cast<size_t>(selectedMergeStage)].merge);
+                    cachedTopology = topo;
+                    audioEngine.getSignalChainGraph().publishTopology(topo);
+                }
+            };
+
+            addKnob("A/B BLEND", 0.0, 100.0, m.balance * 100.0, 50.0, "%", 0, PixelPalette::inputCyan,
+                    [editMerge](float v) { editMerge([v](auto& mc) { mc.balance = v * 0.01f; }); });
+            addKnob("TOP PAN", -100.0, 100.0, m.panTop * 100.0, -60.0, "%", 0, PixelPalette::emeraldMint,
+                    [editMerge](float v) { editMerge([v](auto& mc) { mc.panTop = v * 0.01f; }); });
+            addKnob("BOT PAN", -100.0, 100.0, m.panBottom * 100.0, 60.0, "%", 0, PixelPalette::textGold,
+                    [editMerge](float v) { editMerge([v](auto& mc) { mc.panBottom = v * 0.01f; }); });
+            addKnob("TOP LVL", -24.0, 12.0, m.levelTopDb, 0.0, " dB", 1, PixelPalette::emeraldMint,
+                    [editMerge](float v) { editMerge([v](auto& mc) { mc.levelTopDb = v; }); });
+            addKnob("BOT LVL", -24.0, 12.0, m.levelBottomDb, 0.0, " dB", 1, PixelPalette::textGold,
+                    [editMerge](float v) { editMerge([v](auto& mc) { mc.levelBottomDb = v; }); });
+            addToggleBtn("Phase Invert Bottom (Ø)", m.phaseInvertBottom,
+                         [editMerge](bool on) { editMerge([on](auto& mc) { mc.phaseInvertBottom = on; }); });
+            layoutGenericInspectorControls();
+            return;
+        }
+
+        const auto acc = getPedalBodyColour(selectedNode);
+        switch (selectedNode)
+        {
+            case ChainNodeType::Gate:
+                addKnob("THRESH", -80.0, -10.0, rigState.gateThresholdDb.load(), -54.0, " dB", 1, acc,
+                        [this](float v) { rigState.gateThresholdDb.store(v, std::memory_order_relaxed); });
+                addKnob("HOLD", 0.0, 500.0, rigState.gateHoldMs.load(), 60.0, " ms", 0, acc,
+                        [this](float v) { rigState.gateHoldMs.store(v, std::memory_order_relaxed); });
+                addKnob("RELEASE", 10.0, 1000.0, rigState.gateReleaseMs.load(), 160.0, " ms", 0, acc,
+                        [this](float v) { rigState.gateReleaseMs.store(v, std::memory_order_relaxed); });
+                addToggleBtn("80 Hz HPF", rigState.hpf80Enabled.load(),
+                             [this](bool on) { rigState.hpf80Enabled.store(on, std::memory_order_relaxed); });
+                break;
+
+            case ChainNodeType::Comp:
+                addKnob("SUSTAIN", 0.0, 100.0, rigState.compSustain.load() * 100.0, 45.0, "%", 0, acc,
+                        [this](float v) { rigState.compSustain.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("ATTACK", 1.0, 60.0, rigState.compAttackMs.load(), 15.0, " ms", 0, acc,
+                        [this](float v) { rigState.compAttackMs.store(v, std::memory_order_relaxed); });
+                addKnob("TONE", -6.0, 6.0, rigState.compToneDb.load(), 0.0, " dB", 1, acc,
+                        [this](float v) { rigState.compToneDb.store(v, std::memory_order_relaxed); });
+                addKnob("BLEND", 0.0, 100.0, rigState.compBlend.load() * 100.0, 65.0, "%", 0, acc,
+                        [this](float v) { rigState.compBlend.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("LEVEL", -12.0, 18.0, rigState.compLevelDb.load(), 0.0, " dB", 1, acc,
+                        [this](float v) { rigState.compLevelDb.store(v, std::memory_order_relaxed); });
+                break;
+
+            case ChainNodeType::Transpose:
+                addKnob("SEMITONES", -12.0, 12.0, rigState.transposeSemitones.load(), 0.0, " st", 0, acc,
+                        [this](float v) { rigState.transposeSemitones.store(juce::roundToInt(v), std::memory_order_relaxed); });
+                break;
+
+            case ChainNodeType::Pog:
+                addKnob("DRY", 0.0, 100.0, rigState.pogDry.load() * 100.0, 100.0, "%", 0, acc,
+                        [this](float v) { rigState.pogDry.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("SUB -1", 0.0, 100.0, rigState.pogSubOct.load() * 100.0, 35.0, "%", 0, acc,
+                        [this](float v) { rigState.pogSubOct.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("OCT +1", 0.0, 100.0, rigState.pogOctUp.load() * 100.0, 55.0, "%", 0, acc,
+                        [this](float v) { rigState.pogOctUp.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("+2 OCT", 0.0, 100.0, rigState.pogOct2Up.load() * 100.0, 25.0, "%", 0, acc,
+                        [this](float v) { rigState.pogOct2Up.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("ATTACK", 0.0, 800.0, rigState.pogAttackMs.load(), 0.0, " ms", 0, acc,
+                        [this](float v) { rigState.pogAttackMs.store(v, std::memory_order_relaxed); });
+                break;
+
+            case ChainNodeType::Whammy:
+                addModeRow({ "+1 Oct", "+2 Oct", "-1 Oct", "+5th", "Dive" }, rigState.whammyMode.load(),
+                           [this](int i) { rigState.whammyMode.store(i, std::memory_order_relaxed); });
+                addKnob("TREADLE", 0.0, 100.0, rigState.whammyPosition.load() * 100.0, 0.0, "%", 0, acc,
+                        [this](float v) { rigState.whammyPosition.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("MIX", 0.0, 100.0, rigState.whammyMix.load() * 100.0, 100.0, "%", 0, acc,
+                        [this](float v) { rigState.whammyMix.store(v * 0.01f, std::memory_order_relaxed); });
+                break;
+
+            case ChainNodeType::Wah:
+                addModeRow({ "Auto-Wah", "Manual Wah" }, rigState.wahMode.load(),
+                           [this](int i) { rigState.wahMode.store(i, std::memory_order_relaxed); });
+                addKnob("POSITION", 0.0, 100.0, rigState.wahPosition.load() * 100.0, 50.0, "%", 0, acc,
+                        [this](float v) { rigState.wahPosition.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("SENS", 0.0, 100.0, rigState.wahSensitivity.load() * 100.0, 55.0, "%", 0, acc,
+                        [this](float v) { rigState.wahSensitivity.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("RES / Q", 0.0, 100.0, rigState.wahResonance.load() * 100.0, 55.0, "%", 0, acc,
+                        [this](float v) { rigState.wahResonance.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("MIX", 0.0, 100.0, rigState.wahMix.load() * 100.0, 85.0, "%", 0, acc,
+                        [this](float v) { rigState.wahMix.store(v * 0.01f, std::memory_order_relaxed); });
+                break;
+
+            case ChainNodeType::Ts8:
+                addKnob("DRIVE", 0.0, 100.0, rigState.ts8Drive.load() * 100.0, 35.0, "%", 0, acc,
+                        [this](float v) { rigState.ts8Drive.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("TONE", 0.0, 100.0, rigState.ts8Tone.load() * 100.0, 55.0, "%", 0, acc,
+                        [this](float v) { rigState.ts8Tone.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("LEVEL", 0.0, 100.0, rigState.ts8Level.load() * 100.0, 60.0, "%", 0, acc,
+                        [this](float v) { rigState.ts8Level.store(v * 0.01f, std::memory_order_relaxed); });
+                break;
+
+            case ChainNodeType::Bb:
+                addKnob("GAIN", 0.0, 100.0, rigState.bbGain.load() * 100.0, 30.0, "%", 0, acc,
+                        [this](float v) { rigState.bbGain.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("VOLUME", 0.0, 100.0, rigState.bbVolume.load() * 100.0, 58.0, "%", 0, acc,
+                        [this](float v) { rigState.bbVolume.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("BASS", -15.0, 15.0, rigState.bbBassDb.load(), 1.5, " dB", 1, acc,
+                        [this](float v) { rigState.bbBassDb.store(v, std::memory_order_relaxed); });
+                addKnob("TREBLE", -15.0, 15.0, rigState.bbTrebleDb.load(), 2.0, " dB", 1, acc,
+                        [this](float v) { rigState.bbTrebleDb.store(v, std::memory_order_relaxed); });
+                break;
+
+            case ChainNodeType::SoloBoost:
+                addKnob("SOLO BOOST", 0.0, 6.0, rigState.soloBoostDb.load(), 0.0, " dB", 1, acc,
+                        [this](float v) { rigState.soloBoostDb.store(v, std::memory_order_relaxed); });
+                break;
+
+            case ChainNodeType::CabA:
+            case ChainNodeType::CabB:
+                cabEditingSlotB = (selectedNode == ChainNodeType::CabB);
+                setCabIrBarVisible(true);
+                syncCabSlotButtons();
+                refreshCabIrList();
+
+                addKnob("LO CUT", 20.0, 250.0, rigState.cabLowCutHz.load(), 80.0, " Hz", 0, PixelPalette::cabCopper,
+                        [this](float v) { rigState.cabLowCutHz.store(v, std::memory_order_relaxed); });
+                addKnob("HI CUT", 3000.0, 18000.0, rigState.cabHighCutHz.load(), 8500.0, " Hz", 0, PixelPalette::cabCopper,
+                        [this](float v) { rigState.cabHighCutHz.store(v, std::memory_order_relaxed); });
+                addKnob("CAB LVL", -12.0, 12.0, rigState.cabOutputDb.load(), 12.0, " dB", 1, PixelPalette::cabSilver,
+                        [this](float v) { rigState.cabOutputDb.store(v, std::memory_order_relaxed); });
+                addKnob("IR A/B", 0.0, 100.0, rigState.cabIrBlend.load() * 100.0, 50.0, "%", 0, PixelPalette::textGold,
+                        [this](float v) { rigState.cabIrBlend.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("ALIGN", 0.0, 5.0, rigState.cabIrBAlignMs.load(), 0.0, " ms", 2, PixelPalette::inputCyan,
+                        [this](float v) { rigState.cabIrBAlignMs.store(v, std::memory_order_relaxed); });
+                addToggleBtn("Stereo Spread", rigState.cabStereoSpread.load(),
+                             [this](bool on) { rigState.cabStereoSpread.store(on, std::memory_order_relaxed); });
+                addToggleBtn(juce::String::fromUTF8("Inv B (\xC3\x98)"), rigState.cabIrBPhaseInvert.load(),
+                             [this](bool on) { rigState.cabIrBPhaseInvert.store(on, std::memory_order_relaxed); });
+                addToggleBtn("Full IR", audioEngine.getCabSection().isFullIrLengthMode(),
+                             [this](bool on)
+                             {
+                                 rigState.cabFullIrLength.store(on, std::memory_order_relaxed);
+                                 audioEngine.getCabSection().setFullIrLengthMode(on);
+                             });
+                break;
+
+            case ChainNodeType::Mod:
+            case ChainNodeType::Mod2:
+            {
+                const bool s2 = (selectedNode == ChainNodeType::Mod2);
+                auto& modeA  = s2 ? rigState.mod2Mode   : rigState.modMode;
+                auto& rateA  = s2 ? rigState.mod2RateHz : rigState.modRateHz;
+                auto& depA   = s2 ? rigState.mod2Depth  : rigState.modDepth;
+                auto& toneA  = s2 ? rigState.mod2Tone   : rigState.modTone;
+                auto& mixA   = s2 ? rigState.mod2Mix    : rigState.modMix;
+                addModeRow({ "Chorus", "Harm Trem", "Opt Trem", "MicroPitch", "Phaser" }, modeA.load(),
+                           [&modeA](int i) { modeA.store(i, std::memory_order_relaxed); });
+                addKnob("RATE", 0.15, 8.0, rateA.load(), 0.65, " Hz", 2, acc,
+                        [&rateA](float v) { rateA.store(v, std::memory_order_relaxed); });
+                addKnob("DEPTH", 0.0, 100.0, depA.load() * 100.0, 55.0, "%", 0, acc,
+                        [&depA](float v) { depA.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("TONE / RES", 0.0, 100.0, toneA.load() * 100.0, 60.0, "%", 0, acc,
+                        [&toneA](float v) { toneA.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("MIX", 0.0, 100.0, mixA.load() * 100.0, 50.0, "%", 0, acc,
+                        [&mixA](float v) { mixA.store(v * 0.01f, std::memory_order_relaxed); });
+                break;
+            }
+
+            case ChainNodeType::Delay:
+            case ChainNodeType::Delay2:
+            {
+                const bool s2 = (selectedNode == ChainNodeType::Delay2);
+                auto& modeA = s2 ? rigState.delay2Mode     : rigState.delayMode;
+                auto& subA  = s2 ? rigState.delay2Subdiv   : rigState.delaySubdiv;
+                auto& fbA   = s2 ? rigState.delay2Feedback : rigState.delayFeedback;
+                auto& mixA  = s2 ? rigState.delay2Mix      : rigState.delayMix;
+                auto& modA  = s2 ? rigState.delay2Mod      : rigState.delayMod;
+                auto& hiA   = s2 ? rigState.delay2HighCutHz: rigState.delayHighCutHz;
+                auto& trA   = s2 ? rigState.delay2Trails   : rigState.delayTrails;
+                addModeRow({ "Digital", "Warm Tape", "Ping-Pong", "Dual Worship" }, modeA.load(),
+                           [&modeA](int i) { modeA.store(i, std::memory_order_relaxed); });
+                addToggleBtn("Trails", trA.load(), [&trA](bool on) { trA.store(on, std::memory_order_relaxed); });
+                addKnob("SUBDIV", 0.0, 3.0, subA.load(), 2.0, "", 0, acc,
+                        [&subA](float v) { subA.store(juce::roundToInt(v), std::memory_order_relaxed); });
+                addKnob("FEEDBACK", 0.0, 95.0, fbA.load() * 100.0, 42.0, "%", 0, acc,
+                        [&fbA](float v) { fbA.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("MIX", 0.0, 100.0, mixA.load() * 100.0, 30.0, "%", 0, acc,
+                        [&mixA](float v) { mixA.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("MOD", 0.0, 100.0, modA.load() * 100.0, 28.0, "%", 0, acc,
+                        [&modA](float v) { modA.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("HI CUT", 1200.0, 16000.0, hiA.load(), 4500.0, " Hz", 0, acc,
+                        [&hiA](float v) { hiA.store(v, std::memory_order_relaxed); });
+                break;
+            }
+
+            case ChainNodeType::Reverb:
+            case ChainNodeType::Reverb2:
+            {
+                const bool s2 = (selectedNode == ChainNodeType::Reverb2);
+                auto& modeA = s2 ? rigState.reverb2Mode    : rigState.reverbMode;
+                auto& decA  = s2 ? rigState.reverb2Decay   : rigState.reverbDecay;
+                auto& toneA = s2 ? rigState.reverb2Tone    : rigState.reverbTone;
+                auto& shimA = s2 ? rigState.reverb2Shimmer : rigState.reverbShimmer;
+                auto& mixA  = s2 ? rigState.reverb2Mix     : rigState.reverbMix;
+                auto& trA   = s2 ? rigState.reverb2Trails  : rigState.reverbTrails;
+                auto& frzA  = s2 ? rigState.reverb2Freeze  : rigState.reverbFreeze;
+                addModeRow({ "Hall", "Plate", "Cloud", "Shimmer", "Tight Room" }, modeA.load(),
+                           [&modeA](int i) { modeA.store(i, std::memory_order_relaxed); });
+                addToggleBtn("Trails", trA.load(), [&trA](bool on) { trA.store(on, std::memory_order_relaxed); });
+                addToggleBtn("FREEZE", frzA.load(), [&frzA](bool on) { frzA.store(on, std::memory_order_relaxed); });
+                addKnob("DECAY", 0.0, 100.0, decA.load() * 100.0, 58.0, "%", 0, acc,
+                        [&decA](float v) { decA.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("TONE", 0.0, 100.0, toneA.load() * 100.0, 55.0, "%", 0, acc,
+                        [&toneA](float v) { toneA.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("SHIMMER", 0.0, 100.0, shimA.load() * 100.0, 35.0, "%", 0, acc,
+                        [&shimA](float v) { shimA.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("MIX", 0.0, 100.0, mixA.load() * 100.0, 34.0, "%", 0, acc,
+                        [&mixA](float v) { mixA.store(v * 0.01f, std::memory_order_relaxed); });
+                break;
+            }
+
+            default:
+                break;
+        }
+
+        layoutGenericInspectorControls();
+    }
+
+    void layoutGenericInspectorControls()
+    {
+        if (inspectorContentBounds.isEmpty()) return;
+
+        // Centered boutique stompbox / 2x12 cab / parallel mixer chassis (~560-760 px wide, NEVER stretched 100%)
+        const bool isCab = (selectionKind == SelectionKind::Node && isCabNode(selectedNode));
+        const int numK = static_cast<int>(genericKnobs.size());
+        const int minW = isCab ? 640 : 440;
+        const int maxW = std::min(inspectorContentBounds.getWidth() - 48, isCab ? 780 : 740);
+        const int boxW = std::clamp(std::max(minW, numK * 114 + 60), minW, std::max(minW, maxW));
+        const int boxH = std::clamp(inspectorContentBounds.getHeight() - 24, 190, isCab ? 304 : 276);
+        heroEnclosureBounds = inspectorContentBounds.withSizeKeepingCentre(boxW, boxH);
+
+        auto area = heroEnclosureBounds.reduced(22, 14);
+
+        if (isCab && cabIrCombo.isVisible())
+        {
+            auto irRow = area.removeFromTop(30);
+            cabSlotABtn.setBounds(irRow.removeFromLeft(50));
+            irRow.removeFromLeft(4);
+            cabSlotBBtn.setBounds(irRow.removeFromLeft(50));
+            irRow.removeFromLeft(8);
+
+            cabBuiltInBtn.setBounds(irRow.removeFromRight(62));
+            irRow.removeFromRight(4);
+            cabRefreshBtn.setBounds(irRow.removeFromRight(44));
+            irRow.removeFromRight(4);
+            cabLoadBtn.setBounds(irRow.removeFromRight(84));
+            irRow.removeFromRight(8);
+
+            cabIrCombo.setBounds(irRow);
+            area.removeFromTop(8);
+        }
+
+        if (!genericButtons.empty())
+        {
+            auto btnRow = area.removeFromTop(30);
+            const int n = static_cast<int>(genericButtons.size());
+            const int bw = std::min(126, (btnRow.getWidth() - (n - 1) * 6) / std::max(1, n));
+            const int totW = n * bw + (n - 1) * 6;
+            int bx = btnRow.getCentreX() - totW / 2;
+            for (int i = 0; i < n; ++i)
+            {
+                genericButtons[static_cast<size_t>(i)]->setBounds(bx, btnRow.getY(), bw, btnRow.getHeight());
+                bx += bw + 6;
+            }
+            area.removeFromTop(10);
+        }
+
+        if (numK > 0)
+        {
+            const int colW = std::min(118, area.getWidth() / numK);
+            const int totalW = colW * numK;
+            int x = area.getCentreX() - totalW / 2;
+            const int knobSide = std::clamp(std::min(colW - 10, area.getHeight() - 28), 64, 96);
+            const int y = area.getCentreY() - (knobSide + 20) / 2;
+            for (int i = 0; i < numK; ++i)
+            {
+                genericLabels[static_cast<size_t>(i)]->setBounds(x, y, colW, 18);
+                genericKnobs[static_cast<size_t>(i)]->setBounds(x + (colW - knobSide) / 2, y + 20, knobSide, knobSide);
+                x += colW;
+            }
+        }
+    }
+
+    void drawHeroPedalOrCabEnclosure(juce::Graphics& g) const
+    {
+        if (heroEnclosureBounds.isEmpty()) return;
+        auto r = heroEnclosureBounds.toFloat();
+
+        // Soft studio ground shadow
+        g.setColour(juce::Colours::black.withAlpha(0.52f));
+        g.fillRoundedRectangle(r.translated(0.0f, 10.0f).expanded(8.0f, 3.0f), 14.0f);
+
+        const bool isCab = (selectionKind == SelectionKind::Node && isCabNode(selectedNode));
+        const bool isMrg = (selectionKind == SelectionKind::Merge);
+        const auto acc = isMrg ? PixelPalette::inputCyan : getPedalBodyColour(selectedNode);
+
+        // Brushed metallic / boutique enclosure body
+        const juce::Colour topC = isCab ? juce::Colour(0xFF2D1C13) : acc.darker(0.58f);
+        const juce::Colour botC = isCab ? juce::Colour(0xFF160E09) : acc.darker(0.80f);
+        juce::ColourGradient bodyGrad(topC, r.getX(), r.getY(), botC, r.getX(), r.getBottom(), false);
+        g.setGradientFill(bodyGrad);
+        g.fillRoundedRectangle(r, 12.0f);
+
+        // Subtle metallic rim + accent top bevel
+        g.setColour(acc.withAlpha(0.65f));
+        g.drawRoundedRectangle(r, 12.0f, 1.8f);
+        g.setColour(juce::Colours::white.withAlpha(0.14f));
+        g.drawRoundedRectangle(r.reduced(1.5f), 10.5f, 1.0f);
+
+        // Subtle dual speaker cones silhouette behind knobs when Cab IR is selected!
+        if (isCab)
+        {
+            const float rad = std::min(r.getHeight() * 0.34f, 68.0f);
+            for (float side : { -1.0f, 1.0f })
+            {
+                const float cx = r.getCentreX() + side * (r.getWidth() * 0.25f);
+                const float cy = r.getCentreY() + 10.0f;
+                g.setColour(juce::Colour(0xFFC87838).withAlpha(0.14f));
+                g.fillEllipse(cx - rad, cy - rad, rad * 2.0f, rad * 2.0f);
+                g.setColour(juce::Colour(0xFFC87838).withAlpha(0.24f));
+                g.drawEllipse(cx - rad, cy - rad, rad * 2.0f, rad * 2.0f, 2.0f);
+            }
+        }
+        else if (!isMrg)
+        {
+            // Glowing status LED at top-right of boutique pedal enclosure
+            const bool on = isNodeEngaged(selectedNode);
+            const float lx = r.getRight() - 22.0f, ly = r.getY() + 18.0f;
+            if (on)
+            {
+                g.setColour(PixelPalette::emeraldMint.withAlpha(0.32f));
+                g.fillEllipse(lx - 8.0f, ly - 8.0f, 16.0f, 16.0f);
+            }
+            g.setColour(on ? PixelPalette::emeraldMint : juce::Colour(0xFF1F2B27));
+            g.fillEllipse(lx - 4.0f, ly - 4.0f, 8.0f, 8.0f);
+        }
+    }
+
+    // =========================================================================
+    // ZONE 3: Bottom Footswitch Dock (CENAS A..H + TAP Tempo + Inline AFINADOR)
+    // =========================================================================
+    void layoutBottomDockGeometry()
+    {
+        if (dockBounds.isEmpty()) return;
+        auto b = dockBounds.reduced(14, 8);
+        dockLabelBounds = b.removeFromLeft(56);
+        b.removeFromLeft(8);
+
+        // Far right: Inline Chromatic Tuner Bar (~210 px)
+        tunerDockBounds = b.removeFromRight(std::clamp(b.getWidth() / 5, 180, 230));
+        b.removeFromRight(10);
+
+        // 8 Scene Footswitch Tiles (A..H) + 1 TAP Tile = 9 square tiles!
+        const int gap = 7;
+        const int tileW = (b.getWidth() - gap * 8) / 9;
+        for (int i = 0; i < 8; ++i)
+        {
+            sceneTileBounds[static_cast<size_t>(i)] = b.removeFromLeft(tileW);
+            b.removeFromLeft(gap);
+        }
+        tapTileBounds = b;
+    }
+
+    void drawBottomFootswitchDock(juce::Graphics& g) const
+    {
+        if (dockBounds.isEmpty()) return;
+
+        // Subtle dark dock bar with top divider
+        g.setColour(juce::Colour(0xFF0E1614));
+        g.fillRect(dockBounds);
+        g.setColour(juce::Colour(0xFF1E332B));
+        g.drawHorizontalLine(dockBounds.getY(), static_cast<float>(dockBounds.getX()), static_cast<float>(dockBounds.getRight()));
+
+        // Left vertical label "CENAS"
+        g.setFont(assets.makeFont(12.5f, true));
+        g.setColour(juce::Colour(0xFF7D9A90));
+        g.drawText("CENAS", dockLabelBounds, juce::Justification::centred, false);
+
+        // Fetch live Scene names & active index from MainComponent
+        std::vector<SceneDockItem> items;
+        if (getSceneDockItems) items = getSceneDockItems();
+
+        static const char* kLetters[8]  = { "A", "B", "C", "D", "E", "F", "G", "H" };
+        static const char* kDefNames[8] = { "MAIN", "CLEAN", "DRIVE", "SOLO", "SWELL", "SHIMMER", "FUNK", "OUTRO" };
+
+        for (int i = 0; i < 8; ++i)
+        {
+            const auto r = sceneTileBounds[static_cast<size_t>(i)].toFloat();
+            const bool active = (i < static_cast<int>(items.size())) ? items[static_cast<size_t>(i)].active : (i == 0);
+            const juce::String name = (i < static_cast<int>(items.size()) && items[static_cast<size_t>(i)].name.isNotEmpty())
+                ? items[static_cast<size_t>(i)].name.toUpperCase()
+                : juce::String(kDefNames[i]);
+
+            // Tile background (warm gold/emerald illuminated glow on active tile!)
+            if (active)
+            {
+                juce::ColourGradient ag(juce::Colour(0xFF282417), r.getX(), r.getY(),
+                                        juce::Colour(0xFF141B18), r.getX(), r.getBottom(), false);
+                g.setGradientFill(ag);
+            }
+            else
+            {
+                g.setColour(juce::Colour(0xFF131D1A));
+            }
+            g.fillRoundedRectangle(r, 7.0f);
+
+            g.setColour(active ? juce::Colour(0xFFE5C17B) : juce::Colour(0xFF243831));
+            g.drawRoundedRectangle(r.reduced(0.5f), 7.0f, active ? 1.8f : 1.0f);
+
+            // Circular Letter Badge (A..H) at top
+            const float cr = 13.0f;
+            const float cx = r.getCentreX();
+            const float cy = r.getY() + 24.0f;
+            g.setColour(active ? juce::Colour(0xFFE5C17B).withAlpha(0.18f) : juce::Colour(0xFF192722));
+            g.fillEllipse(cx - cr, cy - cr, cr * 2.0f, cr * 2.0f);
+            g.setColour(active ? juce::Colour(0xFFE5C17B) : juce::Colour(0xFF476359));
+            g.drawEllipse(cx - cr, cy - cr, cr * 2.0f, cr * 2.0f, 1.3f);
+
+            g.setFont(assets.makeFont(13.5f, true));
+            g.setColour(active ? juce::Colour(0xFFF6E7C6) : juce::Colour(0xFF9EB3AA));
+            g.drawText(kLetters[i], juce::Rectangle<float>(cx - cr, cy - cr, cr * 2.0f, cr * 2.0f), juce::Justification::centred, false);
+
+            // Bold Scene Name below
+            g.setFont(assets.makeFont(13.5f, true));
+            g.setColour(active ? PixelPalette::textPrimary : juce::Colour(0xFFB5C7BF));
+            g.drawFittedText(name, juce::Rectangle<int>(juce::roundToInt(r.getX()) + 4, juce::roundToInt(r.getBottom()) - 32,
+                                                        juce::roundToInt(r.getWidth()) - 8, 22),
+                             juce::Justification::centred, 1, 0.85f);
+        }
+
+        // Dedicated TAP Footswitch Tile (XX BPM)
+        {
+            const auto r = tapTileBounds.toFloat();
+            g.setColour(tapTilePressed ? juce::Colour(0xFF18362B) : juce::Colour(0xFF131D1A));
+            g.fillRoundedRectangle(r, 7.0f);
+            g.setColour(tapTilePressed ? PixelPalette::emeraldMint : juce::Colour(0xFF2B463C));
+            g.drawRoundedRectangle(r.reduced(0.5f), 7.0f, 1.4f);
+
+            const float cr = 13.0f, cx = r.getCentreX(), cy = r.getY() + 24.0f;
+            g.setColour(juce::Colour(0xFF192B24));
+            g.fillEllipse(cx - cr, cy - cr, cr * 2.0f, cr * 2.0f);
+            g.setColour(PixelPalette::emeraldWill);
+            g.drawEllipse(cx - cr, cy - cr, cr * 2.0f, cr * 2.0f, 1.3f);
+            g.setFont(assets.makeFont(10.5f, true));
+            g.setColour(PixelPalette::emeraldMint);
+            g.drawText("TAP", juce::Rectangle<float>(cx - cr, cy - cr, cr * 2.0f, cr * 2.0f), juce::Justification::centred, false);
+
+            const int bpmInt = juce::roundToInt(rigState.bpm.load(std::memory_order_relaxed));
+            g.setFont(assets.makeMonoFont(14.5f, true));
+            g.setColour(PixelPalette::textPrimary);
+            g.drawText(juce::String(bpmInt) + " BPM",
+                       juce::Rectangle<int>(tapTileBounds.getX() + 2, tapTileBounds.getBottom() - 34, tapTileBounds.getWidth() - 4, 20),
+                       juce::Justification::centred, false);
+        }
+
+        // Far-Right Inline Chromatic Tuner Bar (AFINADOR)
+        {
+            const auto r = tunerDockBounds.toFloat();
+            const bool tunerOn = rigState.tunerEnabled.load(std::memory_order_relaxed);
+            const bool inTune  = tunerOn && lastTunerResult.hasPitch && std::abs(lastTunerResult.cents) <= 3.5f;
+
+            g.setColour(tunerOn ? juce::Colour(0xFF11241E) : juce::Colour(0xFF121A18));
+            g.fillRoundedRectangle(r, 7.0f);
+            g.setColour(inTune ? PixelPalette::emeraldMint : (tunerOn ? PixelPalette::inputCyan : juce::Colour(0xFF243831)));
+            g.drawRoundedRectangle(r.reduced(0.5f), 7.0f, tunerOn ? 1.6f : 1.0f);
+
+            auto in = tunerDockBounds.reduced(10, 6);
+            auto topRow = in.removeFromTop(18);
+            g.setFont(assets.makeFont(12.0f, true));
+            g.setColour(tunerOn ? PixelPalette::emeraldMint : juce::Colour(0xFF7D9A90));
+            g.drawText(tunerOn ? "AFINADOR (ON)" : "AFINADOR (CLIQUE)", topRow, juce::Justification::centredLeft, false);
+
+            auto midRow = in;
+            auto noteBox = midRow.removeFromLeft(48);
+            g.setFont(assets.makeMonoFont(22.0f, true));
+            g.setColour(inTune ? PixelPalette::emeraldMint : (tunerOn && lastTunerResult.hasPitch ? PixelPalette::textPrimary : juce::Colour(0xFF566E66)));
+            const juce::String noteTxt = (tunerOn && lastTunerResult.hasPitch) ? lastTunerResult.noteName : "--";
+            g.drawText(noteTxt, noteBox, juce::Justification::centred, false);
+
+            // Crisp 11-tick needle bar turning bright emerald when in tune!
+            const int ticks = 11;
+            const int tickSpacing = std::max(8, midRow.getWidth() / (ticks + 1));
+            const int startX = midRow.getCentreX() - (ticks - 1) * tickSpacing / 2;
+            const int cyT = midRow.getCentreY();
+            const int activeTick = (tunerOn && lastTunerResult.hasPitch)
+                ? std::clamp(5 + juce::roundToInt(lastTunerResult.cents / 10.0f), 0, 10)
+                : -1;
+
+            for (int t = 0; t < ticks; ++t)
+            {
+                const int tx = startX + t * tickSpacing;
+                const bool center = (t == 5);
+                const bool lit    = (t == activeTick);
+                const int th      = center ? 18 : 11;
+                juce::Colour col  = juce::Colour(0xFF2D423A);
+                if (lit)
+                    col = inTune ? PixelPalette::emeraldMint : (std::abs(t - 5) <= 1 ? PixelPalette::textGold : PixelPalette::whammyRed);
+                else if (center)
+                    col = juce::Colour(0xFF527267);
+                g.setColour(col);
+                g.fillRect(tx - (lit ? 2 : 1), cyT - th / 2, lit ? 4 : 2, th);
+            }
+        }
+    }
+
+    // =========================================================================
+    // Members
+    // =========================================================================
+    const PixelArtAssets& assets;
+    AudioEngine&          audioEngine;
+    RigState&             rigState;
+
+    ChainTopology         cachedTopology;
+    SelectionKind         selectionKind      { SelectionKind::Node };
+    ChainNodeType         selectedNode       { ChainNodeType::AmpA };
+    int                   selectedMergeStage { -1 };
+
+    juce::Rectangle<int>  canvasBounds;
+    juce::Rectangle<int>  subHeaderBounds;
+    juce::Rectangle<int>  inspectorBounds;
+    juce::Rectangle<int>  inspectorContentBounds;
+    juce::Rectangle<int>  heroEnclosureBounds;
+    juce::Rectangle<int>  dockBounds;
+    juce::Rectangle<int>  dockLabelBounds;
+    std::array<juce::Rectangle<int>, 8> sceneTileBounds;
+    juce::Rectangle<int>  tapTileBounds;
+    juce::Rectangle<int>  tunerDockBounds;
+    uint32_t              tapPressStartMs { 0u };
+    bool                  tapTilePressed  { false };
+    TunerResult           lastTunerResult;
+
+    juce::TextButton      addBlockBtn;
+    juce::TextButton      tplMultiBtn;
+    juce::TextButton      tplDualAmpBtn;
+    juce::TextButton      tplSeriesBtn;
+
+    juce::Label           inspCatLabel;
+    juce::Label           inspTitleLabel;
+    std::array<juce::TextButton, 5> ampModelPills;
+    juce::TextButton      inspBypassBtn;
+    juce::TextButton      inspSplitBtn;
+    juce::TextButton      inspRemoveBtn;
+
+    std::unique_ptr<RealisticAmpHeadView> realisticAmpView;
+
+    std::vector<std::unique_ptr<StudioHardwareKnob>> genericKnobs;
+    std::vector<std::unique_ptr<juce::Label>>        genericLabels;
+    std::vector<std::unique_ptr<juce::TextButton>>   genericButtons;
+
+    // Cab IR Selector Bar (active inside Cab Hero Enclosure)
+    juce::TextButton                     cabSlotABtn;
+    juce::TextButton                     cabSlotBBtn;
+    juce::ComboBox                       cabIrCombo;
+    juce::TextButton                     cabLoadBtn;
+    juce::TextButton                     cabRefreshBtn;
+    juce::TextButton                     cabBuiltInBtn;
+    std::vector<juce::File>              scannedIrFiles;
+    std::unique_ptr<juce::FileChooser>   cabFileChooser;
+    bool                                 cabEditingSlotB { false };
+
+    // Visual Canvas geometry & interactive state
+    float                     uiScale       { 1.0f };
+    float                     scrollOffsetX { 0.0f };
+    float                     maxScrollX    { 0.0f };
+    juce::Point<float>        inJackPos;
+    juce::Point<float>        outJackPos;
+    std::vector<StageGeom>    stageGeoms;
+    std::vector<NodeBox>      nodeBoxes;
+    std::vector<WirePlusZone> wirePlusZones;
+    std::vector<MergeDot>     mergeDots;
+
+    ChainNodeType             hoveredNode       { ChainNodeType::None };
+    int                       hoveredWireIdx    { -1 };
+    int                       hoveredMergeStage { -1 };
+
+    ChainNodeType             dragCandidateNode     { ChainNodeType::None };
+    juce::Point<int>          dragStartPt;
+    juce::Point<int>          dragCurrentPt;
+    bool                      isDraggingNode        { false };
+    DropMode                  dropMode              { DropMode::None };
+    ChainNodeType             dropTargetNode        { ChainNodeType::None };
+    bool                      dropParallelBottom    { true };
+    int                       dropSeriesStageIdx    { -1 };
+    int                       dropSeriesLineX       { -1 };
+    juce::Rectangle<int>      dropParallelHighlight;
+};
+
+} // namespace worship
