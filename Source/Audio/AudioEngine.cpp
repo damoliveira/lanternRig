@@ -62,31 +62,23 @@ AudioEngine::~AudioEngine()
     shutdownAudio();
 }
 
-juce::File AudioEngine::getAppDataDirectory()
-{
-    return juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
-}
-
-juce::File AudioEngine::getModelsDirectory()  { return getAppDataDirectory().getChildFile("Models"); }
-juce::File AudioEngine::getIrsDirectory()     { return getAppDataDirectory().getChildFile("IRs"); }
-juce::File AudioEngine::getPresetsDirectory()   { return getAppDataDirectory().getChildFile("Presets"); }
-juce::File AudioEngine::getLibraryDirectory()   { return getAppDataDirectory().getChildFile("Library"); }
-juce::File AudioEngine::getTracksDirectory()    { return getAppDataDirectory().getChildFile("Tracks"); }
-juce::File AudioEngine::getMidiMapFile()        { return getAppDataDirectory().getChildFile("midi_map.json"); }
-juce::File AudioEngine::getGlobalSettingsFile() { return getAppDataDirectory().getChildFile("global_settings.json"); }
+juce::File AudioEngine::getAppDataDirectory()   { return AssetLibrary::getRootDirectory(); }
+juce::File AudioEngine::getModelsDirectory()    { return AssetLibrary::getModelsDirectory(); }
+juce::File AudioEngine::getIrsDirectory()       { return AssetLibrary::getIrsDirectory(); }
+juce::File AudioEngine::getPresetsDirectory()   { return AssetLibrary::getPresetsDirectory(); }
+juce::File AudioEngine::getLibraryDirectory()   { return AssetLibrary::getLibraryDirectory(); }
+juce::File AudioEngine::getTracksDirectory()    { return AssetLibrary::getTracksDirectory(); }
+juce::File AudioEngine::getMidiMapFile()        { return AssetLibrary::getMidiMapFile(); }
+juce::File AudioEngine::getGlobalSettingsFile() { return AssetLibrary::getGlobalSettingsFile(); }
 
 void AudioEngine::ensureWorkspaceFolders()
 {
-    getModelsDirectory().createDirectory();
-    getIrsDirectory().createDirectory();
-    getPresetsDirectory().createDirectory();
-    getLibraryDirectory().createDirectory();
-    getTracksDirectory().createDirectory();
+    AssetLibrary::ensureWorkspaceFolders();
 }
 
 juce::File AudioEngine::getAudioSettingsFile() const
 {
-    return getAppDataDirectory().getChildFile("worshiprig_audio.xml");
+    return AssetLibrary::getAudioSettingsFile();
 }
 
 void AudioEngine::performPeriodicHousekeeping()

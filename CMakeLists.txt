@@ -190,6 +190,8 @@ target_sources(WorshipRig PRIVATE
     Source/MainComponent.h
     Source/MainComponent.cpp
     Source/Audio/RigState.h
+    Source/Audio/AssetLibraryManager.h
+    Source/Audio/AssetLibraryManager.cpp
     Source/Audio/SignalChainGraph.h
     Source/Audio/SignalChainGraph.cpp
     Source/Audio/AssignManager.h

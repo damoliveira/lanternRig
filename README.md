@@ -115,14 +115,15 @@ Após a compilação, o executável standalone estará pronto em:
 .\build\WorshipRig_artefacts\Release\LanternRig.exe
 ```
 
-Na primeira execução, o `LanternRig` cria automaticamente suas pastas de trabalho ao lado do `.exe`:
+Na primeira execução, o `LanternRig` cria automaticamente suas pastas de trabalho ao lado do `.exe` (com **importação gerenciada automática**: qualquer `.wav`, `.nam`, música ou preset carregado de fora é copiado com segurança para a pasta correspondente, aparece imediatamente nos dropdowns e é restaurado na reabertura via `last_session.json`, mesmo sem clicar em `SAVE`):
 
 | Pasta / Arquivo *(ao lado do `.exe`)* | O que colocar aqui |
 | :--- | :--- |
-| `Models/` | Suas capturas neurais **`.nam`** (clique em `REF` no Amp para listar). |
-| `IRs/` | Seus Impulse Responses **`.wav`** de gabinete (padrão de fábrica: `TJ 69MARSH412 GRN 121-545.wav`). |
+| `Models/` | Suas capturas neurais **`.nam`** (importadas automaticamente via `LOAD` ou Drag & Drop; scan recursivo de subpastas). |
+| `IRs/` | Seus Impulse Responses **`.wav`** de gabinete (padrão de fábrica: `TJ 69MARSH412 GRN 121-545.wav`; cópia automática + caminhos relativos portáteis). |
 | `Tracks/` | Músicas **`.mp3` / `.wav` / `.flac` / `.ogg`** para o Backing Track Player *(ou apenas arraste e solte na janela!)*. |
 | `Library/` e `Presets/` | Seus Bancos e Patches `.json` (4 Bancos + 9 Patches de fábrica gerados automaticamente). |
+| `last_session.json` | Restaura automaticamente seu último preset, IRs, NAMs e Backing Track ao reabrir o app. |
 | `assets/amps/` *(opcional)* | PNGs customizados (`ac30_head.png`, `fender_head.png`, `marshall_head.png`, `fusion_head.png`, `nam_head.png`) para personalizar os cabeçotes no `CHAIN`. |
 
 ---
@@ -133,28 +134,28 @@ A cadeia modular suporta até **16 estágios**, reordenação livre, **múltiplo
 
 | Categoria | Módulos Disponíveis | Destaques Técnicos |
 | :--- | :--- | :--- |
-| **Entrada &amp; Dinâmica** | **Input/Gate**, **Parallel Comp** | Entrada `IN 1/2`, Trim `-12..+24 dB`, HPF `80 Hz`, Gate chaveado no DI limpo, Compressor paralelo com `Blend` e `Tone`. |
-| **Pitch Polifônico** | **Virtual Capo**, **POG**, **Whammy** | Capo `-12..+12 st` (`0.0 ms` em `0`); POG 3 vozes (`Sub`, `+1`, `+2`) com **Dry `0.0 ms`** e Swell `0–800 ms`; Whammy 5 modos com **Smart Heel-Bypass `0.0 ms`** em `0%`. |
-| **Expressão &amp; Drives** | **Wah / Auto-Wah**, **TS8**, **BB Preamp** | Auto-Wah (chaveado pré-Comp) + Manual Wah (`Auto-Engage` estilo Helix); Drives em **oversampling 4x IIR** compartilhado + botão **`SWAP` (`TS8 <-> BB`)** sem clique. |
+| **Entrada &amp; Dinâmica** | **Input/Gate**, **4-Topology Comp** | Entrada `IN 1/2`, Trim `-12..+24 dB`, HPF `80 Hz`, Gate no DI limpo; **Compressor 4 Topologias** (`DYNA / OTA`, `OPTICAL`, `1176 FET`, `VCA STUDIO`) com `SC HPF 90 Hz`, `REL` + `AUTO`, `Tone`, `Blend` paralelo, soft-clipper `-1.0 dBFS` e medidor `COMP GR` até `-20 dB`. |
+| **Pitch Polifônico** | **Virtual Capo**, **POG**, **Whammy** | Capo `-12..+12 st` (`0.0 ms` em `0`); **POG** de alta resolução espectral (`2048/1536` STFT, pré/pós-LPF por voz, detune orgânico `+4c/-6c`, **Dry `0.0 ms`**, Swell sem cliques e soft-limiter); Whammy 5 modos com **Smart Heel-Bypass `0.0 ms`** em `0%`. |
+| **Expressão &amp; Overdrive** | **Wah / Auto-Wah**, **`OD 1` &amp; `OD 2`** | Auto-Wah (pré-Comp) + Manual Wah (`Auto-Engage` Helix); **Pool unificado `OD` (Overdrive)** com 2 instâncias independentes (`TS8` ou `BB` em cada slot), cadeia padrão **`OD 1 (BB: 50%/55%/+0.5/+1.5 dB)` → `OD 2 (TS8: 0%/50%/100%)` → `AMP`** em oversampling 4x IIR. |
 | **Dual Amp Engine** | **`Amp A`** &amp; **`Amp B`** (Independentes) | **`NAM`** (WaveNet/LSTM/Feather com auto-resample, `Normalize` e EQ 3 bandas) + 4 amps DSP 4x: **`AC30 Top Boost`**, **`Fender Blackface`**, **`Marshall Plexi`** e **`Boutique Fusion ODS`** (`Jazz/Rock` + `PAB`). |
 | **Dual Cab IR &amp; Boost** | **`Cab IR`**, **`Cab 2`**, **Solo Boost** | Dual IR Mixer (`IR A` + `IR B`, `Blend`, `Align 0–5 ms`, `Inv B Ø`, `Stereo Spread`, `Lo/Hi Cut`, fallback `2x12 Alnico Blue`) + Clean **Solo Boost `0..+6 dB`** pós-cab. |
 | **Modulação Estéreo** | **`Mod 1`** &amp; **`Mod 2`** | 5 modos True Stereo: **`Chorus`**, **`Harmonic Trem`** (Linkwitz-Riley 800 Hz), **`Optical Trem`**, **`H3000 MicroPitch Detune`** e **`Phaser 4-Stage`** + `BPM Sync`. |
-| **Ambiência Estéreo** | **`Delay 1/2`** &amp; **`Reverb 1/2`** | Delay (`Digital`, `Warm Tape`, `Ping-Pong`, **`Dual Worship 1/4 + .1/8`**) + Reverb FDN 8-Ch (`Hall`, `Plate`, `Cloud`, `Shimmer`, `Tight Room`, **`Freeze/Pad`**) — ambos com **curva Strymon**, **Dynamic Ducking + Release** e **Trails Auto-Sleep**. |
+| **Ambiência Estéreo (Zero Mod)** | **`Delay 1/2`** &amp; **`Reverb 1/2`** | **Delay 100% Pitch-Locked (Zero LFO):** 8 modelos (`Dual Stereo` padrão **`1/8 + 2/3`**, `Digital`, `Analog BBD`, `Tape Echo`, `Multi-Head`, `Ping-Pong`, `Ducking`, `Reverse`) + matriz completa de **17 figuras rítmicas** independentes (`SUBDIV A` + `SUBDIV B`). **Reverb Zero Mod:** 6 espaços (`Spring` tank mecânico com `DRIP`, `Cloud`, `Shimmer`, `Plate`, `Hall`, `Room`), `Pre-Delay 0–250 ms`, `Ducking`, `Freeze/Pad` e `Trails Auto-Sleep`. |
 
 <details>
 <summary><b>📖 Expandir Resumo Rápido de Parâmetros por Módulo</b></summary>
 
 - **Input / Gate:** `IN 1/2`, `TRIM (-12..+24 dB)`, `80HZ HPF`, `THRESH (-80..-10 dB)`, `HOLD (0..500 ms)`, `RELEASE (10..1000 ms)`.
-- **Parallel Comp:** `SUST (0..100%)`, `ATK (1..60 ms)`, `TONE (-6..+6 dB)`, `BLEND (0..100%)`, `LVL (-12..+18 dB)`.
-- **POG:** `DRY`, `SUB (-12 st)`, `+1 (+12 st)`, `+2 (+24 st)`, `TONE LPF (800..14000 Hz)`, `SWELL (0..800 ms)`, `WET / ALL`.
+- **4-Topology Comp:** `TYPE (DYNA/OTA, OPTICAL, 1176 FET, VCA STUDIO)`, `SUST (0..100%)`, `ATK (0.1..80 ms)`, `REL (30..800 ms)`, `AUTO REL`, `TONE (-6..+6 dB)`, `BLEND (0..100%)`, `LVL (-12..+18 dB)`, `COMP GR (0..-20 dB)`.
+- **POG:** `DRY`, `SUB (-12 st, 42 Hz HPF + LPF)`, `+1 (+12.04 st, SVF LPF)`, `+2 (+23.94 st, anti-alias pre-LPF + SVF LPF)`, `TONE (800..14000 Hz)`, `SWELL (0..800 ms)`, `WET / ALL`.
 - **Whammy:** Modos `+1 Oct`, `+2 Oct`, `-1 Oct`, `+5th`, `Dive Bomb`; `Treadle (0..100%)`, `MIX (0..100%)`, `MIDI Learn`.
 - **Wah / Env:** `Auto-Wah` / `Manual Wah`; Voices `Cry Classic`, `Vox Vocal`, `Funk Envelope`; `UP/DOWN`, `AUTO-ENG`, `POS`, `SENS`, `Q`, `RNG`, `MIX`.
-- **Drives (`SWAP`):** `TS8` (`DRIVE`, `TONE`, `LEVEL +18 dB`) + `BB Preamp` (`GAIN`, `VOL`, `BASS ±15 dB`, `TREB ±15 dB`).
+- **OD Pool (`OD 1` &amp; `OD 2`):** Cada slot escolhe **`BB`** (padrão `OD 1`: `GAIN 50%`, `VOL 55%`, `BASS +0.5 dB`, `TREB +1.5 dB`) ou **`TS8`** (padrão `OD 2`: `DRIVE 0%`, `TONE 50%`, `LEVEL 100%`), padrão `OD 1 (BB) -> OD 2 (TS8) -> AMP`.
 - **Amps (`A` &amp; `B`):** Modo `NAM` (`IN ±18 dB`, `OUT ±24 dB`, `NORM`, `EQ 3-Band ±12 dB`) ou DSP (`GAIN`, `BASS`, `MID`, `TREBLE`, `CUT/PRES`, `MASTER`, `Bright`, `Jazz/Rock`, `PAB`).
 - **Dual Cab IR:** `IR A / IR B`, `LO CUT (20..250 Hz)`, `HI CUT (3..18 kHz)`, `CAB LVL (-12..+12 dB)`, `IR A/B`, `ALIGN (0..5 ms)`, `Inv B Ø`, `Stereo Spread`, `Full IR / 45ms Trim`.
 - **Mod (`1` &amp; `2`):** `FREE / SYNC (1/2..1/16)`, `RATE (0.15..8 Hz)`, `DEPTH`, `TONE/RES`, `MIX`.
-- **Delay (`1` &amp; `2`):** `BPM (40..240)`, `SUBDIV (1/4, 1/8, .1/8, 1/4+.1/8)`, `FDBK (0..95%)`, `MIX`, `MOD`, `LO/HI CUT`, `DUCK`, `REL (50..400 ms)`, `TRAILS`.
-- **Reverb (`1` &amp; `2`):** `PRE (0..150 ms)`, `DECAY`, `TONE`, `MOD`, `SHIM`, `MIX`, `DUCK`, `REL`, `FREEZE (LATCH/MOM)`, `TRAILS`.
+- **Delay (`1` &amp; `2`, Zero Mod):** 8 modos (`Dual Stereo`, `Digital`, `Analog BBD`, `Tape Echo`, `Multi-Head`, `Ping-Pong`, `Ducking`, `Reverse`), `SUBDIV A` + `SUBDIV B` (17 figuras: `FREE`, `1/1`..`1/16T`, `2/3`, `3/4`, `GOLDEN`; padrão `1/8` + `2/3`), `BPM (40..240)`, `FDBK (0..95%)`, `MIX`, `SPREAD (0..100%)`, `LO CUT (40..600 Hz)`, `HI CUT (1.5..16 kHz)`, `DUCK`, `REL (50..400 ms)`, `TRAILS`.
+- **Reverb (`1` &amp; `2`, Zero Mod):** 6 modos (`Spring`, `Cloud`, `Shimmer`, `Plate`, `Hall`, `Room`), `PRE (0..250 ms)`, `DECAY`, `TONE`, `DRIP (Spring)`, `SHIM (Shimmer)`, `MIX`, `DUCK`, `REL`, `FREEZE (LATCH/MOM)`, `TRAILS`.
 
 Para todas as tabelas detalhadas e receitas de timbres, consulte o [**Manual PDF Oficial**](LanternRig_Manual_Oficial.pdf).
 

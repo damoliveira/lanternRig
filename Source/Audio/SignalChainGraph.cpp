@@ -44,8 +44,8 @@ const char* ChainTopology::getNodeShortLabel(ChainNodeType node) noexcept
         case ChainNodeType::Pog:       return "POG";
         case ChainNodeType::Whammy:    return "WHAMMY";
         case ChainNodeType::Wah:       return "WAH";
-        case ChainNodeType::Ts8:       return "TS9";
-        case ChainNodeType::Bb:        return "BB PRE";
+        case ChainNodeType::Ts8:       return "OD: TS8";
+        case ChainNodeType::Bb:        return "OD: BB";
         case ChainNodeType::AmpA:      return "AMP";
         case ChainNodeType::AmpB:      return "AMP 2";
         case ChainNodeType::CabA:      return "CAB IR";
@@ -71,8 +71,8 @@ const char* ChainTopology::getNodeFullName(ChainNodeType node) noexcept
         case ChainNodeType::Pog:       return "POG Polyphonic Octave";
         case ChainNodeType::Whammy:    return "Whammy Pitch Bend";
         case ChainNodeType::Wah:       return "Wah / Auto-Wah";
-        case ChainNodeType::Ts8:       return "TS8 / TS9 Tube Drive";
-        case ChainNodeType::Bb:        return "BB Preamp Drive";
+        case ChainNodeType::Ts8:       return "OD 2 (TS8 / BB)";
+        case ChainNodeType::Bb:        return "OD 1 (BB / TS8)";
         case ChainNodeType::AmpA:      return "Amp 1 (NAM / 4x DSP)";
         case ChainNodeType::AmpB:      return "Amp 2 (Dual Rig)";
         case ChainNodeType::CabA:      return "Cab IR 1 (Dual Mixer)";
@@ -90,6 +90,8 @@ const char* ChainTopology::getNodeFullName(ChainNodeType node) noexcept
 
 ChainNodeType ChainTopology::nodeFromKey(const juce::String& key) noexcept
 {
+    if (key.equalsIgnoreCase("od1")) return ChainNodeType::Bb;
+    if (key.equalsIgnoreCase("od2")) return ChainNodeType::Ts8;
     for (int i = 1; i < static_cast<int>(ChainNodeType::Count); ++i)
     {
         const auto n = static_cast<ChainNodeType>(i);
@@ -423,8 +425,8 @@ ChainTopology ChainTopology::makeDualAmpStereo() noexcept
         ChainNodeType::Pog,
         ChainNodeType::Whammy,
         ChainNodeType::Wah,
-        ChainNodeType::Ts8,
-        ChainNodeType::Bb
+        ChainNodeType::Bb,
+        ChainNodeType::Ts8
     };
     for (auto n : pre)
         t.insertSeriesAt(n, t.stageCount);
@@ -458,8 +460,8 @@ ChainTopology ChainTopology::makeParallelAmbience() noexcept
         ChainNodeType::Pog,
         ChainNodeType::Whammy,
         ChainNodeType::Wah,
-        ChainNodeType::Ts8,
         ChainNodeType::Bb,
+        ChainNodeType::Ts8,
         ChainNodeType::AmpA,
         ChainNodeType::CabA,
         ChainNodeType::SoloBoost
@@ -688,7 +690,7 @@ bool ChainTopology::fromJsonVar(const juce::var& v, ChainTopology& out)
 // =============================================================================
 SignalChainGraph::SignalChainGraph()
 {
-    const auto def = ChainTopology::makeDefaultSeries(false);
+    const auto def = ChainTopology::makeDefaultSeries(true);
     for (auto& s : slots)
         s = def;
     publishedGen.store(1u, std::memory_order_release);

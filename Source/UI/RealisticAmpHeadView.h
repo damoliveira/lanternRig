@@ -176,6 +176,8 @@ class RealisticAmpHeadView final : public juce::Component
 {
 public:
     std::function<void()> onStateEdited;
+    std::function<void(const juce::String&, bool)> onAssetStatus;
+    std::function<void()> onAssetChanged;
 
     RealisticAmpHeadView(const PixelArtAssets& artAssets,
                          AudioEngine& engine,
@@ -240,6 +242,7 @@ public:
             {
                 getAmpSection().loadNamFileAsync(namFiles[id - 1]);
                 notifyEdited();
+                if (onAssetChanged) onAssetChanged();
             }
         };
         addChildComponent(namBox);
@@ -254,6 +257,8 @@ public:
         refreshNamList();
         syncFromState();
     }
+
+    void refreshAssetList() { refreshNamList(); }
 
     void setSlot(AmpSlotId newSlot)
     {
@@ -577,13 +582,19 @@ private:
 
     void refreshNamList()
     {
-        namFiles.clear();
-        AudioEngine::getModelsDirectory().findChildFiles(namFiles, juce::File::findFiles, false, "*.nam");
-        namFiles.sort();
+        namFiles = AssetLibrary::scanLibraryFolder(AssetType::Model);
         namBox.clear(juce::dontSendNotification);
+        const auto curFile = getAmpSection().getCurrentNamFile();
+        int selId = 0;
         for (int i = 0; i < namFiles.size(); ++i)
-            namBox.addItem(namFiles[i].getFileNameWithoutExtension(), i + 1);
-        if (namFiles.isEmpty())
+        {
+            namBox.addItem(AssetLibrary::getDisplayName(namFiles[i], AssetType::Model), i + 1);
+            if (curFile.existsAsFile() && AssetLibrary::isSameFile(namFiles[i], curFile))
+                selId = i + 1;
+        }
+        if (selId > 0)
+            namBox.setSelectedId(selId, juce::dontSendNotification);
+        else if (namFiles.isEmpty())
             namBox.setText("Drop .nam files in Models/", juce::dontSendNotification);
     }
 
@@ -603,12 +614,30 @@ private:
             [this](const juce::FileChooser& fc)
             {
                 const auto f = fc.getResult();
-                if (f.existsAsFile())
+                if (!f.existsAsFile())
+                    return;
+
+                const auto imported = AssetLibrary::importAssetToLibrary(f, AssetType::Model);
+                if (!imported.success || !imported.managedFile.existsAsFile())
                 {
-                    getAmpSection().loadNamFileAsync(f);
-                    namBox.setText(f.getFileNameWithoutExtension(), juce::dontSendNotification);
-                    notifyEdited();
+                    if (onAssetStatus) onAssetStatus(imported.statusMessage, true);
+                    return;
                 }
+
+                getAmpSection().loadNamFileAsync(imported.managedFile);
+                (slotId == AmpSlotId::AmpB ? rigState.ampBMode : rigState.ampMode).store(0, std::memory_order_relaxed);
+                refreshNamList();
+                for (int i = 0; i < namFiles.size(); ++i)
+                {
+                    if (AssetLibrary::isSameFile(namFiles[i], imported.managedFile))
+                    {
+                        namBox.setSelectedId(i + 1, juce::dontSendNotification);
+                        break;
+                    }
+                }
+                notifyEdited();
+                if (onAssetChanged) onAssetChanged();
+                if (onAssetStatus)  onAssetStatus(imported.statusMessage, false);
             });
     }
 

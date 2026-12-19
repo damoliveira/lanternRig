@@ -1,4 +1,5 @@
 #include "Audio/PresetManager.h"
+#include "Audio/AssetLibraryManager.h"
 #include <algorithm>
 
 namespace worship
@@ -11,11 +12,9 @@ constexpr float kDefaultCabOutputDb   = 12.0f;
 
 juce::String getDefaultCabIrPath()
 {
-    const auto irFile = juce::File::getSpecialLocation(juce::File::currentExecutableFile)
-                            .getParentDirectory()
-                            .getChildFile("IRs")
+    const auto irFile = AssetLibrary::getIrsDirectory()
                             .getChildFile("TJ 69MARSH412 GRN 121-545.wav");
-    return irFile.existsAsFile() ? irFile.getFullPathName() : juce::String();
+    return irFile.existsAsFile() ? AssetLibrary::toPortablePath(irFile) : juce::String();
 }
 
 void applyDefaultCabAndMaster(PresetData& p)
@@ -126,11 +125,13 @@ SceneSnapshot SceneSnapshot::captureFromState(const RigState& s, const juce::Str
     sc.mod2Mix            = s.mod2Mix.load(std::memory_order_relaxed);
     sc.delayMode          = s.delayMode.load(std::memory_order_relaxed);
     sc.delaySubdiv        = s.delaySubdiv.load(std::memory_order_relaxed);
+    sc.delaySubdivB       = s.delaySubdivB.load(std::memory_order_relaxed);
     sc.delayFeedback      = s.delayFeedback.load(std::memory_order_relaxed);
     sc.delayMix           = s.delayMix.load(std::memory_order_relaxed);
     sc.delayDucking       = s.delayDucking.load(std::memory_order_relaxed);
     sc.delay2Mode         = s.delay2Mode.load(std::memory_order_relaxed);
     sc.delay2Subdiv       = s.delay2Subdiv.load(std::memory_order_relaxed);
+    sc.delay2SubdivB      = s.delay2SubdivB.load(std::memory_order_relaxed);
     sc.delay2Feedback     = s.delay2Feedback.load(std::memory_order_relaxed);
     sc.delay2Mix          = s.delay2Mix.load(std::memory_order_relaxed);
     sc.reverbMode         = s.reverbMode.load(std::memory_order_relaxed);
@@ -232,11 +233,13 @@ void SceneSnapshot::applyToStateGapless(const SceneSnapshot& sc, RigState& s) no
     s.mod2Mix.store(sc.mod2Mix, std::memory_order_relaxed);
     s.delayMode.store(sc.delayMode, std::memory_order_relaxed);
     s.delaySubdiv.store(sc.delaySubdiv, std::memory_order_relaxed);
+    s.delaySubdivB.store(sc.delaySubdivB, std::memory_order_relaxed);
     s.delayFeedback.store(sc.delayFeedback, std::memory_order_relaxed);
     s.delayMix.store(sc.delayMix, std::memory_order_relaxed);
     s.delayDucking.store(sc.delayDucking, std::memory_order_relaxed);
     s.delay2Mode.store(sc.delay2Mode, std::memory_order_relaxed);
     s.delay2Subdiv.store(sc.delay2Subdiv, std::memory_order_relaxed);
+    s.delay2SubdivB.store(sc.delay2SubdivB, std::memory_order_relaxed);
     s.delay2Feedback.store(sc.delay2Feedback, std::memory_order_relaxed);
     s.delay2Mix.store(sc.delay2Mix, std::memory_order_relaxed);
     s.reverbMode.store(sc.reverbMode, std::memory_order_relaxed);
@@ -340,11 +343,13 @@ juce::var SceneSnapshot::toJsonVar() const
     o->setProperty("mod2Mix", mod2Mix);
     o->setProperty("delayMode", delayMode);
     o->setProperty("delaySubdiv", delaySubdiv);
+    o->setProperty("delaySubdivB", delaySubdivB);
     o->setProperty("delayFeedback", delayFeedback);
     o->setProperty("delayMix", delayMix);
     o->setProperty("delayDucking", delayDucking);
     o->setProperty("delay2Mode", delay2Mode);
     o->setProperty("delay2Subdiv", delay2Subdiv);
+    o->setProperty("delay2SubdivB", delay2SubdivB);
     o->setProperty("delay2Feedback", delay2Feedback);
     o->setProperty("delay2Mix", delay2Mix);
     o->setProperty("reverbMode", reverbMode);
@@ -452,8 +457,9 @@ bool SceneSnapshot::fromJsonVar(const juce::var& v, SceneSnapshot& out)
     out.modMode            = gI("modMode", 0);
     out.modDepth           = gF("modDepth", 0.55f);
     out.modMix             = gF("modMix", 0.50f);
-    out.delayMode          = gI("delayMode", static_cast<int>(DelayMode::WarmTape));
-    out.delaySubdiv        = gI("delaySubdiv", static_cast<int>(DelaySubdivision::Dotted8th));
+    out.delayMode          = gI("delayMode", static_cast<int>(DelayMode::DualStereo));
+    out.delaySubdiv        = gI("delaySubdiv", static_cast<int>(DelaySubdivision::Eighth));
+    out.delaySubdivB       = gI("delaySubdivB", static_cast<int>(DelaySubdivision::TwoThirds));
     out.delayFeedback      = gF("delayFeedback", 0.42f);
     out.delayMix           = gF("delayMix", 0.30f);
     out.delayDucking       = gF("delayDucking", 0.0f);
@@ -653,22 +659,24 @@ std::vector<PresetData> PresetManager::buildFactoryPresets()
         PresetData p;
         p.name = "01 - AC30 Edge of Breakup";
         p.isFactory = true;
-        p.chainTopology = ChainTopology::makeDefaultSeries(false);
+        p.chainTopology = ChainTopology::makeDefaultSeries(true);
         p.hpf80Enabled = true; p.gateEnabled = true; p.gateThresholdDb = -54.0f;
         p.pogEnabled = false; p.whammyEnabled = false;
-        p.driveOrderBbFirst = false;
-        p.ts8Enabled = false;
-        p.bbEnabled = true; p.bbGain = 0.26f; p.bbVolume = 0.56f; p.bbBassDb = 1.0f; p.bbTrebleDb = 2.0f;
+        p.driveOrderBbFirst = true;
+        p.od1Model = static_cast<int>(OdModel::Bb);
+        p.od2Model = static_cast<int>(OdModel::Ts8);
+        p.ts8Enabled = false; p.ts8Drive = 0.00f; p.ts8Tone = 0.50f; p.ts8Level = 1.00f;
+        p.bbEnabled  = true;  p.bbGain   = 0.50f; p.bbVolume = 0.55f; p.bbBassDb = 0.5f; p.bbTrebleDb = 1.5f;
         p.ampEnabled = true; p.ampMode = static_cast<int>(AmpMode::AC30);
         p.ampGain = 0.42f; p.ampBass = 0.50f; p.ampTreble = 0.62f; p.ampCutOrPresence = 0.34f; p.ampMaster = 0.68f;
         applyDefaultCabAndMaster(p); p.cabLowCutHz = 85.0f; p.cabHighCutHz = 8200.0f;
-        p.delayEnabled = true; p.delayMode = static_cast<int>(DelayMode::DualWorship);
-        p.delaySubdiv = static_cast<int>(DelaySubdivision::DualQuarterDot8);
-        p.bpm = 74.0f; p.delayFeedback = 0.42f; p.delayMix = 0.30f; p.delayMod = 0.30f;
+        p.delayEnabled = true; p.delayMode = static_cast<int>(DelayMode::DualStereo);
+        p.delaySubdiv = static_cast<int>(DelaySubdivision::Eighth); p.delaySubdivB = static_cast<int>(DelaySubdivision::TwoThirds);
+        p.bpm = 74.0f; p.delayFeedback = 0.42f; p.delayMix = 0.30f; p.delaySpread = 0.85f;
         p.delayLowCutHz = 150.0f; p.delayHighCutHz = 4500.0f; p.delayTrails = true;
         p.reverbEnabled = true; p.reverbMode = static_cast<int>(ReverbMode::Hall);
         p.reverbPreDelayMs = 28.0f; p.reverbDecay = 0.55f; p.reverbTone = 0.58f;
-        p.reverbMod = 0.35f; p.reverbShimmer = 0.20f; p.reverbMix = 0.32f; p.reverbTrails = true;
+        p.reverbDrip = 0.48f; p.reverbShimmer = 0.20f; p.reverbMix = 0.32f; p.reverbTrails = true;
 
         p.ctrlMacros = AssignManager::makeDefaultCtrlMacros();
         p.ctrlMacros[0] = { "SOLO",    CtrlColor::Gold,   false };
@@ -705,13 +713,13 @@ std::vector<PresetData> PresetManager::buildFactoryPresets()
         p.ampEnabled = true; p.ampMode = static_cast<int>(AmpMode::AC30);
         p.ampGain = 0.28f; p.ampBass = 0.52f; p.ampTreble = 0.60f; p.ampCutOrPresence = 0.42f; p.ampMaster = 0.68f;
         applyDefaultCabAndMaster(p); p.cabLowCutHz = 90.0f; p.cabHighCutHz = 7600.0f;
-        p.delayEnabled = true; p.delayMode = static_cast<int>(DelayMode::DualWorship);
-        p.delaySubdiv = static_cast<int>(DelaySubdivision::DualQuarterDot8);
-        p.bpm = 72.0f; p.delayFeedback = 0.54f; p.delayMix = 0.40f; p.delayMod = 0.44f;
+        p.delayEnabled = true; p.delayMode = static_cast<int>(DelayMode::DualStereo);
+        p.delaySubdiv = static_cast<int>(DelaySubdivision::Eighth); p.delaySubdivB = static_cast<int>(DelaySubdivision::TwoThirds);
+        p.bpm = 72.0f; p.delayFeedback = 0.54f; p.delayMix = 0.40f; p.delaySpread = 0.90f;
         p.delayLowCutHz = 170.0f; p.delayHighCutHz = 3800.0f; p.delayTrails = true;
         p.reverbEnabled = true; p.reverbMode = static_cast<int>(ReverbMode::Cloud);
         p.reverbPreDelayMs = 42.0f; p.reverbDecay = 0.80f; p.reverbTone = 0.54f;
-        p.reverbMod = 0.66f; p.reverbShimmer = 0.25f; p.reverbMix = 0.48f; p.reverbTrails = true;
+        p.reverbDrip = 0.48f; p.reverbShimmer = 0.25f; p.reverbMix = 0.48f; p.reverbTrails = true;
 
         p.ctrlMacros = AssignManager::makeDefaultCtrlMacros();
         p.ctrlMacros[0] = { "LEAD CUT", CtrlColor::Crimson, false };
@@ -741,13 +749,13 @@ std::vector<PresetData> PresetManager::buildFactoryPresets()
         p.ampEnabled = true; p.ampMode = static_cast<int>(AmpMode::AC30);
         p.ampGain = 0.48f; p.ampBass = 0.48f; p.ampTreble = 0.60f; p.ampCutOrPresence = 0.38f; p.ampMaster = 0.70f;
         applyDefaultCabAndMaster(p); p.cabLowCutHz = 95.0f; p.cabHighCutHz = 7400.0f;
-        p.delayEnabled = true; p.delayMode = static_cast<int>(DelayMode::WarmTape);
-        p.delaySubdiv = static_cast<int>(DelaySubdivision::Dotted8th);
-        p.bpm = 76.0f; p.delayFeedback = 0.46f; p.delayMix = 0.35f; p.delayMod = 0.34f;
+        p.delayEnabled = true; p.delayMode = static_cast<int>(DelayMode::TapeEcho);
+        p.delaySubdiv = static_cast<int>(DelaySubdivision::EighthDot);
+        p.bpm = 76.0f; p.delayFeedback = 0.46f; p.delayMix = 0.35f; p.delaySpread = 0.80f;
         p.delayLowCutHz = 160.0f; p.delayHighCutHz = 4000.0f; p.delayTrails = true;
         p.reverbEnabled = true; p.reverbMode = static_cast<int>(ReverbMode::Shimmer);
         p.reverbPreDelayMs = 36.0f; p.reverbDecay = 0.72f; p.reverbTone = 0.60f;
-        p.reverbMod = 0.52f; p.reverbShimmer = 0.45f; p.reverbMix = 0.42f; p.reverbTrails = true;
+        p.reverbDrip = 0.48f; p.reverbShimmer = 0.45f; p.reverbMix = 0.42f; p.reverbTrails = true;
 
         p.ctrlMacros = AssignManager::makeDefaultCtrlMacros();
         p.ctrlMacros[0] = { "SOLO+", CtrlColor::Gold, false };
@@ -778,13 +786,13 @@ std::vector<PresetData> PresetManager::buildFactoryPresets()
         p.ampGain = 0.28f; p.ampBass = 0.56f; p.ampMid = 0.48f; p.ampTreble = 0.64f;
         p.ampCutOrPresence = 0.50f; p.ampBright = true; p.ampMaster = 0.72f;
         applyDefaultCabAndMaster(p); p.cabLowCutHz = 75.0f; p.cabHighCutHz = 9200.0f;
-        p.delayEnabled = false; p.delayMode = static_cast<int>(DelayMode::WarmTape);
-        p.delaySubdiv = static_cast<int>(DelaySubdivision::Dotted8th);
-        p.bpm = 110.0f; p.delayFeedback = 0.32f; p.delayMix = 0.28f; p.delayMod = 0.26f;
+        p.delayEnabled = false; p.delayMode = static_cast<int>(DelayMode::TapeEcho);
+        p.delaySubdiv = static_cast<int>(DelaySubdivision::EighthDot);
+        p.bpm = 110.0f; p.delayFeedback = 0.32f; p.delayMix = 0.28f; p.delaySpread = 0.80f;
         p.delayLowCutHz = 130.0f; p.delayHighCutHz = 5000.0f; p.delayTrails = true;
         p.reverbEnabled = true; p.reverbMode = static_cast<int>(ReverbMode::Plate);
         p.reverbPreDelayMs = 18.0f; p.reverbDecay = 0.54f; p.reverbTone = 0.64f;
-        p.reverbMod = 0.28f; p.reverbShimmer = 0.0f; p.reverbMix = 0.30f; p.reverbTrails = true;
+        p.reverbDrip = 0.48f; p.reverbShimmer = 0.0f; p.reverbMix = 0.30f; p.reverbTrails = true;
 
         p.ctrlMacros = AssignManager::makeDefaultCtrlMacros();
         p.ctrlMacros[0] = { "DRIVE", CtrlColor::Emerald, false };
@@ -816,12 +824,12 @@ std::vector<PresetData> PresetManager::buildFactoryPresets()
         p.ampCutOrPresence = 0.56f; p.ampBright = false; p.ampMaster = 0.72f;
         applyDefaultCabAndMaster(p); p.cabLowCutHz = 95.0f; p.cabHighCutHz = 7600.0f;
         p.delayEnabled = true; p.delayMode = static_cast<int>(DelayMode::PingPong);
-        p.delaySubdiv = static_cast<int>(DelaySubdivision::Dotted8th);
-        p.bpm = 128.0f; p.delayFeedback = 0.45f; p.delayMix = 0.32f; p.delayMod = 0.25f;
+        p.delaySubdiv = static_cast<int>(DelaySubdivision::EighthDot);
+        p.bpm = 128.0f; p.delayFeedback = 0.45f; p.delayMix = 0.32f; p.delaySpread = 0.90f;
         p.delayLowCutHz = 160.0f; p.delayHighCutHz = 4600.0f; p.delayTrails = true;
         p.reverbEnabled = true; p.reverbMode = static_cast<int>(ReverbMode::Hall);
         p.reverbPreDelayMs = 34.0f; p.reverbDecay = 0.68f; p.reverbTone = 0.56f;
-        p.reverbMod = 0.36f; p.reverbShimmer = 0.20f; p.reverbMix = 0.35f; p.reverbTrails = true;
+        p.reverbDrip = 0.48f; p.reverbShimmer = 0.20f; p.reverbMix = 0.35f; p.reverbTrails = true;
 
         p.ctrlMacros = AssignManager::makeDefaultCtrlMacros();
         p.ctrlMacros[0] = { "SOLO", CtrlColor::Crimson, false };
@@ -858,11 +866,11 @@ std::vector<PresetData> PresetManager::buildFactoryPresets()
         p.modRateHz = 0.65f; p.modDepth = 0.30f; p.modTone = 0.68f; p.modMix = 0.38f;
         p.delayEnabled = false; p.delayMode = static_cast<int>(DelayMode::Digital);
         p.delaySubdiv = static_cast<int>(DelaySubdivision::Eighth);
-        p.bpm = 104.0f; p.delayFeedback = 0.30f; p.delayMix = 0.22f; p.delayMod = 0.15f;
+        p.bpm = 104.0f; p.delayFeedback = 0.30f; p.delayMix = 0.22f; p.delaySpread = 0.85f;
         p.delayLowCutHz = 180.0f; p.delayHighCutHz = 5600.0f; p.delayDucking = 0.45f; p.delayDuckReleaseMs = 120.0f; p.delayTrails = true;
         p.reverbEnabled = true; p.reverbMode = static_cast<int>(ReverbMode::TightRoom);
         p.reverbPreDelayMs = 12.0f; p.reverbDecay = 0.42f; p.reverbTone = 0.64f;
-        p.reverbMod = 0.18f; p.reverbShimmer = 0.0f; p.reverbMix = 0.22f; p.reverbDucking = 0.25f; p.reverbDuckReleaseMs = 120.0f; p.reverbTrails = true;
+        p.reverbDrip = 0.48f; p.reverbShimmer = 0.0f; p.reverbMix = 0.22f; p.reverbDucking = 0.25f; p.reverbDuckReleaseMs = 120.0f; p.reverbTrails = true;
 
         p.ctrlMacros = AssignManager::makeDefaultCtrlMacros();
         p.ctrlMacros[0] = { "LEAD", CtrlColor::Gold,    false };
@@ -900,13 +908,13 @@ std::vector<PresetData> PresetManager::buildFactoryPresets()
         applyDefaultCabAndMaster(p); p.cabLowCutHz = 95.0f; p.cabHighCutHz = 7400.0f;
         p.modEnabled = true; p.modMode = static_cast<int>(ModMode::MicroPitch); p.modSync = false;
         p.modRateHz = 0.85f; p.modDepth = 0.34f; p.modTone = 0.62f; p.modMix = 0.34f;
-        p.delayEnabled = true; p.delayMode = static_cast<int>(DelayMode::DualWorship);
-        p.delaySubdiv = static_cast<int>(DelaySubdivision::DualQuarterDot8);
-        p.bpm = 96.0f; p.delayFeedback = 0.44f; p.delayMix = 0.34f; p.delayMod = 0.28f;
+        p.delayEnabled = true; p.delayMode = static_cast<int>(DelayMode::DualStereo);
+        p.delaySubdiv = static_cast<int>(DelaySubdivision::Eighth); p.delaySubdivB = static_cast<int>(DelaySubdivision::TwoThirds);
+        p.bpm = 96.0f; p.delayFeedback = 0.44f; p.delayMix = 0.34f; p.delaySpread = 0.85f;
         p.delayLowCutHz = 160.0f; p.delayHighCutHz = 4400.0f; p.delayDucking = 0.55f; p.delayDuckReleaseMs = 140.0f; p.delayTrails = true;
         p.reverbEnabled = true; p.reverbMode = static_cast<int>(ReverbMode::Plate);
         p.reverbPreDelayMs = 24.0f; p.reverbDecay = 0.56f; p.reverbTone = 0.60f;
-        p.reverbMod = 0.32f; p.reverbShimmer = 0.0f; p.reverbMix = 0.32f; p.reverbDucking = 0.45f; p.reverbDuckReleaseMs = 160.0f; p.reverbTrails = true;
+        p.reverbDrip = 0.48f; p.reverbShimmer = 0.0f; p.reverbMix = 0.32f; p.reverbDucking = 0.45f; p.reverbDuckReleaseMs = 160.0f; p.reverbTrails = true;
 
         p.ctrlMacros = AssignManager::makeDefaultCtrlMacros();
         p.ctrlMacros[0] = { "SUSTAIN+", CtrlColor::Crimson, false };
@@ -962,14 +970,14 @@ std::vector<PresetData> PresetManager::buildFactoryPresets()
         p.cabLowCutHz = 82.0f; p.cabHighCutHz = 8400.0f;
 
         p.modEnabled = false; p.modMode = static_cast<int>(ModMode::StereoChorus); p.modDepth = 0.45f; p.modMix = 0.38f;
-        p.delayEnabled = true; p.delayMode = static_cast<int>(DelayMode::DualWorship);
-        p.delaySubdiv = static_cast<int>(DelaySubdivision::DualQuarterDot8);
-        p.bpm = 74.0f; p.delayFeedback = 0.44f; p.delayMix = 0.32f; p.delayMod = 0.32f;
+        p.delayEnabled = true; p.delayMode = static_cast<int>(DelayMode::DualStereo);
+        p.delaySubdiv = static_cast<int>(DelaySubdivision::Eighth); p.delaySubdivB = static_cast<int>(DelaySubdivision::TwoThirds);
+        p.bpm = 74.0f; p.delayFeedback = 0.44f; p.delayMix = 0.32f; p.delaySpread = 0.85f;
         p.delayLowCutHz = 150.0f; p.delayHighCutHz = 4400.0f; p.delayDucking = 0.20f; p.delayTrails = true;
 
         p.reverbEnabled = true; p.reverbMode = static_cast<int>(ReverbMode::Hall);
         p.reverbPreDelayMs = 30.0f; p.reverbDecay = 0.60f; p.reverbTone = 0.58f;
-        p.reverbMod = 0.40f; p.reverbShimmer = 0.25f; p.reverbMix = 0.34f; p.reverbTrails = true;
+        p.reverbDrip = 0.48f; p.reverbShimmer = 0.25f; p.reverbMix = 0.34f; p.reverbTrails = true;
 
         p.ctrlMacros = AssignManager::makeDefaultCtrlMacros();
         p.ctrlMacros[0] = { "SOLO",  CtrlColor::Gold,   false };
@@ -1256,14 +1264,18 @@ int PresetManager::importBankFromFile(const juce::File& srcJsonFile)
 {
     if (!srcJsonFile.existsAsFile())
         return -1;
-    const auto parsed = juce::JSON::parse(srcJsonFile);
+    const auto imported = AssetLibrary::importAssetToLibrary(srcJsonFile, AssetType::Preset);
+    const auto fileToParse = (imported.success && imported.managedFile.existsAsFile())
+                                 ? imported.managedFile
+                                 : srcJsonFile;
+    const auto parsed = juce::JSON::parse(fileToParse);
     auto* obj = parsed.getDynamicObject();
     if (obj == nullptr || !obj->hasProperty("patches"))
         return -1;
 
     const auto bName = sanitizeFileName(obj->hasProperty("bankName")
                                             ? obj->getProperty("bankName").toString()
-                                            : srcJsonFile.getFileNameWithoutExtension());
+                                            : fileToParse.getFileNameWithoutExtension());
     const int newIdx = createBank(bName);
     if (newIdx < 0 || newIdx >= static_cast<int>(banks.size()))
         return -1;
@@ -1275,6 +1287,26 @@ int PresetManager::importBankFromFile(const juce::File& srcJsonFile)
             PresetData p;
             if (fromJsonVar(item, p))
             {
+                if (p.namFilePath.isNotEmpty())
+                {
+                    const auto r = AssetLibrary::resolveAssetPath(p.namFilePath, AssetType::Model, true);
+                    if (r.exists) p.namFilePath = r.portablePath;
+                }
+                if (p.namBFilePath.isNotEmpty())
+                {
+                    const auto r = AssetLibrary::resolveAssetPath(p.namBFilePath, AssetType::Model, true);
+                    if (r.exists) p.namBFilePath = r.portablePath;
+                }
+                if (p.cabIrPath.isNotEmpty())
+                {
+                    const auto r = AssetLibrary::resolveAssetPath(p.cabIrPath, AssetType::IR, true);
+                    if (r.exists) p.cabIrPath = r.portablePath;
+                }
+                if (p.cabIrBPath.isNotEmpty())
+                {
+                    const auto r = AssetLibrary::resolveAssetPath(p.cabIrBPath, AssetType::IR, true);
+                    if (r.exists) p.cabIrBPath = r.portablePath;
+                }
                 p.isFactory = false;
                 savePatchObject(newIdx, p);
             }
@@ -1425,12 +1457,36 @@ bool PresetManager::importPatchFromFile(int bankIdx, const juce::File& srcJsonFi
 {
     if (!srcJsonFile.existsAsFile() || bankIdx < 0 || bankIdx >= static_cast<int>(banks.size()))
         return false;
-    const auto parsed = juce::JSON::parse(srcJsonFile);
+    const auto imported = AssetLibrary::importAssetToLibrary(srcJsonFile, AssetType::Preset);
+    const auto fileToParse = (imported.success && imported.managedFile.existsAsFile())
+                                 ? imported.managedFile
+                                 : srcJsonFile;
+    const auto parsed = juce::JSON::parse(fileToParse);
     PresetData p;
     if (!fromJsonVar(parsed, p))
         return false;
     if (p.name.isEmpty())
-        p.name = srcJsonFile.getFileNameWithoutExtension();
+        p.name = fileToParse.getFileNameWithoutExtension();
+    if (p.namFilePath.isNotEmpty())
+    {
+        const auto r = AssetLibrary::resolveAssetPath(p.namFilePath, AssetType::Model, true);
+        if (r.exists) p.namFilePath = r.portablePath;
+    }
+    if (p.namBFilePath.isNotEmpty())
+    {
+        const auto r = AssetLibrary::resolveAssetPath(p.namBFilePath, AssetType::Model, true);
+        if (r.exists) p.namBFilePath = r.portablePath;
+    }
+    if (p.cabIrPath.isNotEmpty())
+    {
+        const auto r = AssetLibrary::resolveAssetPath(p.cabIrPath, AssetType::IR, true);
+        if (r.exists) p.cabIrPath = r.portablePath;
+    }
+    if (p.cabIrBPath.isNotEmpty())
+    {
+        const auto r = AssetLibrary::resolveAssetPath(p.cabIrBPath, AssetType::IR, true);
+        if (r.exists) p.cabIrBPath = r.portablePath;
+    }
     p.isFactory = false;
     p.file = juce::File();
     return savePatchObject(bankIdx, p);
@@ -1464,8 +1520,11 @@ PresetData PresetManager::captureFromState(const juce::String& name,
 
     p.transposeSemitones = s.transposeSemitones.load(std::memory_order_relaxed);
     p.compEnabled        = s.compEnabled.load(std::memory_order_relaxed);
+    p.compType           = s.compType.load(std::memory_order_relaxed);
     p.compSustain        = s.compSustain.load(std::memory_order_relaxed);
     p.compAttackMs       = s.compAttackMs.load(std::memory_order_relaxed);
+    p.compReleaseMs      = s.compReleaseMs.load(std::memory_order_relaxed);
+    p.compAutoRelease    = s.compAutoRelease.load(std::memory_order_relaxed);
     p.compToneDb         = s.compToneDb.load(std::memory_order_relaxed);
     p.compBlend          = s.compBlend.load(std::memory_order_relaxed);
     p.compLevelDb        = s.compLevelDb.load(std::memory_order_relaxed);
@@ -1496,6 +1555,8 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.wahAutoEngage    = s.wahAutoEngage.load(std::memory_order_relaxed);
 
     p.driveOrderBbFirst = s.driveOrderBbFirst.load(std::memory_order_relaxed);
+    p.od1Model          = s.od1Model.load(std::memory_order_relaxed);
+    p.od2Model          = s.od2Model.load(std::memory_order_relaxed);
     p.ts8Enabled        = s.ts8Enabled.load(std::memory_order_relaxed);
     p.ts8Drive          = s.ts8Drive.load(std::memory_order_relaxed);
     p.ts8Tone           = s.ts8Tone.load(std::memory_order_relaxed);
@@ -1507,6 +1568,14 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.bbBassDb         = s.bbBassDb.load(std::memory_order_relaxed);
     p.bbTrebleDb       = s.bbTrebleDb.load(std::memory_order_relaxed);
 
+    p.od1Ts8Drive      = s.od1Ts8Drive.load(std::memory_order_relaxed);
+    p.od1Ts8Tone       = s.od1Ts8Tone.load(std::memory_order_relaxed);
+    p.od1Ts8Level      = s.od1Ts8Level.load(std::memory_order_relaxed);
+    p.od2BbGain        = s.od2BbGain.load(std::memory_order_relaxed);
+    p.od2BbVolume      = s.od2BbVolume.load(std::memory_order_relaxed);
+    p.od2BbBassDb      = s.od2BbBassDb.load(std::memory_order_relaxed);
+    p.od2BbTrebleDb    = s.od2BbTrebleDb.load(std::memory_order_relaxed);
+
     p.ampEnabled       = s.ampEnabled.load(std::memory_order_relaxed);
     p.ampMode          = s.ampMode.load(std::memory_order_relaxed);
     p.namInputDb       = s.namInputDb.load(std::memory_order_relaxed);
@@ -1517,7 +1586,7 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.namMid           = s.namMid.load(std::memory_order_relaxed);
     p.namTreble        = s.namTreble.load(std::memory_order_relaxed);
     if (namFile.existsAsFile())
-        p.namFilePath = namFile.getFullPathName();
+        p.namFilePath = AssetLibrary::toPortablePath(namFile);
 
     p.ampGain           = s.ampGain.load(std::memory_order_relaxed);
     p.ampBass           = s.ampBass.load(std::memory_order_relaxed);
@@ -1539,7 +1608,7 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.namBMid            = s.namBMid.load(std::memory_order_relaxed);
     p.namBTreble         = s.namBTreble.load(std::memory_order_relaxed);
     if (namFileB.existsAsFile())
-        p.namBFilePath = namFileB.getFullPathName();
+        p.namBFilePath = AssetLibrary::toPortablePath(namFileB);
 
     p.ampBGain           = s.ampBGain.load(std::memory_order_relaxed);
     p.ampBBass           = s.ampBBass.load(std::memory_order_relaxed);
@@ -1570,9 +1639,9 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.cabHighCutHz      = s.cabHighCutHz.load(std::memory_order_relaxed);
     p.cabOutputDb       = s.cabOutputDb.load(std::memory_order_relaxed);
     if (irFile.existsAsFile())
-        p.cabIrPath = irFile.getFullPathName();
+        p.cabIrPath = AssetLibrary::toPortablePath(irFile);
     if (irFileB.existsAsFile())
-        p.cabIrBPath = irFileB.getFullPathName();
+        p.cabIrBPath = AssetLibrary::toPortablePath(irFileB);
 
     p.modEnabled       = s.modEnabled.load(std::memory_order_relaxed);
     p.modMode          = s.modMode.load(std::memory_order_relaxed);
@@ -1595,10 +1664,13 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.delayEnabled       = s.delayEnabled.load(std::memory_order_relaxed);
     p.delayMode          = s.delayMode.load(std::memory_order_relaxed);
     p.delaySubdiv        = s.delaySubdiv.load(std::memory_order_relaxed);
+    p.delaySubdivB       = s.delaySubdivB.load(std::memory_order_relaxed);
+    p.delayTimeAMs       = s.delayTimeAMs.load(std::memory_order_relaxed);
+    p.delayTimeBMs       = s.delayTimeBMs.load(std::memory_order_relaxed);
     p.bpm                = s.bpm.load(std::memory_order_relaxed);
     p.delayFeedback      = s.delayFeedback.load(std::memory_order_relaxed);
     p.delayMix           = s.delayMix.load(std::memory_order_relaxed);
-    p.delayMod           = s.delayMod.load(std::memory_order_relaxed);
+    p.delaySpread        = s.delaySpread.load(std::memory_order_relaxed);
     p.delayLowCutHz      = s.delayLowCutHz.load(std::memory_order_relaxed);
     p.delayHighCutHz     = s.delayHighCutHz.load(std::memory_order_relaxed);
     p.delayDucking       = s.delayDucking.load(std::memory_order_relaxed);
@@ -1608,9 +1680,12 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.delay2Enabled       = s.delay2Enabled.load(std::memory_order_relaxed);
     p.delay2Mode          = s.delay2Mode.load(std::memory_order_relaxed);
     p.delay2Subdiv        = s.delay2Subdiv.load(std::memory_order_relaxed);
+    p.delay2SubdivB       = s.delay2SubdivB.load(std::memory_order_relaxed);
+    p.delay2TimeAMs       = s.delay2TimeAMs.load(std::memory_order_relaxed);
+    p.delay2TimeBMs       = s.delay2TimeBMs.load(std::memory_order_relaxed);
     p.delay2Feedback      = s.delay2Feedback.load(std::memory_order_relaxed);
     p.delay2Mix           = s.delay2Mix.load(std::memory_order_relaxed);
-    p.delay2Mod           = s.delay2Mod.load(std::memory_order_relaxed);
+    p.delay2Spread        = s.delay2Spread.load(std::memory_order_relaxed);
     p.delay2LowCutHz      = s.delay2LowCutHz.load(std::memory_order_relaxed);
     p.delay2HighCutHz     = s.delay2HighCutHz.load(std::memory_order_relaxed);
     p.delay2Ducking       = s.delay2Ducking.load(std::memory_order_relaxed);
@@ -1622,7 +1697,7 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.reverbPreDelayMs    = s.reverbPreDelayMs.load(std::memory_order_relaxed);
     p.reverbDecay         = s.reverbDecay.load(std::memory_order_relaxed);
     p.reverbTone          = s.reverbTone.load(std::memory_order_relaxed);
-    p.reverbMod           = s.reverbMod.load(std::memory_order_relaxed);
+    p.reverbDrip          = s.reverbDrip.load(std::memory_order_relaxed);
     p.reverbShimmer       = s.reverbShimmer.load(std::memory_order_relaxed);
     p.reverbMix           = s.reverbMix.load(std::memory_order_relaxed);
     p.reverbDucking       = s.reverbDucking.load(std::memory_order_relaxed);
@@ -1634,7 +1709,7 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.reverb2PreDelayMs    = s.reverb2PreDelayMs.load(std::memory_order_relaxed);
     p.reverb2Decay         = s.reverb2Decay.load(std::memory_order_relaxed);
     p.reverb2Tone          = s.reverb2Tone.load(std::memory_order_relaxed);
-    p.reverb2Mod           = s.reverb2Mod.load(std::memory_order_relaxed);
+    p.reverb2Drip          = s.reverb2Drip.load(std::memory_order_relaxed);
     p.reverb2Shimmer       = s.reverb2Shimmer.load(std::memory_order_relaxed);
     p.reverb2Mix           = s.reverb2Mix.load(std::memory_order_relaxed);
     p.reverb2Ducking       = s.reverb2Ducking.load(std::memory_order_relaxed);
@@ -1665,8 +1740,11 @@ void PresetManager::applyToState(const PresetData& p,
 
     s.transposeSemitones.store(std::clamp(p.transposeSemitones, -12, 12), std::memory_order_relaxed);
     s.compEnabled.store(p.compEnabled, std::memory_order_relaxed);
+    s.compType.store(std::clamp(p.compType, 0, 3), std::memory_order_relaxed);
     s.compSustain.store(p.compSustain, std::memory_order_relaxed);
     s.compAttackMs.store(p.compAttackMs, std::memory_order_relaxed);
+    s.compReleaseMs.store(p.compReleaseMs, std::memory_order_relaxed);
+    s.compAutoRelease.store(p.compAutoRelease, std::memory_order_relaxed);
     s.compToneDb.store(p.compToneDb, std::memory_order_relaxed);
     s.compBlend.store(p.compBlend, std::memory_order_relaxed);
     s.compLevelDb.store(p.compLevelDb, std::memory_order_relaxed);
@@ -1697,6 +1775,8 @@ void PresetManager::applyToState(const PresetData& p,
     s.wahAutoEngage.store(p.wahAutoEngage, std::memory_order_relaxed);
 
     s.driveOrderBbFirst.store(p.driveOrderBbFirst, std::memory_order_relaxed);
+    s.od1Model.store(std::clamp(p.od1Model, 0, 1), std::memory_order_relaxed);
+    s.od2Model.store(std::clamp(p.od2Model, 0, 1), std::memory_order_relaxed);
     s.ts8Enabled.store(p.ts8Enabled, std::memory_order_relaxed);
     s.ts8Drive.store(p.ts8Drive, std::memory_order_relaxed);
     s.ts8Tone.store(p.ts8Tone, std::memory_order_relaxed);
@@ -1707,6 +1787,14 @@ void PresetManager::applyToState(const PresetData& p,
     s.bbVolume.store(p.bbVolume, std::memory_order_relaxed);
     s.bbBassDb.store(p.bbBassDb, std::memory_order_relaxed);
     s.bbTrebleDb.store(p.bbTrebleDb, std::memory_order_relaxed);
+
+    s.od1Ts8Drive.store(p.od1Ts8Drive, std::memory_order_relaxed);
+    s.od1Ts8Tone.store(p.od1Ts8Tone, std::memory_order_relaxed);
+    s.od1Ts8Level.store(p.od1Ts8Level, std::memory_order_relaxed);
+    s.od2BbGain.store(p.od2BbGain, std::memory_order_relaxed);
+    s.od2BbVolume.store(p.od2BbVolume, std::memory_order_relaxed);
+    s.od2BbBassDb.store(p.od2BbBassDb, std::memory_order_relaxed);
+    s.od2BbTrebleDb.store(p.od2BbTrebleDb, std::memory_order_relaxed);
 
     s.ampEnabled.store(p.ampEnabled, std::memory_order_relaxed);
     s.ampMode.store(p.ampMode, std::memory_order_relaxed);
@@ -1786,12 +1874,15 @@ void PresetManager::applyToState(const PresetData& p,
     s.mod2Mix.store(p.mod2Mix, std::memory_order_relaxed);
 
     s.delayEnabled.store(p.delayEnabled, std::memory_order_relaxed);
-    s.delayMode.store(p.delayMode, std::memory_order_relaxed);
-    s.delaySubdiv.store(p.delaySubdiv, std::memory_order_relaxed);
+    s.delayMode.store(std::clamp(p.delayMode, 0, 7), std::memory_order_relaxed);
+    s.delaySubdiv.store(std::clamp(p.delaySubdiv, 0, 16), std::memory_order_relaxed);
+    s.delaySubdivB.store(std::clamp(p.delaySubdivB, 0, 16), std::memory_order_relaxed);
+    s.delayTimeAMs.store(p.delayTimeAMs, std::memory_order_relaxed);
+    s.delayTimeBMs.store(p.delayTimeBMs, std::memory_order_relaxed);
     s.bpm.store(p.bpm, std::memory_order_relaxed);
     s.delayFeedback.store(p.delayFeedback, std::memory_order_relaxed);
     s.delayMix.store(p.delayMix, std::memory_order_relaxed);
-    s.delayMod.store(p.delayMod, std::memory_order_relaxed);
+    s.delaySpread.store(p.delaySpread, std::memory_order_relaxed);
     s.delayLowCutHz.store(p.delayLowCutHz, std::memory_order_relaxed);
     s.delayHighCutHz.store(p.delayHighCutHz, std::memory_order_relaxed);
     s.delayDucking.store(p.delayDucking, std::memory_order_relaxed);
@@ -1799,11 +1890,14 @@ void PresetManager::applyToState(const PresetData& p,
     s.delayTrails.store(p.delayTrails, std::memory_order_relaxed);
 
     s.delay2Enabled.store(p.delay2Enabled, std::memory_order_relaxed);
-    s.delay2Mode.store(p.delay2Mode, std::memory_order_relaxed);
-    s.delay2Subdiv.store(p.delay2Subdiv, std::memory_order_relaxed);
+    s.delay2Mode.store(std::clamp(p.delay2Mode, 0, 7), std::memory_order_relaxed);
+    s.delay2Subdiv.store(std::clamp(p.delay2Subdiv, 0, 16), std::memory_order_relaxed);
+    s.delay2SubdivB.store(std::clamp(p.delay2SubdivB, 0, 16), std::memory_order_relaxed);
+    s.delay2TimeAMs.store(p.delay2TimeAMs, std::memory_order_relaxed);
+    s.delay2TimeBMs.store(p.delay2TimeBMs, std::memory_order_relaxed);
     s.delay2Feedback.store(p.delay2Feedback, std::memory_order_relaxed);
     s.delay2Mix.store(p.delay2Mix, std::memory_order_relaxed);
-    s.delay2Mod.store(p.delay2Mod, std::memory_order_relaxed);
+    s.delay2Spread.store(p.delay2Spread, std::memory_order_relaxed);
     s.delay2LowCutHz.store(p.delay2LowCutHz, std::memory_order_relaxed);
     s.delay2HighCutHz.store(p.delay2HighCutHz, std::memory_order_relaxed);
     s.delay2Ducking.store(p.delay2Ducking, std::memory_order_relaxed);
@@ -1815,7 +1909,7 @@ void PresetManager::applyToState(const PresetData& p,
     s.reverbPreDelayMs.store(p.reverbPreDelayMs, std::memory_order_relaxed);
     s.reverbDecay.store(p.reverbDecay, std::memory_order_relaxed);
     s.reverbTone.store(p.reverbTone, std::memory_order_relaxed);
-    s.reverbMod.store(p.reverbMod, std::memory_order_relaxed);
+    s.reverbDrip.store(p.reverbDrip, std::memory_order_relaxed);
     s.reverbShimmer.store(p.reverbShimmer, std::memory_order_relaxed);
     s.reverbMix.store(p.reverbMix, std::memory_order_relaxed);
     s.reverbDucking.store(p.reverbDucking, std::memory_order_relaxed);
@@ -1828,7 +1922,7 @@ void PresetManager::applyToState(const PresetData& p,
     s.reverb2PreDelayMs.store(p.reverb2PreDelayMs, std::memory_order_relaxed);
     s.reverb2Decay.store(p.reverb2Decay, std::memory_order_relaxed);
     s.reverb2Tone.store(p.reverb2Tone, std::memory_order_relaxed);
-    s.reverb2Mod.store(p.reverb2Mod, std::memory_order_relaxed);
+    s.reverb2Drip.store(p.reverb2Drip, std::memory_order_relaxed);
     s.reverb2Shimmer.store(p.reverb2Shimmer, std::memory_order_relaxed);
     s.reverb2Mix.store(p.reverb2Mix, std::memory_order_relaxed);
     s.reverb2Ducking.store(p.reverb2Ducking, std::memory_order_relaxed);
@@ -1858,8 +1952,11 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
 
     obj->setProperty("transposeSemitones",p.transposeSemitones);
     obj->setProperty("compEnabled",       p.compEnabled);
+    obj->setProperty("compType",          p.compType);
     obj->setProperty("compSustain",       p.compSustain);
     obj->setProperty("compAttackMs",      p.compAttackMs);
+    obj->setProperty("compReleaseMs",     p.compReleaseMs);
+    obj->setProperty("compAutoRelease",   p.compAutoRelease);
     obj->setProperty("compToneDb",        p.compToneDb);
     obj->setProperty("compBlend",         p.compBlend);
     obj->setProperty("compLevelDb",       p.compLevelDb);
@@ -1890,6 +1987,8 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("wahAutoEngage",     p.wahAutoEngage);
 
     obj->setProperty("driveOrderBbFirst", p.driveOrderBbFirst);
+    obj->setProperty("od1Model",          p.od1Model);
+    obj->setProperty("od2Model",          p.od2Model);
     obj->setProperty("ts8Enabled",        p.ts8Enabled);
     obj->setProperty("ts8Drive",          p.ts8Drive);
     obj->setProperty("ts8Tone",           p.ts8Tone);
@@ -1900,6 +1999,14 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("bbVolume",          p.bbVolume);
     obj->setProperty("bbBassDb",          p.bbBassDb);
     obj->setProperty("bbTrebleDb",        p.bbTrebleDb);
+
+    obj->setProperty("od1Ts8Drive",       p.od1Ts8Drive);
+    obj->setProperty("od1Ts8Tone",        p.od1Ts8Tone);
+    obj->setProperty("od1Ts8Level",       p.od1Ts8Level);
+    obj->setProperty("od2BbGain",         p.od2BbGain);
+    obj->setProperty("od2BbVolume",       p.od2BbVolume);
+    obj->setProperty("od2BbBassDb",       p.od2BbBassDb);
+    obj->setProperty("od2BbTrebleDb",     p.od2BbTrebleDb);
 
     obj->setProperty("ampEnabled",        p.ampEnabled);
     obj->setProperty("ampMode",           p.ampMode);
@@ -1983,10 +2090,13 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("delayEnabled",       p.delayEnabled);
     obj->setProperty("delayMode",          p.delayMode);
     obj->setProperty("delaySubdiv",        p.delaySubdiv);
+    obj->setProperty("delaySubdivB",       p.delaySubdivB);
+    obj->setProperty("delayTimeAMs",       p.delayTimeAMs);
+    obj->setProperty("delayTimeBMs",       p.delayTimeBMs);
     obj->setProperty("bpm",                p.bpm);
     obj->setProperty("delayFeedback",      p.delayFeedback);
     obj->setProperty("delayMix",           p.delayMix);
-    obj->setProperty("delayMod",           p.delayMod);
+    obj->setProperty("delaySpread",        p.delaySpread);
     obj->setProperty("delayLowCutHz",      p.delayLowCutHz);
     obj->setProperty("delayHighCutHz",     p.delayHighCutHz);
     obj->setProperty("delayDucking",       p.delayDucking);
@@ -1996,9 +2106,12 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("delay2Enabled",       p.delay2Enabled);
     obj->setProperty("delay2Mode",          p.delay2Mode);
     obj->setProperty("delay2Subdiv",        p.delay2Subdiv);
+    obj->setProperty("delay2SubdivB",       p.delay2SubdivB);
+    obj->setProperty("delay2TimeAMs",       p.delay2TimeAMs);
+    obj->setProperty("delay2TimeBMs",       p.delay2TimeBMs);
     obj->setProperty("delay2Feedback",      p.delay2Feedback);
     obj->setProperty("delay2Mix",           p.delay2Mix);
-    obj->setProperty("delay2Mod",           p.delay2Mod);
+    obj->setProperty("delay2Spread",        p.delay2Spread);
     obj->setProperty("delay2LowCutHz",      p.delay2LowCutHz);
     obj->setProperty("delay2HighCutHz",     p.delay2HighCutHz);
     obj->setProperty("delay2Ducking",       p.delay2Ducking);
@@ -2010,7 +2123,7 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("reverbPreDelayMs",    p.reverbPreDelayMs);
     obj->setProperty("reverbDecay",         p.reverbDecay);
     obj->setProperty("reverbTone",          p.reverbTone);
-    obj->setProperty("reverbMod",           p.reverbMod);
+    obj->setProperty("reverbDrip",          p.reverbDrip);
     obj->setProperty("reverbShimmer",       p.reverbShimmer);
     obj->setProperty("reverbMix",           p.reverbMix);
     obj->setProperty("reverbDucking",       p.reverbDucking);
@@ -2022,7 +2135,7 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("reverb2PreDelayMs",    p.reverb2PreDelayMs);
     obj->setProperty("reverb2Decay",         p.reverb2Decay);
     obj->setProperty("reverb2Tone",          p.reverb2Tone);
-    obj->setProperty("reverb2Mod",           p.reverb2Mod);
+    obj->setProperty("reverb2Drip",          p.reverb2Drip);
     obj->setProperty("reverb2Shimmer",       p.reverb2Shimmer);
     obj->setProperty("reverb2Mix",           p.reverb2Mix);
     obj->setProperty("reverb2Ducking",       p.reverb2Ducking);
@@ -2066,8 +2179,11 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
 
     out.transposeSemitones = std::clamp(getI("transposeSemitones", 0), -12, 12);
     out.compEnabled        = getB("compEnabled", false);
+    out.compType           = std::clamp(getI("compType", static_cast<int>(CompType::DynaOta)), 0, 3);
     out.compSustain        = getF("compSustain", 0.45f);
     out.compAttackMs       = getF("compAttackMs", 15.0f);
+    out.compReleaseMs      = getF("compReleaseMs", 140.0f);
+    out.compAutoRelease    = getB("compAutoRelease", true);
     out.compToneDb         = getF("compToneDb", 0.0f);
     out.compBlend          = getF("compBlend", 0.65f);
     out.compLevelDb        = getF("compLevelDb", 0.0f);
@@ -2097,17 +2213,27 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.wahMix            = getF("wahMix", 0.85f);
     out.wahAutoEngage     = getB("wahAutoEngage", false);
 
-    out.driveOrderBbFirst = getB("driveOrderBbFirst", false);
+    out.driveOrderBbFirst = getB("driveOrderBbFirst", true);
+    out.od1Model          = std::clamp(getI("od1Model", static_cast<int>(OdModel::Bb)), 0, 1);
+    out.od2Model          = std::clamp(getI("od2Model", static_cast<int>(OdModel::Ts8)), 0, 1);
     out.ts8Enabled        = getB("ts8Enabled", false);
-    out.ts8Drive          = getF("ts8Drive", 0.35f);
-    out.ts8Tone           = getF("ts8Tone", 0.55f);
-    out.ts8Level          = getF("ts8Level", 0.60f);
+    out.ts8Drive          = getF("ts8Drive", 0.00f);
+    out.ts8Tone           = getF("ts8Tone", 0.50f);
+    out.ts8Level          = getF("ts8Level", 1.00f);
 
     out.bbEnabled         = getB("bbEnabled", true);
-    out.bbGain            = getF("bbGain", 0.30f);
-    out.bbVolume          = getF("bbVolume", 0.58f);
-    out.bbBassDb          = getF("bbBassDb", 1.5f);
-    out.bbTrebleDb        = getF("bbTrebleDb", 2.0f);
+    out.bbGain            = getF("bbGain", 0.50f);
+    out.bbVolume          = getF("bbVolume", 0.55f);
+    out.bbBassDb          = getF("bbBassDb", 0.5f);
+    out.bbTrebleDb        = getF("bbTrebleDb", 1.5f);
+
+    out.od1Ts8Drive       = getF("od1Ts8Drive", 0.00f);
+    out.od1Ts8Tone        = getF("od1Ts8Tone", 0.50f);
+    out.od1Ts8Level       = getF("od1Ts8Level", 1.00f);
+    out.od2BbGain         = getF("od2BbGain", 0.50f);
+    out.od2BbVolume       = getF("od2BbVolume", 0.55f);
+    out.od2BbBassDb       = getF("od2BbBassDb", 0.5f);
+    out.od2BbTrebleDb     = getF("od2BbTrebleDb", 1.5f);
 
     out.ampEnabled        = getB("ampEnabled", true);
     out.ampMode           = getI("ampMode", static_cast<int>(AmpMode::AC30));
@@ -2189,36 +2315,42 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.mod2Mix           = getF("mod2Mix", 0.55f);
 
     out.delayEnabled       = getB("delayEnabled", true);
-    out.delayMode          = getI("delayMode", static_cast<int>(DelayMode::WarmTape));
-    out.delaySubdiv        = getI("delaySubdiv", static_cast<int>(DelaySubdivision::Dotted8th));
-    out.bpm                = getF("bpm", 120.0f);
+    out.delayMode          = std::clamp(getI("delayMode", static_cast<int>(DelayMode::DualStereo)), 0, 7);
+    out.delaySubdiv        = std::clamp(getI("delaySubdiv", static_cast<int>(DelaySubdivision::Eighth)), 0, 16);
+    out.delaySubdivB       = std::clamp(getI("delaySubdivB", static_cast<int>(DelaySubdivision::TwoThirds)), 0, 16);
+    out.delayTimeAMs       = std::clamp(getF("delayTimeAMs", 375.0f), 20.0f, 2000.0f);
+    out.delayTimeBMs       = std::clamp(getF("delayTimeBMs", 500.0f), 20.0f, 2000.0f);
+    out.bpm                = getF("bpm", 74.0f);
     out.delayFeedback      = getF("delayFeedback", 0.42f);
     out.delayMix           = getF("delayMix", 0.30f);
-    out.delayMod           = getF("delayMod", 0.28f);
-    out.delayLowCutHz      = getF("delayLowCutHz", 140.0f);
-    out.delayHighCutHz     = getF("delayHighCutHz", 4200.0f);
+    out.delaySpread        = std::clamp(getF("delaySpread", 0.85f), 0.0f, 1.0f);
+    out.delayLowCutHz      = std::clamp(getF("delayLowCutHz", 140.0f), 40.0f, 600.0f);
+    out.delayHighCutHz     = std::clamp(getF("delayHighCutHz", 5500.0f), 1500.0f, 16000.0f);
     out.delayDucking       = getF("delayDucking", 0.0f);
     out.delayDuckReleaseMs = std::clamp(getF("delayDuckReleaseMs", 180.0f), 50.0f, 400.0f);
     out.delayTrails        = getB("delayTrails", true);
 
     out.delay2Enabled       = getB("delay2Enabled", false);
-    out.delay2Mode          = getI("delay2Mode", static_cast<int>(DelayMode::Digital));
-    out.delay2Subdiv        = getI("delay2Subdiv", static_cast<int>(DelaySubdivision::Quarter));
+    out.delay2Mode          = std::clamp(getI("delay2Mode", static_cast<int>(DelayMode::Digital)), 0, 7);
+    out.delay2Subdiv        = std::clamp(getI("delay2Subdiv", static_cast<int>(DelaySubdivision::Quarter)), 0, 16);
+    out.delay2SubdivB       = std::clamp(getI("delay2SubdivB", static_cast<int>(DelaySubdivision::EighthDot)), 0, 16);
+    out.delay2TimeAMs       = std::clamp(getF("delay2TimeAMs", 500.0f), 20.0f, 2000.0f);
+    out.delay2TimeBMs       = std::clamp(getF("delay2TimeBMs", 375.0f), 20.0f, 2000.0f);
     out.delay2Feedback      = getF("delay2Feedback", 0.36f);
     out.delay2Mix           = getF("delay2Mix", 0.26f);
-    out.delay2Mod           = getF("delay2Mod", 0.22f);
-    out.delay2LowCutHz      = getF("delay2LowCutHz", 160.0f);
-    out.delay2HighCutHz     = getF("delay2HighCutHz", 5200.0f);
+    out.delay2Spread        = std::clamp(getF("delay2Spread", 0.85f), 0.0f, 1.0f);
+    out.delay2LowCutHz      = std::clamp(getF("delay2LowCutHz", 140.0f), 40.0f, 600.0f);
+    out.delay2HighCutHz     = std::clamp(getF("delay2HighCutHz", 5500.0f), 1500.0f, 16000.0f);
     out.delay2Ducking       = getF("delay2Ducking", 0.0f);
     out.delay2DuckReleaseMs = std::clamp(getF("delay2DuckReleaseMs", 180.0f), 50.0f, 400.0f);
     out.delay2Trails        = getB("delay2Trails", true);
 
     out.reverbEnabled       = getB("reverbEnabled", true);
-    out.reverbMode          = std::clamp(getI("reverbMode", static_cast<int>(ReverbMode::Hall)), 0, 4);
-    out.reverbPreDelayMs    = getF("reverbPreDelayMs", 28.0f);
+    out.reverbMode          = std::clamp(getI("reverbMode", static_cast<int>(ReverbMode::Hall)), 0, 5);
+    out.reverbPreDelayMs    = std::clamp(getF("reverbPreDelayMs", 28.0f), 0.0f, 250.0f);
     out.reverbDecay         = getF("reverbDecay", 0.58f);
     out.reverbTone          = getF("reverbTone", 0.55f);
-    out.reverbMod           = getF("reverbMod", 0.38f);
+    out.reverbDrip          = std::clamp(getF("reverbDrip", 0.48f), 0.0f, 1.0f);
     out.reverbShimmer       = getF("reverbShimmer", 0.35f);
     out.reverbMix           = getF("reverbMix", 0.34f);
     out.reverbDucking       = getF("reverbDucking", 0.0f);
@@ -2226,11 +2358,11 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.reverbTrails        = getB("reverbTrails", true);
 
     out.reverb2Enabled       = getB("reverb2Enabled", false);
-    out.reverb2Mode          = std::clamp(getI("reverb2Mode", static_cast<int>(ReverbMode::Cloud)), 0, 4);
-    out.reverb2PreDelayMs    = getF("reverb2PreDelayMs", 35.0f);
+    out.reverb2Mode          = std::clamp(getI("reverb2Mode", static_cast<int>(ReverbMode::Cloud)), 0, 5);
+    out.reverb2PreDelayMs    = std::clamp(getF("reverb2PreDelayMs", 35.0f), 0.0f, 250.0f);
     out.reverb2Decay         = getF("reverb2Decay", 0.75f);
     out.reverb2Tone          = getF("reverb2Tone", 0.58f);
-    out.reverb2Mod           = getF("reverb2Mod", 0.45f);
+    out.reverb2Drip          = std::clamp(getF("reverb2Drip", 0.48f), 0.0f, 1.0f);
     out.reverb2Shimmer       = getF("reverb2Shimmer", 0.30f);
     out.reverb2Mix           = getF("reverb2Mix", 0.38f);
     out.reverb2Ducking       = getF("reverb2Ducking", 0.0f);

@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include <vector>
+#include "Audio/AssetLibraryManager.h"
 #include "Audio/AssignManager.h"
 #include "Audio/CallAudioBroadcaster.h"
 #include "Audio/MidiControllerManager.h"
@@ -146,7 +147,7 @@ private:
                           bool profileStages,
                           juce::int64 stageTicks[6]) noexcept;
 
-    ChainTopology rtTopology { ChainTopology::makeDefaultSeries(false) };
+    ChainTopology rtTopology { ChainTopology::makeDefaultSeries(true) };
     uint32_t      rtTopologyGen { 0u };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         graphSwapFade { 1.0f };
     float         lastChainOutL { 0.0f };

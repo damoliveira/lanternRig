@@ -225,6 +225,8 @@ public:
                 audioEngine.getTrackPlayer().unloadTrack();
             else if (id >= 2 && (id - 2) < trackFiles.size())
                 audioEngine.getTrackPlayer().loadTrackFileAsync(trackFiles[id - 2]);
+            if (onTracksChanged)
+                onTracksChanged();
         };
         addAndMakeVisible(trackBox);
 
@@ -427,30 +429,58 @@ public:
         for (const auto& path : files)
         {
             juce::File f(path);
-            if (f.existsAsFile())
+            if (f.existsAsFile() && AssetLibrary::isSupportedExtension(f, AssetType::Track))
             {
-                audioEngine.getTrackPlayer().loadTrackFileAsync(f);
-                trackBox.setText(f.getFileNameWithoutExtension(), juce::dontSendNotification);
+                const auto imported = AssetLibrary::importAssetToLibrary(f, AssetType::Track);
+                if (imported.success && imported.managedFile.existsAsFile())
+                {
+                    audioEngine.getTrackPlayer().loadTrackFileAsync(imported.managedFile);
+                    refreshTrackList();
+                    selectTrackInBox(imported.managedFile);
+                    trackStatusLabel.setText(imported.statusMessage, juce::dontSendNotification);
+                }
+                else
+                {
+                    trackStatusLabel.setText(imported.statusMessage, juce::dontSendNotification);
+                }
                 break;
             }
         }
     }
 
+    void selectTrackInBox(const juce::File& file)
+    {
+        for (int i = 0; i < trackFiles.size(); ++i)
+        {
+            if (AssetLibrary::isSameFile(trackFiles[i], file))
+            {
+                trackBox.setSelectedId(i + 2, juce::dontSendNotification);
+                return;
+            }
+        }
+        if (file.existsAsFile())
+            trackBox.setText(AssetLibrary::getDisplayName(file, AssetType::Track), juce::dontSendNotification);
+    }
+
     void refreshTrackList()
     {
-        trackFiles.clear();
-        AudioEngine::getTracksDirectory().findChildFiles(trackFiles, juce::File::findFiles, true, "*.mp3;*.wav;*.flac;*.ogg;*.aiff");
-        trackFiles.sort();
+        trackFiles = AssetLibrary::scanLibraryFolder(AssetType::Track);
 
         trackBox.clear(juce::dontSendNotification);
         trackBox.addItem("-- Pick from Tracks/ --", 1);
-        int id = 2;
-        for (const auto& f : trackFiles)
-            trackBox.addItem(f.getFileNameWithoutExtension(), id++);
-
         const auto cur = audioEngine.getTrackPlayer().getCurrentTrackFile();
-        if (cur.existsAsFile())
-            trackBox.setText(cur.getFileNameWithoutExtension(), juce::dontSendNotification);
+        int selId = 1;
+        for (int i = 0; i < trackFiles.size(); ++i)
+        {
+            trackBox.addItem(AssetLibrary::getDisplayName(trackFiles[i], AssetType::Track), i + 2);
+            if (cur.existsAsFile() && AssetLibrary::isSameFile(trackFiles[i], cur))
+                selId = i + 2;
+        }
+
+        if (selId > 1)
+            trackBox.setSelectedId(selId, juce::dontSendNotification);
+        else if (cur.existsAsFile())
+            trackBox.setText(AssetLibrary::getDisplayName(cur, AssetType::Track), juce::dontSendNotification);
         else
             trackBox.setSelectedId(1, juce::dontSendNotification);
 
@@ -726,16 +756,26 @@ private:
     void browseTrackFile()
     {
         activeChooser = std::make_unique<juce::FileChooser>(
-            "Select Backing Track (MP3 / WAV / FLAC / OGG)", lastTracksDir, "*.mp3;*.wav;*.flac;*.ogg;*.aiff");
+            "Select Backing Track (MP3 / WAV / FLAC / OGG)", lastTracksDir, "*.mp3;*.wav;*.flac;*.ogg;*.aiff;*.aif");
         activeChooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
             [this](const juce::FileChooser& ch)
             {
                 const auto f = ch.getResult();
-                if (f.existsAsFile())
+                if (!f.existsAsFile())
+                    return;
+
+                lastTracksDir = f.getParentDirectory();
+                const auto imported = AssetLibrary::importAssetToLibrary(f, AssetType::Track);
+                if (imported.success && imported.managedFile.existsAsFile())
                 {
-                    lastTracksDir = f.getParentDirectory();
-                    audioEngine.getTrackPlayer().loadTrackFileAsync(f);
-                    trackBox.setText(f.getFileNameWithoutExtension(), juce::dontSendNotification);
+                    audioEngine.getTrackPlayer().loadTrackFileAsync(imported.managedFile);
+                    refreshTrackList();
+                    selectTrackInBox(imported.managedFile);
+                    trackStatusLabel.setText(imported.statusMessage, juce::dontSendNotification);
+                }
+                else
+                {
+                    trackStatusLabel.setText(imported.statusMessage, juce::dontSendNotification);
                 }
             });
     }

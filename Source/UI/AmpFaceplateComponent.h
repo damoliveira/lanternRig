@@ -375,10 +375,7 @@ public:
 
     void refreshNamList()
     {
-        namFiles.clear();
-        const auto dir = AudioEngine::getModelsDirectory();
-        dir.findChildFiles(namFiles, juce::File::findFiles, true, "*.nam");
-        namFiles.sort();
+        namFiles = AssetLibrary::scanLibraryFolder(AssetType::Model);
 
         namFileBox.clear(juce::dontSendNotification);
         namFileBox.addItem("-- Select .nam from Models/ --", 1);
@@ -386,8 +383,8 @@ public:
         int selId = 1;
         for (int i = 0; i < namFiles.size(); ++i)
         {
-            namFileBox.addItem(namFiles[i].getFileNameWithoutExtension(), i + 2);
-            if (curFile.existsAsFile() && namFiles[i] == curFile)
+            namFileBox.addItem(AssetLibrary::getDisplayName(namFiles[i], AssetType::Model), i + 2);
+            if (curFile.existsAsFile() && AssetLibrary::isSameFile(namFiles[i], curFile))
                 selId = i + 2;
         }
         namFileBox.setSelectedId(selId, juce::dontSendNotification);
@@ -660,14 +657,30 @@ private:
         chooser->launchAsync(chooserFlags, [this](const juce::FileChooser& fc)
         {
             const auto f = fc.getResult();
-            if (f.existsAsFile())
+            if (!f.existsAsFile())
+                return;
+
+            const auto imported = AssetLibrary::importAssetToLibrary(f, AssetType::Model);
+            if (!imported.success || !imported.managedFile.existsAsFile())
             {
-                getAmp().loadNamFileAsync(f);
-                (isSlotB() ? rigState.ampBMode : rigState.ampMode).store(0, std::memory_order_relaxed);
-                namFileBox.setText(f.getFileNameWithoutExtension(), juce::dontSendNotification);
-                syncFromState();
-                notifyEdited();
+                namStatusLabel.setText(imported.statusMessage, juce::dontSendNotification);
+                return;
             }
+
+            getAmp().loadNamFileAsync(imported.managedFile);
+            (isSlotB() ? rigState.ampBMode : rigState.ampMode).store(0, std::memory_order_relaxed);
+            refreshNamList();
+            for (int i = 0; i < namFiles.size(); ++i)
+            {
+                if (AssetLibrary::isSameFile(namFiles[i], imported.managedFile))
+                {
+                    namFileBox.setSelectedId(i + 2, juce::dontSendNotification);
+                    break;
+                }
+            }
+            syncFromState();
+            namStatusLabel.setText(imported.statusMessage, juce::dontSendNotification);
+            notifyEdited();
         });
     }
 

@@ -1254,10 +1254,40 @@ MainComponent::MainComponent()
     };
     addAndMakeVisible(compEnableButton);
 
+    compTypeBox.addItem("DYNA / OTA", 1);
+    compTypeBox.addItem("OPTICAL",    2);
+    compTypeBox.addItem("1176 FET",   3);
+    compTypeBox.addItem("VCA STUDIO", 4);
+    compTypeBox.setSelectedId(1, juce::dontSendNotification);
+    compTypeBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
+    compTypeBox.setColour(juce::ComboBox::textColourId, PixelPalette::compSkyBlue);
+    compTypeBox.setTooltip("Compressor Topology: DYNA/OTA (Ross/MXR), OPTICAL (LA-2A), 1176 FET (Cali76), VCA STUDIO (Keeley/DBX)");
+    compTypeBox.onChange = [this]
+    {
+        rigState.compType.store(std::clamp(compTypeBox.getSelectedId() - 1, 0, 3), std::memory_order_relaxed);
+        markPatchDirty();
+        if (chainEditorView != nullptr && chainEditorView->isVisible())
+            chainEditorView->syncInspectorValues();
+    };
+    addAndMakeVisible(compTypeBox);
+
+    compAutoRelButton.setWantsKeyboardFocus(false);
+    compAutoRelButton.setToggleState(true, juce::dontSendNotification);
+    compAutoRelButton.setColour(juce::ToggleButton::tickColourId, PixelPalette::compSkyBlue);
+    compAutoRelButton.setTooltip("Program-Dependent Auto Release (LA-2A memory / OTA bloom / FET & VCA adaptive release)");
+    compAutoRelButton.onClick = [this]
+    {
+        rigState.compAutoRelease.store(compAutoRelButton.getToggleState(), std::memory_order_relaxed);
+        markPatchDirty();
+    };
+    addAndMakeVisible(compAutoRelButton);
+
     configureRotary(compSustainSlider, compSustainLabel, "SUST", 0.0, 100.0, 45.0, "%", 0, PixelPalette::compSkyBlue,
                     [this](float v) { rigState.compSustain.store(v * 0.01f, std::memory_order_relaxed); });
-    configureRotary(compAttackSlider, compAttackLabel, "ATK", 1.0, 60.0, 15.0, " ms", 0, PixelPalette::compSkyBlue,
+    configureRotary(compAttackSlider, compAttackLabel, "ATK", 0.1, 80.0, 15.0, " ms", 1, PixelPalette::compSkyBlue,
                     [this](float v) { rigState.compAttackMs.store(v, std::memory_order_relaxed); });
+    configureRotary(compReleaseSlider, compReleaseLabel, "REL", 30.0, 800.0, 140.0, " ms", 0, PixelPalette::compSkyBlue,
+                    [this](float v) { rigState.compReleaseMs.store(v, std::memory_order_relaxed); });
     configureRotary(compToneSlider, compToneLabel, "TONE", -6.0, 6.0, 0.0, " dB", 1, PixelPalette::textGold,
                     [this](float v) { rigState.compToneDb.store(v, std::memory_order_relaxed); });
     configureRotary(compBlendSlider, compBlendLabel, "BLEND", 0.0, 100.0, 65.0, "%", 0, PixelPalette::inputCyan,
@@ -1521,11 +1551,11 @@ MainComponent::MainComponent()
     };
     addAndMakeVisible(ts8EnableButton);
 
-    configureRotary(ts8DriveSlider, ts8DriveLabel, "DRIVE", 0.0, 100.0, 35.0, "%", 0, PixelPalette::ts8Emerald,
+    configureRotary(ts8DriveSlider, ts8DriveLabel, "DRIVE", 0.0, 100.0, 0.0, "%", 0, PixelPalette::ts8Emerald,
                     [this](float v) { rigState.ts8Drive.store(v * 0.01f, std::memory_order_relaxed); });
-    configureRotary(ts8ToneSlider, ts8ToneLabel, "TONE", 0.0, 100.0, 55.0, "%", 0, PixelPalette::ts8Glow,
+    configureRotary(ts8ToneSlider, ts8ToneLabel, "TONE", 0.0, 100.0, 50.0, "%", 0, PixelPalette::ts8Glow,
                     [this](float v) { rigState.ts8Tone.store(v * 0.01f, std::memory_order_relaxed); });
-    configureRotary(ts8LevelSlider, ts8LevelLabel, "LEVEL", 0.0, 100.0, 50.0, "%", 0, PixelPalette::ts8Emerald,
+    configureRotary(ts8LevelSlider, ts8LevelLabel, "LEVEL", 0.0, 100.0, 100.0, "%", 0, PixelPalette::ts8Emerald,
                     [this](float v) { rigState.ts8Level.store(v * 0.01f, std::memory_order_relaxed); });
 
     bbEnableButton.setWantsKeyboardFocus(false);
@@ -1540,13 +1570,13 @@ MainComponent::MainComponent()
     };
     addAndMakeVisible(bbEnableButton);
 
-    configureRotary(bbGainSlider, bbGainLabel, "GAIN", 0.0, 100.0, 30.0, "%", 0, PixelPalette::bbGold,
+    configureRotary(bbGainSlider, bbGainLabel, "GAIN", 0.0, 100.0, 50.0, "%", 0, PixelPalette::bbGold,
                     [this](float v) { rigState.bbGain.store(v * 0.01f, std::memory_order_relaxed); });
-    configureRotary(bbVolSlider, bbVolLabel, "VOL", 0.0, 100.0, 50.0, "%", 0, PixelPalette::bbGold,
+    configureRotary(bbVolSlider, bbVolLabel, "VOL", 0.0, 100.0, 55.0, "%", 0, PixelPalette::bbGold,
                     [this](float v) { rigState.bbVolume.store(v * 0.01f, std::memory_order_relaxed); });
-    configureRotary(bbBassSlider, bbBassLabel, "BASS", -15.0, 15.0, 0.0, " dB", 1, PixelPalette::bbRoyalBlue,
+    configureRotary(bbBassSlider, bbBassLabel, "BASS", -15.0, 15.0, 0.5, " dB", 1, PixelPalette::bbRoyalBlue,
                     [this](float v) { rigState.bbBassDb.store(v, std::memory_order_relaxed); });
-    configureRotary(bbTrebleSlider, bbTrebleLabel, "TREB", -15.0, 15.0, 0.0, " dB", 1, PixelPalette::bbRoyalBlue,
+    configureRotary(bbTrebleSlider, bbTrebleLabel, "TREB", -15.0, 15.0, 1.5, " dB", 1, PixelPalette::bbRoyalBlue,
                     [this](float v) { rigState.bbTrebleDb.store(v, std::memory_order_relaxed); });
 
     // -------------------------------------------------------------------------
@@ -1609,6 +1639,9 @@ MainComponent::MainComponent()
             audioEngine.getAmpSection().clearNamModel();
         else if (id >= 2 && (id - 2) < namFolderFiles.size())
             audioEngine.getAmpSection().loadNamFileAsync(namFolderFiles[id - 2]);
+        if (chainEditorView != nullptr)
+            chainEditorView->refreshAssetLists();
+        saveLastSessionState();
     };
     addAndMakeVisible(namFileBox);
 
@@ -1736,6 +1769,9 @@ MainComponent::MainComponent()
             audioEngine.getCabSection().loadIrFile(irFolderFiles[id - 2]);
             rigState.cabUseCustomIr.store(true, std::memory_order_relaxed);
         }
+        if (chainEditorView != nullptr)
+            chainEditorView->refreshAssetLists();
+        saveLastSessionState();
     };
     addAndMakeVisible(cabIrBox);
 
@@ -1754,6 +1790,9 @@ MainComponent::MainComponent()
             audioEngine.getCabSection().loadIrFileB(irFolderFiles[id - 2]);
             rigState.cabUseCustomIrB.store(true, std::memory_order_relaxed);
         }
+        if (chainEditorView != nullptr)
+            chainEditorView->refreshAssetLists();
+        saveLastSessionState();
     };
     addAndMakeVisible(cabIrBBox);
 
@@ -1918,46 +1957,44 @@ MainComponent::MainComponent()
     delayTrailsButton.onClick = [this] { rigState.delayTrails.store(delayTrailsButton.getToggleState(), std::memory_order_relaxed); };
     addAndMakeVisible(delayTrailsButton);
 
-    delayModeBox.addItem("DIGITAL", 1);
-    delayModeBox.addItem("TAPE", 2);
-    delayModeBox.addItem("PINGPONG", 3);
-    delayModeBox.addItem("DUAL WRSHP", 4);
-    delayModeBox.setSelectedId(4, juce::dontSendNotification);
+    for (int i = 0; i < static_cast<int>(DelayMode::Count); ++i)
+        delayModeBox.addItem(juce::String(getDelayModeName(i)).toUpperCase(), i + 1);
+    delayModeBox.setSelectedId(1, juce::dontSendNotification);
     delayModeBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
     delayModeBox.setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
     delayModeBox.onChange = [this]
     {
-        const int modeIdx = std::clamp(delayModeBox.getSelectedId() - 1, 0, 3);
+        const int modeIdx = std::clamp(delayModeBox.getSelectedId() - 1, 0, 7);
         rigState.delayMode.store(modeIdx, std::memory_order_relaxed);
-        if (modeIdx == static_cast<int>(DelayMode::DualWorship))
-        {
-            rigState.delaySubdiv.store(static_cast<int>(DelaySubdivision::DualQuarterDot8), std::memory_order_relaxed);
-            delaySubdivBox.setSelectedId(4, juce::dontSendNotification);
-        }
-        else if (delaySubdivBox.getSelectedId() == 4)
-        {
-            delaySubdivBox.setSelectedId(lastNonDualSubdivId, juce::dontSendNotification);
-            rigState.delaySubdiv.store(std::clamp(lastNonDualSubdivId - 1, 0, 2), std::memory_order_relaxed);
-        }
         updateDelayModeVisuals();
     };
     addAndMakeVisible(delayModeBox);
 
-    delaySubdivBox.addItem("1/4", 1);
-    delaySubdivBox.addItem("1/8", 2);
-    delaySubdivBox.addItem("DOT 1/8", 3);
-    delaySubdivBox.addItem("1/4+.1/8", 4);
-    delaySubdivBox.setSelectedId(4, juce::dontSendNotification);
+    for (int i = 0; i < static_cast<int>(DelaySubdivision::Count); ++i)
+        delaySubdivBox.addItem("A:" + juce::String(getDelaySubdivName(i)), i + 1);
+    delaySubdivBox.setSelectedId(static_cast<int>(DelaySubdivision::Eighth) + 1, juce::dontSendNotification);
     delaySubdivBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
     delaySubdivBox.setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
     delaySubdivBox.onChange = [this]
     {
-        const int selId = std::clamp(delaySubdivBox.getSelectedId(), 1, 4);
-        if (selId <= 3) lastNonDualSubdivId = selId;
+        const int selId = std::clamp(delaySubdivBox.getSelectedId(), 1, static_cast<int>(DelaySubdivision::Count));
         rigState.delaySubdiv.store(selId - 1, std::memory_order_relaxed);
         updateDelayModeVisuals();
     };
     addAndMakeVisible(delaySubdivBox);
+
+    for (int i = 0; i < static_cast<int>(DelaySubdivision::Count); ++i)
+        delaySubdivBBox.addItem("B:" + juce::String(getDelaySubdivName(i)), i + 1);
+    delaySubdivBBox.setSelectedId(static_cast<int>(DelaySubdivision::TwoThirds) + 1, juce::dontSendNotification);
+    delaySubdivBBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
+    delaySubdivBBox.setColour(juce::ComboBox::textColourId, PixelPalette::delayNeon);
+    delaySubdivBBox.onChange = [this]
+    {
+        const int selId = std::clamp(delaySubdivBBox.getSelectedId(), 1, static_cast<int>(DelaySubdivision::Count));
+        rigState.delaySubdivB.store(selId - 1, std::memory_order_relaxed);
+        updateDelayModeVisuals();
+    };
+    addAndMakeVisible(delaySubdivBBox);
 
     configureRotary(delayBpmSlider, delayBpmLabel, "BPM", 40.0, 240.0, 74.0, "", 0, PixelPalette::delayTeal,
                     [this](float v)
@@ -1969,11 +2006,11 @@ MainComponent::MainComponent()
                     [this](float v) { rigState.delayFeedback.store(v * 0.01f, std::memory_order_relaxed); });
     configureRotary(delayMixSlider, delayMixLabel, "MIX", 0.0, 100.0, 30.0, "%", 0, PixelPalette::delayNeon,
                     [this](float v) { rigState.delayMix.store(v * 0.01f, std::memory_order_relaxed); });
-    configureRotary(delayModSlider, delayModLabel, "MOD", 0.0, 100.0, 28.0, "%", 0, PixelPalette::delayTeal,
-                    [this](float v) { rigState.delayMod.store(v * 0.01f, std::memory_order_relaxed); });
-    configureRotary(delayLoCutSlider, delayLoCutLabel, "LO CUT", 20.0, 800.0, 150.0, " Hz", 0, PixelPalette::delayTeal,
+    configureRotary(delayModSlider, delayModLabel, "SPREAD", 0.0, 100.0, 85.0, "%", 0, PixelPalette::delayTeal,
+                    [this](float v) { rigState.delaySpread.store(v * 0.01f, std::memory_order_relaxed); });
+    configureRotary(delayLoCutSlider, delayLoCutLabel, "LO CUT", 40.0, 600.0, 140.0, " Hz", 0, PixelPalette::delayTeal,
                     [this](float v) { rigState.delayLowCutHz.store(v, std::memory_order_relaxed); });
-    configureRotary(delayHiCutSlider, delayHiCutLabel, "HI CUT", 1200.0, 16000.0, 4500.0, " Hz", 0, PixelPalette::delayTeal,
+    configureRotary(delayHiCutSlider, delayHiCutLabel, "HI CUT", 1500.0, 16000.0, 5500.0, " Hz", 0, PixelPalette::delayTeal,
                     [this](float v) { rigState.delayHighCutHz.store(v, std::memory_order_relaxed); });
 
     delayDuckLabel.setText("DUCK", juce::dontSendNotification);
@@ -2034,13 +2071,14 @@ MainComponent::MainComponent()
     reverbModeBox.addItem("PLATE", 2);
     reverbModeBox.addItem("CLOUD", 3);
     reverbModeBox.addItem("SHIMMER", 4);
-    reverbModeBox.addItem("TIGHT ROOM", 5);
+    reverbModeBox.addItem("ROOM", 5);
+    reverbModeBox.addItem("SPRING", 6);
     reverbModeBox.setSelectedId(1, juce::dontSendNotification);
     reverbModeBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
     reverbModeBox.setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
     reverbModeBox.onChange = [this]
     {
-        rigState.reverbMode.store(std::clamp(reverbModeBox.getSelectedId() - 1, 0, 4), std::memory_order_relaxed);
+        rigState.reverbMode.store(std::clamp(reverbModeBox.getSelectedId() - 1, 0, 5), std::memory_order_relaxed);
         updateReverbModeVisuals();
     };
     addAndMakeVisible(reverbModeBox);
@@ -2072,14 +2110,14 @@ MainComponent::MainComponent()
     };
     addAndMakeVisible(reverbFreezeModeButton);
 
-    configureRotary(reverbPreSlider, reverbPreLabel, "PRE", 0.0, 150.0, 28.0, " ms", 0, PixelPalette::reverbIndigo,
+    configureRotary(reverbPreSlider, reverbPreLabel, "PRE", 0.0, 250.0, 28.0, " ms", 0, PixelPalette::reverbIndigo,
                     [this](float v) { rigState.reverbPreDelayMs.store(v, std::memory_order_relaxed); });
     configureRotary(reverbDecaySlider, reverbDecayLabel, "DECAY", 0.0, 100.0, 58.0, "%", 0, PixelPalette::reverbIndigo,
                     [this](float v) { rigState.reverbDecay.store(v * 0.01f, std::memory_order_relaxed); });
     configureRotary(reverbToneSlider, reverbToneLabel, "TONE", 0.0, 100.0, 55.0, "%", 0, PixelPalette::reverbIndigo,
                     [this](float v) { rigState.reverbTone.store(v * 0.01f, std::memory_order_relaxed); });
-    configureRotary(reverbModSlider, reverbModLabel, "MOD", 0.0, 100.0, 38.0, "%", 0, PixelPalette::reverbIndigo,
-                    [this](float v) { rigState.reverbMod.store(v * 0.01f, std::memory_order_relaxed); });
+    configureRotary(reverbModSlider, reverbModLabel, "DRIP", 0.0, 100.0, 48.0, "%", 0, PixelPalette::reverbIndigo,
+                    [this](float v) { rigState.reverbDrip.store(v * 0.01f, std::memory_order_relaxed); });
     configureRotary(reverbShimSlider, reverbShimLabel, "SHIM", 0.0, 100.0, 35.0, "%", 0, PixelPalette::reverbStar,
                     [this](float v) { rigState.reverbShimmer.store(v * 0.01f, std::memory_order_relaxed); });
     configureRotary(reverbMixSlider, reverbMixLabel, "MIX", 0.0, 100.0, 34.0, "%", 0, PixelPalette::reverbIndigo,
@@ -2148,6 +2186,16 @@ MainComponent::MainComponent()
         updateAmpBQuickButtonVisual();
         if (!chainEditorMode)
             syncUiFromRigState();
+    };
+    chainEditorView->onAssetChanged = [this]
+    {
+        refreshNamFileList();
+        refreshIrFileList();
+        saveLastSessionState();
+    };
+    chainEditorView->onAssetStatus = [this](const juce::String& msg, bool isWarning)
+    {
+        showAssetStatusToast(msg, isWarning);
     };
     chainEditorView->onSelectScene = [this](int idx) { selectSceneByIndex(idx); };
     chainEditorView->onTapTempo    = [this] { registerTapTempo(); };
@@ -2264,15 +2312,8 @@ MainComponent::MainComponent()
     refreshBankList();
     refreshPresetList();
 
-    // Load Factory Preset #1 (AC30 Edge of Breakup) on initial launch
-    if (presetManager->getNumPresets() > 0)
-        loadPresetByIndex(0);
-    else
-    {
-        updateAmpModeVisibility();
-        updateDelayModeVisuals();
-        updateReverbModeVisuals();
-    }
+    // Restore previous session's preset & imported IRs/NAMs/Track (falls back to Preset #1 on first launch)
+    restoreLastSessionOnStartup();
 
     audioEngine.initialiseAudio();
     pollProcessMemoryUsageMb();
@@ -2292,6 +2333,7 @@ MainComponent::MainComponent()
 
 MainComponent::~MainComponent()
 {
+    saveLastSessionState();
     stopTimer();
     studioDeckWindow.reset();
     if (webRemote != nullptr)
@@ -2305,8 +2347,9 @@ bool MainComponent::isInterestedInFileDrag(const juce::StringArray& files)
 {
     for (const auto& f : files)
     {
-        const auto ext = juce::File(f).getFileExtension().toLowerCase();
-        if (ext == ".mp3" || ext == ".wav" || ext == ".flac" || ext == ".ogg" || ext == ".aiff" || ext == ".aif")
+        const juce::File file(f);
+        if (AssetLibrary::isSupportedExtension(file, AssetType::Model)
+            || AssetLibrary::isSupportedExtension(file, AssetType::Track))
             return true;
     }
     return false;
@@ -2317,10 +2360,44 @@ void MainComponent::filesDropped(const juce::StringArray& files, int, int)
     for (const auto& path : files)
     {
         juce::File f(path);
-        if (f.existsAsFile())
+        if (!f.existsAsFile())
+            continue;
+
+        if (AssetLibrary::isSupportedExtension(f, AssetType::Model))
         {
-            audioEngine.getTrackPlayer().loadTrackFileAsync(f);
-            pushTrackMetaToRemote();
+            const auto imported = AssetLibrary::importAssetToLibrary(f, AssetType::Model);
+            if (imported.success && imported.managedFile.existsAsFile())
+            {
+                audioEngine.getAmpSection().loadNamFileAsync(imported.managedFile);
+                selectAmpMode(0);
+                refreshNamFileList();
+                selectNamInBox(imported.managedFile);
+                if (chainEditorView != nullptr)
+                    chainEditorView->refreshAssetLists();
+                saveLastSessionState();
+                showAssetStatusToast(imported.statusMessage, false);
+            }
+            else
+            {
+                showAssetStatusToast(imported.statusMessage, true);
+            }
+            break;
+        }
+
+        if (AssetLibrary::isSupportedExtension(f, AssetType::Track))
+        {
+            const auto imported = AssetLibrary::importAssetToLibrary(f, AssetType::Track);
+            if (imported.success && imported.managedFile.existsAsFile())
+            {
+                audioEngine.getTrackPlayer().loadTrackFileAsync(imported.managedFile);
+                pushTrackMetaToRemote();
+                saveLastSessionState();
+                showAssetStatusToast(imported.statusMessage, false);
+            }
+            else
+            {
+                showAssetStatusToast(imported.statusMessage, true);
+            }
             break;
         }
     }
@@ -2732,47 +2809,79 @@ void MainComponent::loadPresetByIndex(int index)
     const auto& preset = workingPatch;
     PresetManager::applyToState(preset, rigState, audioEngine.getAssignManager(), &audioEngine.getSignalChainGraph());
 
+    bool patchPathsMigrated = false;
+    juce::String missingMsg;
+
     if (preset.namFilePath.isNotEmpty())
     {
-        juce::File f(preset.namFilePath);
-        if (f.existsAsFile())
-            audioEngine.getAmpSection().loadNamFileAsync(f);
+        const auto resolved = AssetLibrary::resolveAssetPath(preset.namFilePath, AssetType::Model, true);
+        if (resolved.exists)
+        {
+            audioEngine.getAmpSection().loadNamFileAsync(resolved.file);
+            if (resolved.migrated)
+            {
+                workingPatch.namFilePath = resolved.portablePath;
+                patchPathsMigrated = true;
+            }
+            refreshNamFileList();
+            selectNamInBox(resolved.file);
+        }
+        else
+        {
+            audioEngine.getAmpSection().clearNamModel();
+            namFileBox.setText(resolved.missingLabel, juce::dontSendNotification);
+            if (missingMsg.isEmpty()) missingMsg = resolved.missingLabel;
+        }
     }
+    else
+    {
+        audioEngine.getAmpSection().clearNamModel();
+        namFileBox.setSelectedId(1, juce::dontSendNotification);
+    }
+
     if (preset.namBFilePath.isNotEmpty())
     {
-        juce::File fB(preset.namBFilePath);
-        if (fB.existsAsFile())
-            audioEngine.getAmpSectionB().loadNamFileAsync(fB);
+        const auto resolvedB = AssetLibrary::resolveAssetPath(preset.namBFilePath, AssetType::Model, true);
+        if (resolvedB.exists)
+        {
+            audioEngine.getAmpSectionB().loadNamFileAsync(resolvedB.file);
+            if (resolvedB.migrated)
+            {
+                workingPatch.namBFilePath = resolvedB.portablePath;
+                patchPathsMigrated = true;
+            }
+        }
+        else
+        {
+            audioEngine.getAmpSectionB().clearNamModel();
+            if (missingMsg.isEmpty()) missingMsg = resolvedB.missingLabel;
+        }
     }
     else
     {
         audioEngine.getAmpSectionB().clearNamModel();
     }
-    auto selectIrInBox = [this](juce::ComboBox& box, const juce::File& f)
-    {
-        for (int i = 0; i < irFolderFiles.size(); ++i)
-        {
-            if (irFolderFiles[i] == f || irFolderFiles[i].getFileName().equalsIgnoreCase(f.getFileName()))
-            {
-                box.setSelectedId(i + 2, juce::dontSendNotification);
-                return;
-            }
-        }
-        box.setText(f.getFileNameWithoutExtension(), juce::dontSendNotification);
-    };
 
     if (preset.cabUseCustomIr && preset.cabIrPath.isNotEmpty())
     {
-        juce::File f(preset.cabIrPath);
-        if (f.existsAsFile())
+        const auto resolved = AssetLibrary::resolveAssetPath(preset.cabIrPath, AssetType::IR, true);
+        if (resolved.exists)
         {
-            audioEngine.getCabSection().loadIrFile(f);
-            selectIrInBox(cabIrBox, f);
+            audioEngine.getCabSection().loadIrFile(resolved.file);
+            if (resolved.migrated)
+            {
+                workingPatch.cabIrPath = resolved.portablePath;
+                patchPathsMigrated = true;
+            }
+            refreshIrFileList();
+            selectIrInBox(cabIrBox, resolved.file);
         }
         else
         {
             rigState.cabUseCustomIr.store(false, std::memory_order_relaxed);
-            cabIrBox.setSelectedId(1, juce::dontSendNotification);
+            audioEngine.getCabSection().selectBuiltInCab();
+            cabIrBox.setText(resolved.missingLabel, juce::dontSendNotification);
+            if (missingMsg.isEmpty()) missingMsg = resolved.missingLabel;
         }
     }
     else
@@ -2783,17 +2892,24 @@ void MainComponent::loadPresetByIndex(int index)
 
     if (preset.cabUseCustomIrB && preset.cabIrBPath.isNotEmpty())
     {
-        juce::File fB(preset.cabIrBPath);
-        if (fB.existsAsFile())
+        const auto resolvedB = AssetLibrary::resolveAssetPath(preset.cabIrBPath, AssetType::IR, true);
+        if (resolvedB.exists)
         {
-            audioEngine.getCabSection().loadIrFileB(fB);
-            selectIrInBox(cabIrBBox, fB);
+            audioEngine.getCabSection().loadIrFileB(resolvedB.file);
+            if (resolvedB.migrated)
+            {
+                workingPatch.cabIrBPath = resolvedB.portablePath;
+                patchPathsMigrated = true;
+            }
+            refreshIrFileList();
+            selectIrInBox(cabIrBBox, resolvedB.file);
         }
         else
         {
             rigState.cabUseCustomIrB.store(false, std::memory_order_relaxed);
-            cabIrBBox.setSelectedId(1, juce::dontSendNotification);
+            cabIrBBox.setText(resolvedB.missingLabel, juce::dontSendNotification);
             audioEngine.getCabSection().clearIrB();
+            if (missingMsg.isEmpty()) missingMsg = resolvedB.missingLabel;
         }
     }
     else
@@ -2801,6 +2917,12 @@ void MainComponent::loadPresetByIndex(int index)
         cabIrBBox.setSelectedId(1, juce::dontSendNotification);
         audioEngine.getCabSection().clearIrB();
     }
+
+    if (patchPathsMigrated && !workingPatch.isFactory && workingPatch.file.existsAsFile())
+        presetManager->savePatchObject(currentBankIndex, workingPatch, workingPatch.file);
+
+    if (missingMsg.isNotEmpty())
+        showAssetStatusToast(missingMsg, true);
 
     presetBox.setSelectedId(index + 1, juce::dontSendNotification);
     updatePresetPcBadge();
@@ -2812,7 +2934,12 @@ void MainComponent::loadPresetByIndex(int index)
     pushCtrlMetaToRemote();
     syncUiFromRigState();
     if (chainEditorView != nullptr)
+    {
         chainEditorView->refreshFromGraph();
+        chainEditorView->refreshAssetLists();
+    }
+    if (!restoringSession)
+        saveLastSessionState();
 }
 
 void MainComponent::stepPreset(int delta)
@@ -3060,8 +3187,9 @@ void MainComponent::setAllInOneBoardVisible(bool show)
         &inputGainLabel, &gateThreshLabel, &gateHoldLabel, &gateReleaseLabel,
         &gateGrMeter, &gateGrLabel,
 
-        &compEnableButton, &compSustainSlider, &compAttackSlider, &compToneSlider, &compBlendSlider, &compLevelSlider,
-        &compSustainLabel, &compAttackLabel, &compToneLabel, &compBlendLabel, &compLevelLabel, &compGrBar, &compGrLabel,
+        &compEnableButton, &compTypeBox, &compAutoRelButton,
+        &compSustainSlider, &compAttackSlider, &compReleaseSlider, &compToneSlider, &compBlendSlider, &compLevelSlider,
+        &compSustainLabel, &compAttackLabel, &compReleaseLabel, &compToneLabel, &compBlendLabel, &compLevelLabel, &compGrBar, &compGrLabel,
 
         &pogEnableButton, &pogSwellModeButton, &pogDrySlider, &pogSubSlider, &pogUp1Slider, &pogUp2Slider,
         &pogDryLabel, &pogSubLabel, &pogUp1Label, &pogUp2Label, &pogToneSlider, &pogAttackSlider, &pogToneLabel, &pogAttackLabel,
@@ -3097,7 +3225,7 @@ void MainComponent::setAllInOneBoardVisible(bool show)
         &modRateSlider, &modDepthSlider, &modToneSlider, &modMixSlider,
         &modRateLabel, &modDepthLabel, &modToneLabel, &modMixLabel,
 
-        &delayEnableButton, &delayTrailsButton, &delayModeBox, &delaySubdivBox,
+        &delayEnableButton, &delayTrailsButton, &delayModeBox, &delaySubdivBox, &delaySubdivBBox,
         &delayDuckLabel, &delayDuckSlider, &delayDuckRelLabel, &delayDuckRelSlider, &delayDuckBar,
         &delayBpmSlider, &delayFdbkSlider, &delayMixSlider, &delayModSlider, &delayLoCutSlider, &delayHiCutSlider,
         &delayBpmLabel, &delayFdbkLabel, &delayMixLabel, &delayModLabel, &delayLoCutLabel, &delayHiCutLabel,
@@ -3152,9 +3280,15 @@ void MainComponent::openAmpFaceplatePopup(AmpSlotId slot)
     {
         markPatchDirty();
         updateAmpBQuickButtonVisual();
+        refreshNamFileList();
         syncUiFromRigState();
-        if (chainEditorView != nullptr && chainEditorView->isVisible())
-            chainEditorView->syncInspectorValues();
+        if (chainEditorView != nullptr)
+        {
+            chainEditorView->refreshAssetLists();
+            if (chainEditorView->isVisible())
+                chainEditorView->syncInspectorValues();
+        }
+        saveLastSessionState();
     });
 }
 
@@ -3232,8 +3366,11 @@ void MainComponent::syncUiFromRigState()
     gateReleaseSlider.setValue(rigState.gateReleaseMs.load(std::memory_order_relaxed), juce::dontSendNotification);
 
     compEnableButton.setToggleState(rigState.compEnabled.load(std::memory_order_relaxed), juce::dontSendNotification);
+    compTypeBox.setSelectedId(std::clamp(rigState.compType.load(std::memory_order_relaxed), 0, 3) + 1, juce::dontSendNotification);
+    compAutoRelButton.setToggleState(rigState.compAutoRelease.load(std::memory_order_relaxed), juce::dontSendNotification);
     compSustainSlider.setValue(rigState.compSustain.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
     compAttackSlider.setValue(rigState.compAttackMs.load(std::memory_order_relaxed), juce::dontSendNotification);
+    compReleaseSlider.setValue(rigState.compReleaseMs.load(std::memory_order_relaxed), juce::dontSendNotification);
     compToneSlider.setValue(rigState.compToneDb.load(std::memory_order_relaxed), juce::dontSendNotification);
     compBlendSlider.setValue(rigState.compBlend.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
     compLevelSlider.setValue(rigState.compLevelDb.load(std::memory_order_relaxed), juce::dontSendNotification);
@@ -3319,16 +3456,16 @@ void MainComponent::syncUiFromRigState()
     // Delay
     delayEnableButton.setToggleState(rigState.delayEnabled.load(std::memory_order_relaxed), juce::dontSendNotification);
     delayTrailsButton.setToggleState(rigState.delayTrails.load(std::memory_order_relaxed), juce::dontSendNotification);
-    delayModeBox.setSelectedId(rigState.delayMode.load(std::memory_order_relaxed) + 1, juce::dontSendNotification);
-    const int subdivId = rigState.delaySubdiv.load(std::memory_order_relaxed) + 1;
-    if (subdivId >= 1 && subdivId <= 3)
-        lastNonDualSubdivId = subdivId;
+    delayModeBox.setSelectedId(std::clamp(rigState.delayMode.load(std::memory_order_relaxed), 0, 7) + 1, juce::dontSendNotification);
+    const int subdivId = std::clamp(rigState.delaySubdiv.load(std::memory_order_relaxed), 0, 16) + 1;
     delaySubdivBox.setSelectedId(subdivId, juce::dontSendNotification);
+    const int subdivBId = std::clamp(rigState.delaySubdivB.load(std::memory_order_relaxed), 0, 16) + 1;
+    delaySubdivBBox.setSelectedId(subdivBId, juce::dontSendNotification);
     updateDelayModeVisuals();
     setBpmValue(rigState.bpm.load(std::memory_order_relaxed));
     delayFdbkSlider.setValue(rigState.delayFeedback.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
     delayMixSlider.setValue(rigState.delayMix.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
-    delayModSlider.setValue(rigState.delayMod.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
+    delayModSlider.setValue(rigState.delaySpread.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
     delayLoCutSlider.setValue(rigState.delayLowCutHz.load(std::memory_order_relaxed), juce::dontSendNotification);
     delayHiCutSlider.setValue(rigState.delayHighCutHz.load(std::memory_order_relaxed), juce::dontSendNotification);
     delayDuckSlider.setValue(rigState.delayDucking.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
@@ -3337,13 +3474,13 @@ void MainComponent::syncUiFromRigState()
     // Reverb
     reverbEnableButton.setToggleState(rigState.reverbEnabled.load(std::memory_order_relaxed), juce::dontSendNotification);
     reverbTrailsButton.setToggleState(rigState.reverbTrails.load(std::memory_order_relaxed), juce::dontSendNotification);
-    reverbModeBox.setSelectedId(rigState.reverbMode.load(std::memory_order_relaxed) + 1, juce::dontSendNotification);
+    reverbModeBox.setSelectedId(std::clamp(rigState.reverbMode.load(std::memory_order_relaxed), 0, 5) + 1, juce::dontSendNotification);
     reverbFreezeButton.setFrozenVisual(rigState.reverbFreeze.load(std::memory_order_relaxed));
     updateReverbModeVisuals();
     reverbPreSlider.setValue(rigState.reverbPreDelayMs.load(std::memory_order_relaxed), juce::dontSendNotification);
     reverbDecaySlider.setValue(rigState.reverbDecay.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
     reverbToneSlider.setValue(rigState.reverbTone.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
-    reverbModSlider.setValue(rigState.reverbMod.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
+    reverbModSlider.setValue(rigState.reverbDrip.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
     reverbShimSlider.setValue(rigState.reverbShimmer.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
     reverbMixSlider.setValue(rigState.reverbMix.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
     reverbDuckSlider.setValue(rigState.reverbDucking.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
@@ -3623,40 +3760,301 @@ void MainComponent::configureFader(juce::Slider& slider,
     addAndMakeVisible(label);
 }
 
+void MainComponent::selectNamInBox(const juce::File& file)
+{
+    for (int i = 0; i < namFolderFiles.size(); ++i)
+    {
+        if (AssetLibrary::isSameFile(namFolderFiles[i], file))
+        {
+            namFileBox.setSelectedId(i + 2, juce::dontSendNotification);
+            return;
+        }
+    }
+    if (file.existsAsFile())
+        namFileBox.setText(AssetLibrary::getDisplayName(file, AssetType::Model), juce::dontSendNotification);
+    else
+        namFileBox.setSelectedId(1, juce::dontSendNotification);
+}
+
+void MainComponent::selectIrInBox(juce::ComboBox& box, const juce::File& file)
+{
+    for (int i = 0; i < irFolderFiles.size(); ++i)
+    {
+        if (AssetLibrary::isSameFile(irFolderFiles[i], file))
+        {
+            box.setSelectedId(i + 2, juce::dontSendNotification);
+            return;
+        }
+    }
+    if (file.existsAsFile())
+        box.setText(AssetLibrary::getDisplayName(file, AssetType::IR), juce::dontSendNotification);
+    else
+        box.setSelectedId(1, juce::dontSendNotification);
+}
+
+void MainComponent::showAssetStatusToast(const juce::String& message, bool isWarning)
+{
+    if (message.isEmpty())
+        return;
+    hudStatusLabel.setText(message, juce::dontSendNotification);
+    hudStatusLabel.setColour(juce::Label::textColourId,
+                             isWarning ? PixelPalette::bbGold : PixelPalette::ts8Glow);
+    midiStatusHoldTicks = 125; // hold banner for ~2.5 seconds at 50 Hz
+}
+
+void MainComponent::saveLastSessionState()
+{
+    if (restoringSession)
+        return;
+
+    LastSessionState s;
+    s.valid           = true;
+    s.bankIndex       = currentBankIndex;
+    s.presetIndex     = currentPresetIndex;
+    if (presetManager != nullptr)
+    {
+        const auto& banks = presetManager->getBanks();
+        if (currentBankIndex >= 0 && currentBankIndex < static_cast<int>(banks.size()))
+            s.bankName = banks[static_cast<size_t>(currentBankIndex)].name;
+        if (const auto* patch = presetManager->getPatch(currentBankIndex, currentPresetIndex))
+            s.presetName = patch->name;
+    }
+
+    s.ampMode         = rigState.ampMode.load(std::memory_order_relaxed);
+    s.ampBMode        = rigState.ampBMode.load(std::memory_order_relaxed);
+
+    const auto namA   = audioEngine.getAmpSection().getCurrentNamFile();
+    const auto namB   = audioEngine.getAmpSectionB().getCurrentNamFile();
+    if (namA.existsAsFile()) s.namAPath = AssetLibrary::toPortablePath(namA);
+    if (namB.existsAsFile()) s.namBPath = AssetLibrary::toPortablePath(namB);
+
+    s.cabUseCustomIr  = rigState.cabUseCustomIr.load(std::memory_order_relaxed);
+    s.cabUseCustomIrB = rigState.cabUseCustomIrB.load(std::memory_order_relaxed);
+
+    const auto irA    = audioEngine.getCabSection().getCurrentIrFile();
+    const auto irB    = audioEngine.getCabSection().getCurrentIrFileB();
+    if (s.cabUseCustomIr && irA.existsAsFile())  s.irAPath = AssetLibrary::toPortablePath(irA);
+    if (s.cabUseCustomIrB && irB.existsAsFile()) s.irBPath = AssetLibrary::toPortablePath(irB);
+
+    const auto trk    = audioEngine.getTrackPlayer().getCurrentTrackFile();
+    if (trk.existsAsFile()) s.trackPath = AssetLibrary::toPortablePath(trk);
+
+    AssetLibrary::saveLastSession(s);
+}
+
+void MainComponent::restoreLastSessionOnStartup()
+{
+    restoringSession = true;
+
+    const auto session = AssetLibrary::loadLastSession();
+
+    // 1. Restore last active bank & preset if available, else fall back to Bank 0 / Preset 0
+    int targetBank   = 0;
+    int targetPreset = 0;
+    if (session.valid && presetManager != nullptr)
+    {
+        const auto& banks = presetManager->getBanks();
+        if (session.bankName.isNotEmpty())
+        {
+            for (int i = 0; i < static_cast<int>(banks.size()); ++i)
+            {
+                if (banks[static_cast<size_t>(i)].name == session.bankName)
+                {
+                    targetBank = i;
+                    break;
+                }
+            }
+        }
+        else if (session.bankIndex >= 0 && session.bankIndex < static_cast<int>(banks.size()))
+        {
+            targetBank = session.bankIndex;
+        }
+
+        presetManager->selectBank(targetBank);
+        currentBankIndex = presetManager->getActiveBankIndex();
+        refreshBankList();
+        refreshPresetList();
+
+        const auto& patches = presetManager->getPresets();
+        if (session.presetName.isNotEmpty())
+        {
+            for (int i = 0; i < static_cast<int>(patches.size()); ++i)
+            {
+                if (patches[static_cast<size_t>(i)].name == session.presetName)
+                {
+                    targetPreset = i;
+                    break;
+                }
+            }
+        }
+        else if (session.presetIndex >= 0 && session.presetIndex < static_cast<int>(patches.size()))
+        {
+            targetPreset = session.presetIndex;
+        }
+    }
+
+    if (presetManager->getNumPresets() > 0)
+        loadPresetByIndex(std::clamp(targetPreset, 0, presetManager->getNumPresets() - 1));
+    else
+    {
+        updateAmpModeVisibility();
+        updateDelayModeVisuals();
+        updateReverbModeVisuals();
+    }
+
+    // 2. Overlay any unsaved session-imported NAM / IR / Track selections from last_session.json
+    if (session.valid)
+    {
+        juce::String missingMsg;
+
+        if (session.ampMode >= 0 && session.ampMode <= 4)
+            rigState.ampMode.store(session.ampMode, std::memory_order_relaxed);
+        if (session.ampBMode >= 0 && session.ampBMode <= 4)
+            rigState.ampBMode.store(session.ampBMode, std::memory_order_relaxed);
+
+        if (session.namAPath.isNotEmpty())
+        {
+            const auto res = AssetLibrary::resolveAssetPath(session.namAPath, AssetType::Model, true);
+            if (res.exists)
+            {
+                audioEngine.getAmpSection().loadNamFileAsync(res.file);
+                refreshNamFileList();
+                selectNamInBox(res.file);
+            }
+            else
+            {
+                namFileBox.setText(res.missingLabel, juce::dontSendNotification);
+                if (missingMsg.isEmpty()) missingMsg = res.missingLabel;
+            }
+        }
+
+        if (session.namBPath.isNotEmpty())
+        {
+            const auto resB = AssetLibrary::resolveAssetPath(session.namBPath, AssetType::Model, true);
+            if (resB.exists)
+                audioEngine.getAmpSectionB().loadNamFileAsync(resB.file);
+            else if (missingMsg.isEmpty())
+                missingMsg = resB.missingLabel;
+        }
+
+        if (session.cabUseCustomIr && session.irAPath.isNotEmpty())
+        {
+            const auto res = AssetLibrary::resolveAssetPath(session.irAPath, AssetType::IR, true);
+            if (res.exists)
+            {
+                rigState.cabUseCustomIr.store(true, std::memory_order_relaxed);
+                audioEngine.getCabSection().loadIrFile(res.file);
+                refreshIrFileList();
+                selectIrInBox(cabIrBox, res.file);
+            }
+            else
+            {
+                rigState.cabUseCustomIr.store(false, std::memory_order_relaxed);
+                audioEngine.getCabSection().selectBuiltInCab();
+                cabIrBox.setText(res.missingLabel, juce::dontSendNotification);
+                if (missingMsg.isEmpty()) missingMsg = res.missingLabel;
+            }
+        }
+        else if (!session.cabUseCustomIr && session.irAPath.isEmpty())
+        {
+            rigState.cabUseCustomIr.store(false, std::memory_order_relaxed);
+            audioEngine.getCabSection().selectBuiltInCab();
+            cabIrBox.setSelectedId(1, juce::dontSendNotification);
+        }
+
+        if (session.cabUseCustomIrB && session.irBPath.isNotEmpty())
+        {
+            const auto resB = AssetLibrary::resolveAssetPath(session.irBPath, AssetType::IR, true);
+            if (resB.exists)
+            {
+                rigState.cabUseCustomIrB.store(true, std::memory_order_relaxed);
+                audioEngine.getCabSection().loadIrFileB(resB.file);
+                refreshIrFileList();
+                selectIrInBox(cabIrBBox, resB.file);
+            }
+            else
+            {
+                rigState.cabUseCustomIrB.store(false, std::memory_order_relaxed);
+                audioEngine.getCabSection().clearIrB();
+                cabIrBBox.setText(resB.missingLabel, juce::dontSendNotification);
+                if (missingMsg.isEmpty()) missingMsg = resB.missingLabel;
+            }
+        }
+        else if (!session.cabUseCustomIrB && session.irBPath.isEmpty())
+        {
+            rigState.cabUseCustomIrB.store(false, std::memory_order_relaxed);
+            audioEngine.getCabSection().clearIrB();
+            cabIrBBox.setSelectedId(1, juce::dontSendNotification);
+        }
+
+        if (session.trackPath.isNotEmpty())
+        {
+            const auto resT = AssetLibrary::resolveAssetPath(session.trackPath, AssetType::Track, true);
+            if (resT.exists)
+                audioEngine.getTrackPlayer().loadTrackFileAsync(resT.file);
+            else if (missingMsg.isEmpty())
+                missingMsg = resT.missingLabel;
+        }
+
+        syncUiFromRigState();
+        if (chainEditorView != nullptr)
+        {
+            chainEditorView->refreshFromGraph();
+            chainEditorView->refreshAssetLists();
+        }
+        if (missingMsg.isNotEmpty())
+            showAssetStatusToast(missingMsg, true);
+    }
+
+    restoringSession = false;
+    saveLastSessionState();
+}
+
 void MainComponent::refreshNamFileList()
 {
-    namFolderFiles.clear();
-    AudioEngine::getModelsDirectory().findChildFiles(namFolderFiles, juce::File::findFiles, true, "*.nam");
-    namFolderFiles.sort();
+    namFolderFiles = AssetLibrary::scanLibraryFolder(AssetType::Model);
 
     namFileBox.clear(juce::dontSendNotification);
     namFileBox.addItem("-- NONE (MODELS/) --", 1);
-    int id = 2;
-    for (const auto& f : namFolderFiles)
-        namFileBox.addItem(f.getFileNameWithoutExtension(), id++);
-    namFileBox.setSelectedId(1, juce::dontSendNotification);
+    const auto curFile = audioEngine.getAmpSection().getCurrentNamFile();
+    int selId = 1;
+    for (int i = 0; i < namFolderFiles.size(); ++i)
+    {
+        namFileBox.addItem(AssetLibrary::getDisplayName(namFolderFiles[i], AssetType::Model), i + 2);
+        if (curFile.existsAsFile() && AssetLibrary::isSameFile(namFolderFiles[i], curFile))
+            selId = i + 2;
+    }
+    namFileBox.setSelectedId(selId, juce::dontSendNotification);
 }
 
 void MainComponent::refreshIrFileList()
 {
-    irFolderFiles.clear();
-    AudioEngine::getIrsDirectory().findChildFiles(irFolderFiles, juce::File::findFiles, true, "*.wav");
-    irFolderFiles.sort();
+    irFolderFiles = AssetLibrary::scanLibraryFolder(AssetType::IR);
 
     cabIrBox.clear(juce::dontSendNotification);
     cabIrBox.addItem("2X12 ALNICO BLUE", 1);
     cabIrBBox.clear(juce::dontSendNotification);
     cabIrBBox.addItem("-- EMPTY (SLOT B) --", 1);
-    int id = 2;
-    for (const auto& f : irFolderFiles)
+
+    const auto curIrA = audioEngine.getCabSection().getCurrentIrFile();
+    const auto curIrB = audioEngine.getCabSection().getCurrentIrFileB();
+    const bool hasA   = audioEngine.getCabSection().hasCustomIrLoaded();
+    const bool hasB   = audioEngine.getCabSection().hasCustomIrBLoaded();
+    int selA = 1;
+    int selB = 1;
+
+    for (int i = 0; i < irFolderFiles.size(); ++i)
     {
-        const auto name = f.getFileNameWithoutExtension();
-        cabIrBox.addItem(name, id);
-        cabIrBBox.addItem(name, id);
-        ++id;
+        const auto name = AssetLibrary::getDisplayName(irFolderFiles[i], AssetType::IR);
+        cabIrBox.addItem(name, i + 2);
+        cabIrBBox.addItem(name, i + 2);
+        if (hasA && curIrA.existsAsFile() && AssetLibrary::isSameFile(irFolderFiles[i], curIrA))
+            selA = i + 2;
+        if (hasB && curIrB.existsAsFile() && AssetLibrary::isSameFile(irFolderFiles[i], curIrB))
+            selB = i + 2;
     }
-    cabIrBox.setSelectedId(1, juce::dontSendNotification);
-    cabIrBBox.setSelectedId(1, juce::dontSendNotification);
+    cabIrBox.setSelectedId(selA, juce::dontSendNotification);
+    cabIrBBox.setSelectedId(selB, juce::dontSendNotification);
 }
 
 void MainComponent::updateCabTabVisibility()
@@ -3916,7 +4314,11 @@ void MainComponent::toggleStudioDeckWindow()
         };
 
         studioDeckWindow = std::make_unique<StudioFloatingWindow>("LanternRig - Studio & Practice Suite (Looper / Track / Click)", nullptr);
-        auto* content = new StudioSuiteDialog(pixelAssets, audioEngine, rigState, [this] { pushTrackMetaToRemote(); });
+        auto* content = new StudioSuiteDialog(pixelAssets, audioEngine, rigState, [this]
+        {
+            pushTrackMetaToRemote();
+            saveLastSessionState();
+        });
         content->setLookAndFeel(&pixelLnf);
         studioDeckWindow->setContentOwned(content, true);
         studioDeckWindow->setResizable(true, true);
@@ -3932,13 +4334,11 @@ void MainComponent::pushTrackMetaToRemote()
     if (webRemote == nullptr)
         return;
 
-    juce::Array<juce::File> files;
-    AudioEngine::getTracksDirectory().findChildFiles(files, juce::File::findFiles, true, "*.mp3;*.wav;*.flac;*.ogg;*.aiff");
-    files.sort();
+    const auto files = AssetLibrary::scanLibraryFolder(AssetType::Track);
     std::vector<juce::String> names;
     names.reserve(static_cast<size_t>(files.size()));
     for (const auto& f : files)
-        names.push_back(f.getFileNameWithoutExtension());
+        names.push_back(AssetLibrary::getDisplayName(f, AssetType::Track));
 
     webRemote->updateTrackMetadata(names, audioEngine.getTrackPlayer().getTrackName());
 }
@@ -3983,15 +4383,27 @@ void MainComponent::browseIrFileB()
     activeFileChooser->launchAsync(chooserFlags, [this](const juce::FileChooser& chooser)
     {
         const auto file = chooser.getResult();
-        if (file.existsAsFile())
+        if (!file.existsAsFile())
+            return;
+
+        lastIrDir = file.getParentDirectory();
+        const auto imported = AssetLibrary::importAssetToLibrary(file, AssetType::IR);
+        if (!imported.success || !imported.managedFile.existsAsFile())
         {
-            lastIrDir = file.getParentDirectory();
-            audioEngine.getCabSection().loadIrFileB(file);
-            rigState.cabUseCustomIrB.store(true, std::memory_order_relaxed);
-            cabIrBBox.setText(file.getFileNameWithoutExtension(), juce::dontSendNotification);
-            cabViewingSlotB = true;
-            updateCabTabVisibility();
+            showAssetStatusToast(imported.statusMessage, true);
+            return;
         }
+
+        audioEngine.getCabSection().loadIrFileB(imported.managedFile);
+        rigState.cabUseCustomIrB.store(true, std::memory_order_relaxed);
+        refreshIrFileList();
+        selectIrInBox(cabIrBBox, imported.managedFile);
+        if (chainEditorView != nullptr)
+            chainEditorView->refreshAssetLists();
+        cabViewingSlotB = true;
+        updateCabTabVisibility();
+        saveLastSessionState();
+        showAssetStatusToast(imported.statusMessage, false);
     });
 }
 
@@ -4020,13 +4432,25 @@ void MainComponent::browseNamFile()
     activeFileChooser->launchAsync(chooserFlags, [this](const juce::FileChooser& chooser)
     {
         const auto file = chooser.getResult();
-        if (file.existsAsFile())
+        if (!file.existsAsFile())
+            return;
+
+        lastNamDir = file.getParentDirectory();
+        const auto imported = AssetLibrary::importAssetToLibrary(file, AssetType::Model);
+        if (!imported.success || !imported.managedFile.existsAsFile())
         {
-            lastNamDir = file.getParentDirectory();
-            audioEngine.getAmpSection().loadNamFileAsync(file);
-            selectAmpMode(0);
-            namFileBox.setText(file.getFileNameWithoutExtension(), juce::dontSendNotification);
+            showAssetStatusToast(imported.statusMessage, true);
+            return;
         }
+
+        audioEngine.getAmpSection().loadNamFileAsync(imported.managedFile);
+        selectAmpMode(0);
+        refreshNamFileList();
+        selectNamInBox(imported.managedFile);
+        if (chainEditorView != nullptr)
+            chainEditorView->refreshAssetLists();
+        saveLastSessionState();
+        showAssetStatusToast(imported.statusMessage, false);
     });
 }
 
@@ -4038,13 +4462,25 @@ void MainComponent::browseIrFile()
     activeFileChooser->launchAsync(chooserFlags, [this](const juce::FileChooser& chooser)
     {
         const auto file = chooser.getResult();
-        if (file.existsAsFile())
+        if (!file.existsAsFile())
+            return;
+
+        lastIrDir = file.getParentDirectory();
+        const auto imported = AssetLibrary::importAssetToLibrary(file, AssetType::IR);
+        if (!imported.success || !imported.managedFile.existsAsFile())
         {
-            lastIrDir = file.getParentDirectory();
-            audioEngine.getCabSection().loadIrFile(file);
-            rigState.cabUseCustomIr.store(true, std::memory_order_relaxed);
-            cabIrBox.setText(file.getFileNameWithoutExtension(), juce::dontSendNotification);
+            showAssetStatusToast(imported.statusMessage, true);
+            return;
         }
+
+        audioEngine.getCabSection().loadIrFile(imported.managedFile);
+        rigState.cabUseCustomIr.store(true, std::memory_order_relaxed);
+        refreshIrFileList();
+        selectIrInBox(cabIrBox, imported.managedFile);
+        if (chainEditorView != nullptr)
+            chainEditorView->refreshAssetLists();
+        saveLastSessionState();
+        showAssetStatusToast(imported.statusMessage, false);
     });
 }
 
@@ -4120,26 +4556,27 @@ void MainComponent::updateAmpModeVisibility()
 
 void MainComponent::updateDelayModeVisuals()
 {
-    const bool isDualMode = (rigState.delayMode.load(std::memory_order_relaxed) == static_cast<int>(DelayMode::DualWorship));
-    delaySubdivBox.setEnabled(!isDualMode);
-    delaySubdivBox.setAlpha(isDualMode ? 0.72f : 1.0f);
-    if (isDualMode)
-    {
-        delaySubdivBox.setSelectedId(4, juce::dontSendNotification);
-        delaySubdivBox.setTooltip("Locked to L = 1/4 + R = Dotted 1/8 in Dual Worship mode");
-    }
-    else
-    {
-        delaySubdivBox.setTooltip("Delay Subdivision (select 1/4+.1/8 for Dual Worship rhythm)");
-    }
+    const auto mode = static_cast<DelayMode>(std::clamp(rigState.delayMode.load(std::memory_order_relaxed), 0, 7));
+    const bool usesB = (mode == DelayMode::DualStereo || mode == DelayMode::PingPong || mode == DelayMode::MultiHead);
+    delaySubdivBox.setEnabled(true);
+    delaySubdivBox.setAlpha(1.0f);
+    delaySubdivBox.setTooltip("Delay Line A Subdivision (Left / Primary — 17 rhythmic figures)");
+    delaySubdivBBox.setEnabled(usesB);
+    delaySubdivBBox.setAlpha(usesB ? 1.0f : 0.38f);
+    delaySubdivBBox.setTooltip("Delay Line B Subdivision (Right / Secondary — active in Dual Stereo, Ping-Pong & Multi-Head)");
 }
 
 void MainComponent::updateReverbModeVisuals()
 {
-    const bool isShimmer = (rigState.reverbMode.load(std::memory_order_relaxed) == static_cast<int>(ReverbMode::Shimmer));
+    const int mode       = rigState.reverbMode.load(std::memory_order_relaxed);
+    const bool isShimmer = (mode == static_cast<int>(ReverbMode::Shimmer));
+    const bool isSpring  = (mode == static_cast<int>(ReverbMode::Spring));
     reverbShimSlider.setAlpha(isShimmer ? 1.0f : 0.36f);
     reverbShimLabel.setColour(juce::Label::textColourId,
                               isShimmer ? PixelPalette::reverbStar : PixelPalette::textMuted.withAlpha(0.55f));
+    reverbModSlider.setAlpha(isSpring ? 1.0f : 0.36f);
+    reverbModLabel.setColour(juce::Label::textColourId,
+                             isSpring ? PixelPalette::reverbStar : PixelPalette::textMuted.withAlpha(0.55f));
 }
 
 void MainComponent::timerCallback()
@@ -4908,26 +5345,33 @@ void MainComponent::resized()
     placeKnob(ik2.removeFromLeft(ik2.getWidth() / 2), gateHoldLabel, gateHoldSlider);
     placeKnob(ik2, gateReleaseLabel, gateReleaseSlider);
 
-    // 1C. Parallel Compressor Card Controls
+    // 1C. Parallel Compressor Card Controls (4-Topology TYPE + AUTO + 3x2 Knobs + GR Bar)
     auto cmpArea = compCardBounds.reduced(7, 8);
     auto cmpHeader = cmpArea.removeFromTop(34);
     compEnableButton.setBounds(cmpHeader.removeFromRight(42).reduced(0, 6));
+    cmpArea.removeFromTop(2);
+
+    auto cmpTypeRow = cmpArea.removeFromTop(22);
+    compAutoRelButton.setBounds(cmpTypeRow.removeFromRight(54));
+    cmpTypeRow.removeFromRight(4);
+    compTypeBox.setBounds(cmpTypeRow);
     cmpArea.removeFromTop(4);
 
     auto cGrRow = cmpArea.removeFromBottom(24);
     compGrLabel.setBounds(cGrRow.removeFromTop(11));
     compGrBar.setBounds(cGrRow.reduced(0, 1));
-    cmpArea.removeFromBottom(3);
+    cmpArea.removeFromBottom(2);
 
     const int cmpRowH = cmpArea.getHeight() / 2;
     auto ckRow1 = cmpArea.removeFromTop(cmpRowH);
     auto ckRow2 = cmpArea;
     const int cColW = ckRow1.getWidth() / 3;
     placeKnob(ckRow1.removeFromLeft(cColW), compSustainLabel, compSustainSlider);
-    placeKnob(ckRow1.removeFromLeft(cColW), compAttackLabel, compAttackSlider);
-    placeKnob(ckRow1, compToneLabel, compToneSlider);
-    placeKnob(ckRow2.removeFromLeft(ckRow2.getWidth() / 2), compBlendLabel, compBlendSlider);
-    placeKnob(ckRow2, compLevelLabel, compLevelSlider);
+    placeKnob(ckRow1.removeFromLeft(cColW), compAttackLabel,  compAttackSlider);
+    placeKnob(ckRow1,                       compReleaseLabel, compReleaseSlider);
+    placeKnob(ckRow2.removeFromLeft(cColW), compToneLabel,    compToneSlider);
+    placeKnob(ckRow2.removeFromLeft(cColW), compBlendLabel,   compBlendSlider);
+    placeKnob(ckRow2,                       compLevelLabel,   compLevelSlider);
 
     // 2A. POG Card Controls
     auto pogArea = pogCardBounds.reduced(8, 8);
@@ -5182,9 +5626,13 @@ void MainComponent::resized()
     delArea.removeFromTop(3);
 
     auto delSelectors = delArea.removeFromTop(22);
-    delayModeBox.setBounds(delSelectors.removeFromLeft(delSelectors.getWidth() / 2 - 2));
-    delSelectors.removeFromLeft(4);
-    delaySubdivBox.setBounds(delSelectors);
+    const int modeW = std::max(72, static_cast<int>(delSelectors.getWidth() * 0.40f));
+    delayModeBox.setBounds(delSelectors.removeFromLeft(modeW));
+    delSelectors.removeFromLeft(3);
+    const int subAW = (delSelectors.getWidth() - 3) / 2;
+    delaySubdivBox.setBounds(delSelectors.removeFromLeft(subAW));
+    delSelectors.removeFromLeft(3);
+    delaySubdivBBox.setBounds(delSelectors);
     delArea.removeFromTop(3);
 
     auto delDuckRow = delArea.removeFromTop(18);

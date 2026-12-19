@@ -100,8 +100,8 @@ struct ChainTopology
     bool moveNodeToParallelWith(ChainNodeType dragged, ChainNodeType targetNode, bool dropOnBottom) noexcept;
     void syncDriveOrder(bool bbFirst) noexcept;
 
-    // Factory chain templates
-    static ChainTopology makeDefaultSeries(bool bbFirst = false) noexcept;
+    // Factory chain templates (default: OD 1 [BB] -> OD 2 [TS8] -> AMP)
+    static ChainTopology makeDefaultSeries(bool bbFirst = true) noexcept;
     static ChainTopology makeDualAmpStereo() noexcept;
     static ChainTopology makeParallelAmbience() noexcept;
     static ChainTopology makeReferenceMultiSplit() noexcept;

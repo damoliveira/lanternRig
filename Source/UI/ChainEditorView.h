@@ -39,6 +39,8 @@ public:
     };
 
     std::function<void()>               onRigEdited;
+    std::function<void()>               onAssetChanged;
+    std::function<void(const juce::String&, bool)> onAssetStatus;
     std::function<void(int)>            onSelectScene;
     std::function<void()>               onTapTempo;
     std::function<void()>               onToggleTuner;
@@ -230,6 +232,7 @@ public:
             }
             syncInspectorHeader();
             notifyEdited();
+            if (onAssetChanged) onAssetChanged();
             repaint();
         };
         addChildComponent(cabIrCombo);
@@ -244,19 +247,27 @@ public:
                 {
                     const auto f = fc.getResult();
                     if (!f.existsAsFile()) return;
+                    const auto imported = AssetLibrary::importAssetToLibrary(f, AssetType::IR);
+                    if (!imported.success || !imported.managedFile.existsAsFile())
+                    {
+                        if (onAssetStatus) onAssetStatus(imported.statusMessage, true);
+                        return;
+                    }
                     if (cabEditingSlotB)
                     {
                         rigState.cabUseCustomIrB.store(true, std::memory_order_relaxed);
-                        audioEngine.getCabSection().loadIrFileB(f);
+                        audioEngine.getCabSection().loadIrFileB(imported.managedFile);
                     }
                     else
                     {
                         rigState.cabUseCustomIr.store(true, std::memory_order_relaxed);
-                        audioEngine.getCabSection().loadIrFile(f);
+                        audioEngine.getCabSection().loadIrFile(imported.managedFile);
                     }
                     refreshCabIrList();
                     syncInspectorHeader();
                     notifyEdited();
+                    if (onAssetChanged) onAssetChanged();
+                    if (onAssetStatus)  onAssetStatus(imported.statusMessage, false);
                     repaint();
                 });
         });
@@ -281,12 +292,15 @@ public:
             refreshCabIrList();
             syncInspectorHeader();
             notifyEdited();
+            if (onAssetChanged) onAssetChanged();
             repaint();
         });
 
         // Realistic Studio Hardware Amp Head Centerpiece (serves both Amp A & Amp B!)
         realisticAmpView = std::make_unique<RealisticAmpHeadView>(assets, audioEngine, rigState, AmpSlotId::AmpA);
-        realisticAmpView->onStateEdited = [this] { notifyEdited(); syncInspectorHeader(); repaint(canvasBounds); };
+        realisticAmpView->onStateEdited  = [this] { notifyEdited(); syncInspectorHeader(); repaint(canvasBounds); };
+        realisticAmpView->onAssetChanged = [this] { if (onAssetChanged) onAssetChanged(); };
+        realisticAmpView->onAssetStatus  = [this](const juce::String& msg, bool isWarn) { if (onAssetStatus) onAssetStatus(msg, isWarn); };
         addChildComponent(*realisticAmpView);
 
         refreshFromGraph();
@@ -315,6 +329,13 @@ public:
         repaint();
     }
 
+    void refreshAssetLists()
+    {
+        refreshCabIrList();
+        if (realisticAmpView != nullptr)
+            realisticAmpView->refreshAssetList();
+    }
+
     void syncInspectorValues()
     {
         if (realisticAmpView != nullptr && realisticAmpView->isVisible())
@@ -330,6 +351,15 @@ public:
         // Live telemetry for realistic amp head & curved chain canvas (UnifiedFootswitchDock owns the bottom tuner!)
         if (realisticAmpView != nullptr && realisticAmpView->isVisible())
             realisticAmpView->updateLiveTelemetry(frameCounter);
+
+        if (selectionKind == SelectionKind::Node && selectedNode == ChainNodeType::Comp && (frameCounter % 2u) == 0u)
+        {
+            const int t = std::clamp(rigState.compType.load(std::memory_order_relaxed), 0, 3);
+            static const char* kCompNames[4] = { "DYNA / OTA", "OPTICAL", "1176 FET", "VCA STUDIO" };
+            const float gr = rigState.compReductionDb.load(std::memory_order_relaxed);
+            inspTitleLabel.setText(juce::String(kCompNames[t]) + "  |  COMP GR: " + juce::String(gr, 1) + " dB",
+                                   juce::dontSendNotification);
+        }
 
         if ((frameCounter % 4u) == 0u)
             repaint(canvasBounds);
@@ -820,8 +850,15 @@ private:
             return isB ? (base + " 2") : base;
         };
 
+        auto odLabel = [](int modelInt) -> juce::String
+        {
+            return (modelInt == static_cast<int>(OdModel::Ts8)) ? "OD: TS8" : "OD: BB";
+        };
+
         switch (node)
         {
+            case ChainNodeType::Bb:   return odLabel(rigState.od1Model.load(std::memory_order_relaxed));
+            case ChainNodeType::Ts8:  return odLabel(rigState.od2Model.load(std::memory_order_relaxed));
             case ChainNodeType::Mod:  return modLabel(rigState.modMode.load(std::memory_order_relaxed));
             case ChainNodeType::Mod2: return modLabel(rigState.mod2Mode.load(std::memory_order_relaxed));
             case ChainNodeType::AmpA: return ampLabel(rigState.ampMode.load(std::memory_order_relaxed), false);
@@ -853,8 +890,12 @@ private:
             case ChainNodeType::Pog:       return juce::Colour(0xFF9333EA);
             case ChainNodeType::Whammy:    return juce::Colour(0xFFEF4444);
             case ChainNodeType::Wah:       return juce::Colour(0xFFEC4899);
-            case ChainNodeType::Ts8:       return juce::Colour(0xFF4CC854); // Reference TS9 Green
-            case ChainNodeType::Bb:        return juce::Colour(0xFFEAB308);
+            case ChainNodeType::Ts8:
+                return (rigState.od2Model.load(std::memory_order_relaxed) == static_cast<int>(OdModel::Ts8))
+                    ? juce::Colour(0xFF4CC854) : juce::Colour(0xFFEAB308);
+            case ChainNodeType::Bb:
+                return (rigState.od1Model.load(std::memory_order_relaxed) == static_cast<int>(OdModel::Ts8))
+                    ? juce::Colour(0xFF4CC854) : juce::Colour(0xFFEAB308);
             case ChainNodeType::SoloBoost: return juce::Colour(0xFFF59E0B);
             case ChainNodeType::Mod:       return modCol(rigState.modMode.load(std::memory_order_relaxed));
             case ChainNodeType::Mod2:      return modCol(rigState.mod2Mode.load(std::memory_order_relaxed));
@@ -879,7 +920,7 @@ private:
                 return 3;
             case ChainNodeType::Comp:
                 outVals[0] = rigState.compSustain.load();
-                outVals[1] = norm(rigState.compAttackMs.load(), 1.0f, 60.0f);
+                outVals[1] = norm(rigState.compAttackMs.load(), 0.1f, 80.0f);
                 outVals[2] = rigState.compBlend.load();
                 return 3;
             case ChainNodeType::Transpose:
@@ -902,16 +943,31 @@ private:
                 outVals[2] = rigState.wahMix.load();
                 return 3;
             case ChainNodeType::Ts8:
-                outVals[0] = rigState.ts8Drive.load();
-                outVals[1] = rigState.ts8Tone.load();
-                outVals[2] = rigState.ts8Level.load();
-                return 3;
-            case ChainNodeType::Bb:
-                outVals[0] = rigState.bbGain.load();
-                outVals[1] = rigState.bbVolume.load();
-                outVals[2] = norm(rigState.bbBassDb.load(), -15.0f, 15.0f);
-                outVals[3] = norm(rigState.bbTrebleDb.load(), -15.0f, 15.0f);
+                if (rigState.od2Model.load() == static_cast<int>(OdModel::Ts8))
+                {
+                    outVals[0] = rigState.ts8Drive.load();
+                    outVals[1] = rigState.ts8Tone.load();
+                    outVals[2] = rigState.ts8Level.load();
+                    return 3;
+                }
+                outVals[0] = rigState.od2BbGain.load();
+                outVals[1] = rigState.od2BbVolume.load();
+                outVals[2] = norm(rigState.od2BbBassDb.load(), -15.0f, 15.0f);
+                outVals[3] = norm(rigState.od2BbTrebleDb.load(), -15.0f, 15.0f);
                 return 4;
+            case ChainNodeType::Bb:
+                if (rigState.od1Model.load() == static_cast<int>(OdModel::Bb))
+                {
+                    outVals[0] = rigState.bbGain.load();
+                    outVals[1] = rigState.bbVolume.load();
+                    outVals[2] = norm(rigState.bbBassDb.load(), -15.0f, 15.0f);
+                    outVals[3] = norm(rigState.bbTrebleDb.load(), -15.0f, 15.0f);
+                    return 4;
+                }
+                outVals[0] = rigState.od1Ts8Drive.load();
+                outVals[1] = rigState.od1Ts8Tone.load();
+                outVals[2] = rigState.od1Ts8Level.load();
+                return 3;
             case ChainNodeType::SoloBoost:
                 outVals[0] = norm(rigState.soloBoostDb.load(), 0.0f, 6.0f);
                 outVals[1] = 0.7f;
@@ -942,14 +998,14 @@ private:
             case ChainNodeType::Delay:
                 outVals[0] = rigState.delayFeedback.load();
                 outVals[1] = rigState.delayMix.load();
-                outVals[2] = rigState.delayMod.load();
-                outVals[3] = norm(rigState.delayHighCutHz.load(), 1200.0f, 16000.0f);
+                outVals[2] = rigState.delaySpread.load();
+                outVals[3] = norm(rigState.delayHighCutHz.load(), 1500.0f, 16000.0f);
                 return 4;
             case ChainNodeType::Delay2:
                 outVals[0] = rigState.delay2Feedback.load();
                 outVals[1] = rigState.delay2Mix.load();
-                outVals[2] = rigState.delay2Mod.load();
-                outVals[3] = norm(rigState.delay2HighCutHz.load(), 1200.0f, 16000.0f);
+                outVals[2] = rigState.delay2Spread.load();
+                outVals[3] = norm(rigState.delay2HighCutHz.load(), 1500.0f, 16000.0f);
                 return 4;
             case ChainNodeType::Reverb:
                 outVals[0] = rigState.reverbDecay.load();
@@ -990,7 +1046,7 @@ private:
 
         addCategory("Dynamics",    { ChainNodeType::Gate, ChainNodeType::Comp });
         addCategory("Pitch & Wah", { ChainNodeType::Transpose, ChainNodeType::Pog, ChainNodeType::Whammy, ChainNodeType::Wah });
-        addCategory("Drives",      { ChainNodeType::Ts8, ChainNodeType::Bb, ChainNodeType::SoloBoost });
+        addCategory("OD (Overdrive)", { ChainNodeType::Bb, ChainNodeType::Ts8, ChainNodeType::SoloBoost });
         addCategory("Amps",        { ChainNodeType::AmpA, ChainNodeType::AmpB });
         addCategory("Cab IR",      { ChainNodeType::CabA, ChainNodeType::CabB });
         addCategory("Modulation",  { ChainNodeType::Mod, ChainNodeType::Mod2 });
@@ -1702,6 +1758,26 @@ private:
             inspTitleLabel.setText(audioEngine.getCabSection().getIrStatusText(), juce::dontSendNotification);
             inspTitleLabel.setColour(juce::Label::textColourId, PixelPalette::textPrimary);
         }
+        else if (selectedNode == ChainNodeType::Comp)
+        {
+            const int t = std::clamp(rigState.compType.load(std::memory_order_relaxed), 0, 3);
+            static const char* kCompNames[4] = { "DYNA / OTA", "OPTICAL", "1176 FET", "VCA STUDIO" };
+            const float gr = rigState.compReductionDb.load(std::memory_order_relaxed);
+            inspCatLabel.setText("COMPRESSOR", juce::dontSendNotification);
+            inspTitleLabel.setText(juce::String(kCompNames[t]) + "  |  COMP GR: " + juce::String(gr, 1) + " dB",
+                                   juce::dontSendNotification);
+            inspTitleLabel.setColour(juce::Label::textColourId, PixelPalette::compSkyBlue);
+        }
+        else if (selectedNode == ChainNodeType::Bb || selectedNode == ChainNodeType::Ts8)
+        {
+            const bool isOd1 = (selectedNode == ChainNodeType::Bb);
+            const int m = std::clamp((isOd1 ? rigState.od1Model : rigState.od2Model).load(std::memory_order_relaxed), 0, 1);
+            inspCatLabel.setText("OD (OVERDRIVE)", juce::dontSendNotification);
+            inspTitleLabel.setText(juce::String(isOd1 ? "OD 1: " : "OD 2: ")
+                                   + (m == static_cast<int>(OdModel::Ts8) ? "TS8 Tube Drive" : "BB Preamp"),
+                                   juce::dontSendNotification);
+            inspTitleLabel.setColour(juce::Label::textColourId, getPedalBodyColour(selectedNode));
+        }
         else
         {
             inspCatLabel.setText("PEDAL / EFEITO", juce::dontSendNotification);
@@ -1745,14 +1821,9 @@ private:
     void refreshCabIrList()
     {
         scannedIrFiles.clear();
-        const auto dir = AudioEngine::getIrsDirectory();
-        if (dir.isDirectory())
-        {
-            auto files = dir.findChildFiles(juce::File::findFiles, true, "*.wav");
-            files.sort();
-            for (const auto& f : files)
-                scannedIrFiles.push_back(f);
-        }
+        const auto files = AssetLibrary::scanLibraryFolder(AssetType::IR);
+        for (const auto& f : files)
+            scannedIrFiles.push_back(f);
 
         const auto curFile = cabEditingSlotB
             ? audioEngine.getCabSection().getCurrentIrFileB()
@@ -1765,7 +1836,7 @@ private:
         if (curLoaded && curFile.existsAsFile())
         {
             const bool found = std::any_of(scannedIrFiles.begin(), scannedIrFiles.end(),
-                                           [&curFile](const juce::File& f) { return f == curFile; });
+                                           [&curFile](const juce::File& f) { return AssetLibrary::isSameFile(f, curFile); });
             if (!found)
                 scannedIrFiles.insert(scannedIrFiles.begin(), curFile);
         }
@@ -1777,8 +1848,8 @@ private:
         for (int i = 0; i < static_cast<int>(scannedIrFiles.size()); ++i)
         {
             const auto& f = scannedIrFiles[static_cast<size_t>(i)];
-            cabIrCombo.addItem(f.getFileNameWithoutExtension(), i + 2);
-            if (curLoaded && f == curFile)
+            cabIrCombo.addItem(AssetLibrary::getDisplayName(f, AssetType::IR), i + 2);
+            if (curLoaded && AssetLibrary::isSameFile(f, curFile))
                 selId = i + 2;
         }
         cabIrCombo.setSelectedId(selId, juce::dontSendNotification);
@@ -1789,6 +1860,8 @@ private:
         genericKnobs.clear();
         genericLabels.clear();
         genericButtons.clear();
+        genericCombos.clear();
+        genericComboLabels.clear();
         setCabIrBarVisible(false);
     }
 
@@ -1837,6 +1910,34 @@ private:
         };
         addAndMakeVisible(*btn);
         genericButtons.push_back(std::move(btn));
+    }
+
+    void addComboBox(const juce::String& labelTxt, const juce::StringArray& items, int activeIdx, std::function<void(int)> cb)
+    {
+        auto lbl = std::make_unique<juce::Label>("", labelTxt);
+        lbl->setFont(assets.makeFont(10.5f, true));
+        lbl->setColour(juce::Label::textColourId, PixelPalette::textSecondary);
+        lbl->setJustificationType(juce::Justification::centredRight);
+        addAndMakeVisible(*lbl);
+        genericComboLabels.push_back(std::move(lbl));
+
+        auto box = std::make_unique<juce::ComboBox>();
+        for (int i = 0; i < items.size(); ++i)
+            box->addItem(items[i], i + 1);
+        box->setSelectedId(std::clamp(activeIdx, 0, std::max(0, items.size() - 1)) + 1, juce::dontSendNotification);
+        box->setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xFF0E1B17));
+        box->setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
+        box->setColour(juce::ComboBox::outlineColourId, PixelPalette::delayTeal.withAlpha(0.75f));
+        box->onChange = [this, b = box.get(), f = std::move(cb)]
+        {
+            const int idx = std::max(0, b->getSelectedId() - 1);
+            f(idx);
+            notifyEdited();
+            rebuildInspectorControls();
+            repaint(canvasBounds);
+        };
+        addAndMakeVisible(*box);
+        genericCombos.push_back(std::move(box));
     }
 
     void addModeRow(const std::vector<juce::String>& names, int activeIdx, std::function<void(int)> cb)
@@ -1923,16 +2024,23 @@ private:
                 break;
 
             case ChainNodeType::Comp:
-                addKnob("SUSTAIN", 0.0, 100.0, rigState.compSustain.load() * 100.0, 45.0, "%", 0, acc,
+                addModeRow({ "DYNA / OTA", "OPTICAL", "1176 FET", "VCA STUDIO" },
+                           std::clamp(rigState.compType.load(), 0, 3),
+                           [this](int m) { rigState.compType.store(m, std::memory_order_relaxed); syncInspectorHeader(); });
+                addKnob("SUST / COMP", 0.0, 100.0, rigState.compSustain.load() * 100.0, 45.0, "%", 0, acc,
                         [this](float v) { rigState.compSustain.store(v * 0.01f, std::memory_order_relaxed); });
-                addKnob("ATTACK", 1.0, 60.0, rigState.compAttackMs.load(), 15.0, " ms", 0, acc,
+                addKnob("ATTACK", 0.1, 80.0, rigState.compAttackMs.load(), 15.0, " ms", 1, acc,
                         [this](float v) { rigState.compAttackMs.store(v, std::memory_order_relaxed); });
+                addKnob("RELEASE", 30.0, 800.0, rigState.compReleaseMs.load(), 140.0, " ms", 0, acc,
+                        [this](float v) { rigState.compReleaseMs.store(v, std::memory_order_relaxed); });
                 addKnob("TONE", -6.0, 6.0, rigState.compToneDb.load(), 0.0, " dB", 1, acc,
                         [this](float v) { rigState.compToneDb.store(v, std::memory_order_relaxed); });
                 addKnob("BLEND", 0.0, 100.0, rigState.compBlend.load() * 100.0, 65.0, "%", 0, acc,
                         [this](float v) { rigState.compBlend.store(v * 0.01f, std::memory_order_relaxed); });
                 addKnob("LEVEL", -12.0, 18.0, rigState.compLevelDb.load(), 0.0, " dB", 1, acc,
                         [this](float v) { rigState.compLevelDb.store(v, std::memory_order_relaxed); });
+                addToggleBtn("AUTO REL", rigState.compAutoRelease.load(),
+                             [this](bool on) { rigState.compAutoRelease.store(on, std::memory_order_relaxed); });
                 break;
 
             case ChainNodeType::Transpose:
@@ -1975,25 +2083,81 @@ private:
                         [this](float v) { rigState.wahMix.store(v * 0.01f, std::memory_order_relaxed); });
                 break;
 
-            case ChainNodeType::Ts8:
-                addKnob("DRIVE", 0.0, 100.0, rigState.ts8Drive.load() * 100.0, 35.0, "%", 0, acc,
-                        [this](float v) { rigState.ts8Drive.store(v * 0.01f, std::memory_order_relaxed); });
-                addKnob("TONE", 0.0, 100.0, rigState.ts8Tone.load() * 100.0, 55.0, "%", 0, acc,
-                        [this](float v) { rigState.ts8Tone.store(v * 0.01f, std::memory_order_relaxed); });
-                addKnob("LEVEL", 0.0, 100.0, rigState.ts8Level.load() * 100.0, 60.0, "%", 0, acc,
-                        [this](float v) { rigState.ts8Level.store(v * 0.01f, std::memory_order_relaxed); });
-                break;
-
             case ChainNodeType::Bb:
-                addKnob("GAIN", 0.0, 100.0, rigState.bbGain.load() * 100.0, 30.0, "%", 0, acc,
-                        [this](float v) { rigState.bbGain.store(v * 0.01f, std::memory_order_relaxed); });
-                addKnob("VOLUME", 0.0, 100.0, rigState.bbVolume.load() * 100.0, 58.0, "%", 0, acc,
-                        [this](float v) { rigState.bbVolume.store(v * 0.01f, std::memory_order_relaxed); });
-                addKnob("BASS", -15.0, 15.0, rigState.bbBassDb.load(), 1.5, " dB", 1, acc,
-                        [this](float v) { rigState.bbBassDb.store(v, std::memory_order_relaxed); });
-                addKnob("TREBLE", -15.0, 15.0, rigState.bbTrebleDb.load(), 2.0, " dB", 1, acc,
-                        [this](float v) { rigState.bbTrebleDb.store(v, std::memory_order_relaxed); });
+            case ChainNodeType::Ts8:
+            {
+                const bool isOd1 = (selectedNode == ChainNodeType::Bb);
+                const int activeModel = std::clamp((isOd1 ? rigState.od1Model : rigState.od2Model).load(), 0, 1);
+
+                addModeRow({ "TS8", "BB" }, activeModel, [this, isOd1](int m)
+                {
+                    if (isOd1)
+                    {
+                        rigState.od1Model.store(m, std::memory_order_relaxed);
+                        if (m == static_cast<int>(OdModel::Ts8))
+                        {
+                            rigState.od1Ts8Drive.store(0.00f, std::memory_order_relaxed);
+                            rigState.od1Ts8Tone.store(0.50f,  std::memory_order_relaxed);
+                            rigState.od1Ts8Level.store(1.00f, std::memory_order_relaxed);
+                        }
+                        else
+                        {
+                            rigState.bbGain.store(0.50f,     std::memory_order_relaxed);
+                            rigState.bbVolume.store(0.55f,   std::memory_order_relaxed);
+                            rigState.bbBassDb.store(0.5f,    std::memory_order_relaxed);
+                            rigState.bbTrebleDb.store(1.5f,  std::memory_order_relaxed);
+                        }
+                    }
+                    else
+                    {
+                        rigState.od2Model.store(m, std::memory_order_relaxed);
+                        if (m == static_cast<int>(OdModel::Ts8))
+                        {
+                            rigState.ts8Drive.store(0.00f, std::memory_order_relaxed);
+                            rigState.ts8Tone.store(0.50f,  std::memory_order_relaxed);
+                            rigState.ts8Level.store(1.00f, std::memory_order_relaxed);
+                        }
+                        else
+                        {
+                            rigState.od2BbGain.store(0.50f,    std::memory_order_relaxed);
+                            rigState.od2BbVolume.store(0.55f,  std::memory_order_relaxed);
+                            rigState.od2BbBassDb.store(0.5f,   std::memory_order_relaxed);
+                            rigState.od2BbTrebleDb.store(1.5f, std::memory_order_relaxed);
+                        }
+                    }
+                    rebuildInspectorControls();
+                    repaint();
+                });
+
+                if (activeModel == static_cast<int>(OdModel::Ts8))
+                {
+                    auto& drv = isOd1 ? rigState.od1Ts8Drive : rigState.ts8Drive;
+                    auto& ton = isOd1 ? rigState.od1Ts8Tone  : rigState.ts8Tone;
+                    auto& lvl = isOd1 ? rigState.od1Ts8Level : rigState.ts8Level;
+                    addKnob("DRIVE", 0.0, 100.0, drv.load() * 100.0, 0.0, "%", 0, acc,
+                            [&drv](float v) { drv.store(v * 0.01f, std::memory_order_relaxed); });
+                    addKnob("TONE", 0.0, 100.0, ton.load() * 100.0, 50.0, "%", 0, acc,
+                            [&ton](float v) { ton.store(v * 0.01f, std::memory_order_relaxed); });
+                    addKnob("LEVEL", 0.0, 100.0, lvl.load() * 100.0, 100.0, "%", 0, acc,
+                            [&lvl](float v) { lvl.store(v * 0.01f, std::memory_order_relaxed); });
+                }
+                else
+                {
+                    auto& gn  = isOd1 ? rigState.bbGain     : rigState.od2BbGain;
+                    auto& vol = isOd1 ? rigState.bbVolume   : rigState.od2BbVolume;
+                    auto& bas = isOd1 ? rigState.bbBassDb   : rigState.od2BbBassDb;
+                    auto& trb = isOd1 ? rigState.bbTrebleDb : rigState.od2BbTrebleDb;
+                    addKnob("GAIN", 0.0, 100.0, gn.load() * 100.0, 50.0, "%", 0, acc,
+                            [&gn](float v) { gn.store(v * 0.01f, std::memory_order_relaxed); });
+                    addKnob("VOLUME", 0.0, 100.0, vol.load() * 100.0, 55.0, "%", 0, acc,
+                            [&vol](float v) { vol.store(v * 0.01f, std::memory_order_relaxed); });
+                    addKnob("BASS", -15.0, 15.0, bas.load(), 0.5, " dB", 1, acc,
+                            [&bas](float v) { bas.store(v, std::memory_order_relaxed); });
+                    addKnob("TREBLE", -15.0, 15.0, trb.load(), 1.5, " dB", 1, acc,
+                            [&trb](float v) { trb.store(v, std::memory_order_relaxed); });
+                }
                 break;
+            }
 
             case ChainNodeType::SoloBoost:
                 addKnob("SOLO BOOST", 0.0, 6.0, rigState.soloBoostDb.load(), 0.0, " dB", 1, acc,
@@ -2057,23 +2221,50 @@ private:
                 const bool s2 = (selectedNode == ChainNodeType::Delay2);
                 auto& modeA = s2 ? rigState.delay2Mode     : rigState.delayMode;
                 auto& subA  = s2 ? rigState.delay2Subdiv   : rigState.delaySubdiv;
+                auto& subB  = s2 ? rigState.delay2SubdivB  : rigState.delaySubdivB;
+                auto& tmA   = s2 ? rigState.delay2TimeAMs  : rigState.delayTimeAMs;
+                auto& tmB   = s2 ? rigState.delay2TimeBMs  : rigState.delayTimeBMs;
                 auto& fbA   = s2 ? rigState.delay2Feedback : rigState.delayFeedback;
                 auto& mixA  = s2 ? rigState.delay2Mix      : rigState.delayMix;
-                auto& modA  = s2 ? rigState.delay2Mod      : rigState.delayMod;
+                auto& spdA  = s2 ? rigState.delay2Spread   : rigState.delaySpread;
+                auto& loA   = s2 ? rigState.delay2LowCutHz : rigState.delayLowCutHz;
                 auto& hiA   = s2 ? rigState.delay2HighCutHz: rigState.delayHighCutHz;
+                auto& dckA  = s2 ? rigState.delay2Ducking  : rigState.delayDucking;
                 auto& trA   = s2 ? rigState.delay2Trails   : rigState.delayTrails;
-                addModeRow({ "Digital", "Warm Tape", "Ping-Pong", "Dual Worship" }, modeA.load(),
+
+                addModeRow({ "Dual Stereo", "Digital", "Analog BBD", "Tape Echo",
+                             "Multi-Head", "Ping-Pong", "Ducking", "Reverse" },
+                           std::clamp(modeA.load(), 0, 7),
                            [&modeA](int i) { modeA.store(i, std::memory_order_relaxed); });
                 addToggleBtn("Trails", trA.load(), [&trA](bool on) { trA.store(on, std::memory_order_relaxed); });
-                addKnob("SUBDIV", 0.0, 3.0, subA.load(), 2.0, "", 0, acc,
-                        [&subA](float v) { subA.store(juce::roundToInt(v), std::memory_order_relaxed); });
+
+                juce::StringArray subdivItems;
+                for (int i = 0; i < static_cast<int>(DelaySubdivision::Count); ++i)
+                    subdivItems.add(getDelaySubdivName(i));
+
+                addComboBox("SUBDIV A", subdivItems, subA.load(),
+                            [&subA](int idx) { subA.store(idx, std::memory_order_relaxed); });
+                addComboBox("SUBDIV B", subdivItems, subB.load(),
+                            [&subB](int idx) { subB.store(idx, std::memory_order_relaxed); });
+
+                if (subA.load() == static_cast<int>(DelaySubdivision::FreeMs))
+                    addKnob("TIME A", 20.0, 2000.0, tmA.load(), 375.0, " ms", 0, acc,
+                            [&tmA](float v) { tmA.store(v, std::memory_order_relaxed); });
+                if (subB.load() == static_cast<int>(DelaySubdivision::FreeMs))
+                    addKnob("TIME B", 20.0, 2000.0, tmB.load(), 500.0, " ms", 0, acc,
+                            [&tmB](float v) { tmB.store(v, std::memory_order_relaxed); });
+
                 addKnob("FEEDBACK", 0.0, 95.0, fbA.load() * 100.0, 42.0, "%", 0, acc,
                         [&fbA](float v) { fbA.store(v * 0.01f, std::memory_order_relaxed); });
                 addKnob("MIX", 0.0, 100.0, mixA.load() * 100.0, 30.0, "%", 0, acc,
                         [&mixA](float v) { mixA.store(v * 0.01f, std::memory_order_relaxed); });
-                addKnob("MOD", 0.0, 100.0, modA.load() * 100.0, 28.0, "%", 0, acc,
-                        [&modA](float v) { modA.store(v * 0.01f, std::memory_order_relaxed); });
-                addKnob("HI CUT", 1200.0, 16000.0, hiA.load(), 4500.0, " Hz", 0, acc,
+                addKnob("SPREAD", 0.0, 100.0, spdA.load() * 100.0, 85.0, "%", 0, acc,
+                        [&spdA](float v) { spdA.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("DUCK", 0.0, 100.0, dckA.load() * 100.0, 0.0, "%", 0, acc,
+                        [&dckA](float v) { dckA.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("LO CUT", 40.0, 600.0, loA.load(), 140.0, " Hz", 0, acc,
+                        [&loA](float v) { loA.store(v, std::memory_order_relaxed); });
+                addKnob("HI CUT", 1500.0, 16000.0, hiA.load(), 5500.0, " Hz", 0, acc,
                         [&hiA](float v) { hiA.store(v, std::memory_order_relaxed); });
                 break;
             }
@@ -2082,23 +2273,54 @@ private:
             case ChainNodeType::Reverb2:
             {
                 const bool s2 = (selectedNode == ChainNodeType::Reverb2);
-                auto& modeA = s2 ? rigState.reverb2Mode    : rigState.reverbMode;
-                auto& decA  = s2 ? rigState.reverb2Decay   : rigState.reverbDecay;
-                auto& toneA = s2 ? rigState.reverb2Tone    : rigState.reverbTone;
-                auto& shimA = s2 ? rigState.reverb2Shimmer : rigState.reverbShimmer;
-                auto& mixA  = s2 ? rigState.reverb2Mix     : rigState.reverbMix;
-                auto& trA   = s2 ? rigState.reverb2Trails  : rigState.reverbTrails;
-                auto& frzA  = s2 ? rigState.reverb2Freeze  : rigState.reverbFreeze;
-                addModeRow({ "Hall", "Plate", "Cloud", "Shimmer", "Tight Room" }, modeA.load(),
-                           [&modeA](int i) { modeA.store(i, std::memory_order_relaxed); });
+                auto& modeA = s2 ? rigState.reverb2Mode       : rigState.reverbMode;
+                auto& preA  = s2 ? rigState.reverb2PreDelayMs : rigState.reverbPreDelayMs;
+                auto& decA  = s2 ? rigState.reverb2Decay      : rigState.reverbDecay;
+                auto& toneA = s2 ? rigState.reverb2Tone       : rigState.reverbTone;
+                auto& dripA = s2 ? rigState.reverb2Drip       : rigState.reverbDrip;
+                auto& shimA = s2 ? rigState.reverb2Shimmer    : rigState.reverbShimmer;
+                auto& dckA  = s2 ? rigState.reverb2Ducking    : rigState.reverbDucking;
+                auto& mixA  = s2 ? rigState.reverb2Mix        : rigState.reverbMix;
+                auto& trA   = s2 ? rigState.reverb2Trails     : rigState.reverbTrails;
+                auto& frzA  = s2 ? rigState.reverb2Freeze     : rigState.reverbFreeze;
+
+                // Display in hero order: Spring, Cloud, Shimmer, Plate, Hall, Room (mapped cleanly to ReverbMode enum!)
+                static constexpr int kUiToEnum[6] = {
+                    static_cast<int>(ReverbMode::Spring),
+                    static_cast<int>(ReverbMode::Cloud),
+                    static_cast<int>(ReverbMode::Shimmer),
+                    static_cast<int>(ReverbMode::Plate),
+                    static_cast<int>(ReverbMode::Hall),
+                    static_cast<int>(ReverbMode::TightRoom)
+                };
+                const int curEnum = std::clamp(modeA.load(), 0, 5);
+                int curUiIdx = 4;
+                for (int k = 0; k < 6; ++k)
+                    if (kUiToEnum[k] == curEnum) { curUiIdx = k; break; }
+
+                addModeRow({ "Spring", "Cloud", "Shimmer", "Plate", "Hall", "Room" }, curUiIdx,
+                           [&modeA](int uiIdx)
+                           {
+                               static constexpr int kMap[6] = { 5, 2, 3, 1, 0, 4 };
+                               modeA.store(kMap[std::clamp(uiIdx, 0, 5)], std::memory_order_relaxed);
+                           });
                 addToggleBtn("Trails", trA.load(), [&trA](bool on) { trA.store(on, std::memory_order_relaxed); });
                 addToggleBtn("FREEZE", frzA.load(), [&frzA](bool on) { frzA.store(on, std::memory_order_relaxed); });
+
+                addKnob("PRE-DLY", 0.0, 250.0, preA.load(), 28.0, " ms", 0, acc,
+                        [&preA](float v) { preA.store(v, std::memory_order_relaxed); });
                 addKnob("DECAY", 0.0, 100.0, decA.load() * 100.0, 58.0, "%", 0, acc,
                         [&decA](float v) { decA.store(v * 0.01f, std::memory_order_relaxed); });
                 addKnob("TONE", 0.0, 100.0, toneA.load() * 100.0, 55.0, "%", 0, acc,
                         [&toneA](float v) { toneA.store(v * 0.01f, std::memory_order_relaxed); });
-                addKnob("SHIMMER", 0.0, 100.0, shimA.load() * 100.0, 35.0, "%", 0, acc,
-                        [&shimA](float v) { shimA.store(v * 0.01f, std::memory_order_relaxed); });
+                if (curEnum == static_cast<int>(ReverbMode::Spring))
+                    addKnob("DRIP", 0.0, 100.0, dripA.load() * 100.0, 48.0, "%", 0, acc,
+                            [&dripA](float v) { dripA.store(v * 0.01f, std::memory_order_relaxed); });
+                if (curEnum == static_cast<int>(ReverbMode::Shimmer))
+                    addKnob("SHIM", 0.0, 100.0, shimA.load() * 100.0, 35.0, "%", 0, acc,
+                            [&shimA](float v) { shimA.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("DUCK", 0.0, 100.0, dckA.load() * 100.0, 0.0, "%", 0, acc,
+                        [&dckA](float v) { dckA.store(v * 0.01f, std::memory_order_relaxed); });
                 addKnob("MIX", 0.0, 100.0, mixA.load() * 100.0, 34.0, "%", 0, acc,
                         [&mixA](float v) { mixA.store(v * 0.01f, std::memory_order_relaxed); });
                 break;
@@ -2149,15 +2371,31 @@ private:
         {
             auto btnRow = area.removeFromTop(30);
             const int n = static_cast<int>(genericButtons.size());
-            const int bw = std::min(126, (btnRow.getWidth() - (n - 1) * 6) / std::max(1, n));
-            const int totW = n * bw + (n - 1) * 6;
+            const int bw = std::min(126, (btnRow.getWidth() - (n - 1) * 5) / std::max(1, n));
+            const int totW = n * bw + (n - 1) * 5;
             int bx = btnRow.getCentreX() - totW / 2;
             for (int i = 0; i < n; ++i)
             {
                 genericButtons[static_cast<size_t>(i)]->setBounds(bx, btnRow.getY(), bw, btnRow.getHeight());
-                bx += bw + 6;
+                bx += bw + 5;
             }
-            area.removeFromTop(10);
+            area.removeFromTop(8);
+        }
+
+        if (!genericCombos.empty())
+        {
+            auto comboRow = area.removeFromTop(26);
+            const int nc = static_cast<int>(genericCombos.size());
+            const int itemW = std::min(190, (comboRow.getWidth() - (nc - 1) * 14) / std::max(1, nc));
+            const int totW = nc * itemW + (nc - 1) * 14;
+            int cx = comboRow.getCentreX() - totW / 2;
+            for (int i = 0; i < nc; ++i)
+            {
+                genericComboLabels[static_cast<size_t>(i)]->setBounds(cx, comboRow.getY(), 66, comboRow.getHeight());
+                genericCombos[static_cast<size_t>(i)]->setBounds(cx + 70, comboRow.getY(), itemW - 70, comboRow.getHeight());
+                cx += itemW + 14;
+            }
+            area.removeFromTop(8);
         }
 
         if (numK > 0)
@@ -2441,6 +2679,8 @@ private:
     std::vector<std::unique_ptr<StudioHardwareKnob>> genericKnobs;
     std::vector<std::unique_ptr<juce::Label>>        genericLabels;
     std::vector<std::unique_ptr<juce::TextButton>>   genericButtons;
+    std::vector<std::unique_ptr<juce::ComboBox>>     genericCombos;
+    std::vector<std::unique_ptr<juce::Label>>        genericComboLabels;
 
     // Cab IR Selector Bar (active inside Cab Hero Enclosure)
     juce::TextButton                     cabSlotABtn;

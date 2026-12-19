@@ -7,15 +7,47 @@ namespace worship
 
 namespace
 {
-constexpr float kTwoPi = juce::MathConstants<float>::twoPi;
+inline float hannWindow(float phase01) noexcept
+{
+    return 0.5f - 0.5f * std::cos(juce::MathConstants<float>::twoPi * std::clamp(phase01, 0.0f, 1.0f));
+}
+} // namespace
+
+float StereoDelay::computeSubdivTimeSec(DelaySubdivision subdiv, float bpm,
+                                        float manualMs, float refTimeASec) noexcept
+{
+    const float clampedBpm = std::clamp(bpm, 40.0f, 240.0f);
+    const float q = 60.0f / clampedBpm; // 1 quarter-note beat in seconds
+
+    switch (subdiv)
+    {
+        case DelaySubdivision::FreeMs:        return std::clamp(manualMs, 20.0f, 2000.0f) * 0.001f;
+        case DelaySubdivision::Whole:         return q * 4.0f;
+        case DelaySubdivision::HalfDot:       return q * 3.0f;
+        case DelaySubdivision::Half:          return q * 2.0f;
+        case DelaySubdivision::HalfTriplet:   return q * (4.0f / 3.0f);
+        case DelaySubdivision::QuarterDot:    return q * 1.5f;
+        case DelaySubdivision::Quarter:       return q * 1.0f;
+        case DelaySubdivision::QuarterTrip:   return q * (2.0f / 3.0f);
+        case DelaySubdivision::EighthDot:     return q * 0.75f;
+        case DelaySubdivision::Eighth:        return q * 0.50f;
+        case DelaySubdivision::EighthTrip:    return q * (1.0f / 3.0f);
+        case DelaySubdivision::TwoThirds:     return q * (2.0f / 3.0f);
+        case DelaySubdivision::SixteenthDot:  return q * 0.375f;
+        case DelaySubdivision::Sixteenth:     return q * 0.25f;
+        case DelaySubdivision::SixteenthTrip: return q * (1.0f / 6.0f);
+        case DelaySubdivision::ThreeQuarters: return q * 0.75f;
+        case DelaySubdivision::Golden:        return std::max(0.020f, refTimeASec * 0.61803399f);
+        default:                              return q * 0.50f;
+    }
 }
 
 void StereoDelay::prepare(double sampleRate, int maxBlockSize)
 {
     fs = std::max(8000.0, sampleRate);
 
-    // Pre-allocate 3.0 seconds + modulation safety margin per channel (ZERO RT allocations)
-    maxDelaySamples = static_cast<int>(std::ceil(fs * 3.05));
+    // Pre-allocate 5.05 seconds per channel (fits 1/1 @ 50 BPM + 2000 ms Free cleanly; ZERO RT allocs)
+    maxDelaySamples = static_cast<int>(std::ceil(fs * 5.05));
 
     delayLineL.setMaximumDelayInSamples(maxDelaySamples);
     delayLineR.setMaximumDelayInSamples(maxDelaySamples);
@@ -27,39 +59,49 @@ void StereoDelay::prepare(double sampleRate, int maxBlockSize)
     delayLineL.prepare(spec);
     delayLineR.prepare(spec);
 
-    tapeDelaySlewL.reset(fs, 0.055);
-    tapeDelaySlewR.reset(fs, 0.055);
+    // Pre-allocate circular buffers for pitch-locked Reverse mode
+    revBufSize = maxDelaySamples + 16;
+    revBufL.assign(static_cast<size_t>(revBufSize), 0.0f);
+    revBufR.assign(static_cast<size_t>(revBufSize), 0.0f);
+    revWritePos = 0;
+    revPhase    = 0.0f;
+
     tapXfade.reset(fs, 0.024);
     tapXfade.setCurrentAndTargetValue(1.0f);
 
     feedbackSmooth.reset(fs, 0.015);
     mixSmooth.reset(fs, 0.015);
-    modDepthSmooth.reset(fs, 0.020);
+    spreadSmooth.reset(fs, 0.018);
+    spreadSmooth.setCurrentAndTargetValue(0.85f);
     duckAmtSmooth.reset(fs, 0.015);
     loCutSmooth.reset(fs, 0.018);
     hiCutSmooth.reset(fs, 0.018);
 
-    // Smooth 15 ms Trails-aware bypass ramps + 25 ms clickless mode-topology crossfades
     inputSendSmooth.reset(fs, 0.015);
     wetOutGateSmooth.reset(fs, 0.015);
-    tapeBlendSmooth.reset(fs, 0.025);
-    pingPongBlendSmooth.reset(fs, 0.025);
-    dualBlendSmooth.reset(fs, 0.025);
     prevModeInt = -1;
 
-    const float initDelay = static_cast<float>(fs * (60.0 / 74.0) * 0.75); // 74 BPM dotted 1/8
-    tapeDelaySlewL.setCurrentAndTargetValue(initDelay);
-    tapeDelaySlewR.setCurrentAndTargetValue(initDelay);
-    curTapSamplesL = oldTapSamplesL = initDelay;
-    curTapSamplesR = oldTapSamplesR = initDelay;
+    // Default initial taps: 74 BPM -> 1/8 (L) + 2/3 (R)
+    const float initL = static_cast<float>(fs * computeSubdivTimeSec(DelaySubdivision::Eighth, 74.0f, 375.0f, 0.405f));
+    const float initR = static_cast<float>(fs * computeSubdivTimeSec(DelaySubdivision::TwoThirds, 74.0f, 500.0f, 0.405f));
+    curTapSamplesL = oldTapSamplesL = initL;
+    curTapSamplesR = oldTapSamplesR = initR;
 
-    loCutSmooth.setCurrentAndTargetValue(150.0f);
-    hiCutSmooth.setCurrentAndTargetValue(4500.0f);
+    loCutSmooth.setCurrentAndTargetValue(140.0f);
+    hiCutSmooth.setCurrentAndTargetValue(5500.0f);
     inputSendSmooth.setCurrentAndTargetValue(1.0f);
     wetOutGateSmooth.setCurrentAndTargetValue(1.0f);
 
-    tapeRollL.setCutoff(fs, 4800.0);
-    tapeRollR.setCutoff(fs, 4800.0);
+    // Circuit-specific static voicings (strictly pitch-locked, zero LFOs!)
+    bbdDampL.setCutoff(fs, 2850.0);
+    bbdDampR.setCutoff(fs, 2850.0);
+
+    tapeHpfL.setHighPass(fs, 120.0, 0.7071);
+    tapeHpfR.setHighPass(fs, 120.0, 0.7071);
+    tapeWarmL.setPeak(fs, 1200.0, 0.75, 1.4);
+    tapeWarmR.setPeak(fs, 1200.0, 0.75, 1.4);
+    tapeRollL.setCutoff(fs, 4200.0);
+    tapeRollR.setCutoff(fs, 4200.0);
 
     cachedLowCutHz  = -1.0f;
     cachedHighCutHz = -1.0f;
@@ -73,26 +115,40 @@ void StereoDelay::reset() noexcept
 {
     delayLineL.reset();
     delayLineR.reset();
+    if (!revBufL.empty())
+        std::fill(revBufL.begin(), revBufL.end(), 0.0f);
+    if (!revBufR.empty())
+        std::fill(revBufR.begin(), revBufR.end(), 0.0f);
+    revWritePos = 0;
+    revPhase    = 0.0f;
+
     lowCutL.reset();
     lowCutR.reset();
     highCutL.reset();
     highCutR.reset();
+    bbdDampL.reset();
+    bbdDampR.reset();
+    tapeHpfL.reset();
+    tapeHpfR.reset();
+    tapeWarmL.reset();
+    tapeWarmR.reset();
     tapeRollL.reset();
     tapeRollR.reset();
-    lfoPhaseL         = 0.0f;
-    lfoPhaseR         = 0.25f;
-    flutterPhase      = 0.0f;
-    tailEnergy        = 0.0f;
-    silentTailSamples = 0;
+
+    tailEnergy         = 0.0f;
+    silentTailSamples  = 0;
     trailsAutoSleeping = false;
-    duckEnv           = 0.0f;
+    duckEnv            = 0.0f;
 }
 
-void StereoDelay::updateFiltersIfNeeded(float smoothLoHz, float smoothHiHz, bool isTape) noexcept
+void StereoDelay::updateFiltersIfNeeded(float smoothLoHz, float smoothHiHz, DelayMode mode) noexcept
 {
-    const float loHz  = std::clamp(smoothLoHz, 20.0f, 800.0f);
-    const float effHi = isTape ? std::min(std::clamp(smoothHiHz, 1200.0f, 16000.0f), 6200.0f)
-                               : std::clamp(smoothHiHz, 1200.0f, 16000.0f);
+    const float loHz = std::clamp(smoothLoHz, 40.0f, 600.0f);
+    float effHi      = std::clamp(smoothHiHz, 1500.0f, 16000.0f);
+    if (mode == DelayMode::AnalogBbd)
+        effHi = std::min(effHi, 3600.0f);
+    else if (mode == DelayMode::TapeEcho)
+        effHi = std::min(effHi, 5800.0f);
 
     if (std::abs(loHz - cachedLowCutHz) > 0.5f)
     {
@@ -120,7 +176,7 @@ void StereoDelay::processStereo(float* left, float* right, int numSamples, RigSt
     inputSendSmooth.setTargetValue(enabled ? 1.0f : 0.0f);
     wetOutGateSmooth.setTargetValue((enabled || trails) ? 1.0f : 0.0f);
 
-    // True Trails OFF hard bypass cleanup + Trails ON Auto-Sleep (-90 dBFS sustained for 500 ms -> 0% CPU!)
+    // True Trails OFF hard bypass cleanup + Trails ON Auto-Sleep (-90 dBFS for 500 ms -> 0% CPU!)
     if (!enabled && !inputSendSmooth.isSmoothing() && !wetOutGateSmooth.isSmoothing())
     {
         if (!secondarySlot)
@@ -149,117 +205,75 @@ void StereoDelay::processStereo(float* left, float* right, int numSamples, RigSt
     clearedOnHardBypass = false;
     currentlyActive = true;
 
-    const auto  mode   = static_cast<DelayMode>(std::clamp((secondarySlot ? state.delay2Mode : state.delayMode).load(std::memory_order_relaxed), 0, 3));
-    const auto  subdiv = static_cast<DelaySubdivision>(std::clamp((secondarySlot ? state.delay2Subdiv : state.delaySubdiv).load(std::memory_order_relaxed), 0, 3));
-    const float bpm    = std::clamp(state.bpm.load(std::memory_order_relaxed), 40.0f, 240.0f);
-    const float fb     = std::clamp((secondarySlot ? state.delay2Feedback : state.delayFeedback).load(std::memory_order_relaxed), 0.0f, 0.95f);
-    const float mix    = std::clamp((secondarySlot ? state.delay2Mix : state.delayMix).load(std::memory_order_relaxed), 0.0f, 1.0f);
-    const float mod    = std::clamp((secondarySlot ? state.delay2Mod : state.delayMod).load(std::memory_order_relaxed), 0.0f, 1.0f);
-    const float loHz   = std::clamp((secondarySlot ? state.delay2LowCutHz : state.delayLowCutHz).load(std::memory_order_relaxed), 20.0f, 800.0f);
-    const float hiHz   = std::clamp((secondarySlot ? state.delay2HighCutHz : state.delayHighCutHz).load(std::memory_order_relaxed), 1200.0f, 16000.0f);
-    const float duckN  = std::clamp((secondarySlot ? state.delay2Ducking : state.delayDucking).load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const int  modeInt  = std::clamp((secondarySlot ? state.delay2Mode    : state.delayMode).load(std::memory_order_relaxed), 0, 7);
+    const auto mode     = static_cast<DelayMode>(modeInt);
+    const auto subdivA  = static_cast<DelaySubdivision>(std::clamp((secondarySlot ? state.delay2Subdiv  : state.delaySubdiv).load(std::memory_order_relaxed), 0, 16));
+    const auto subdivB  = static_cast<DelaySubdivision>(std::clamp((secondarySlot ? state.delay2SubdivB : state.delaySubdivB).load(std::memory_order_relaxed), 0, 16));
+    const float timeAMs = std::clamp((secondarySlot ? state.delay2TimeAMs : state.delayTimeAMs).load(std::memory_order_relaxed), 20.0f, 2000.0f);
+    const float timeBMs = std::clamp((secondarySlot ? state.delay2TimeBMs : state.delayTimeBMs).load(std::memory_order_relaxed), 20.0f, 2000.0f);
+    const float bpm     = std::clamp(state.bpm.load(std::memory_order_relaxed), 40.0f, 240.0f);
+    const float fb      = std::clamp((secondarySlot ? state.delay2Feedback : state.delayFeedback).load(std::memory_order_relaxed), 0.0f, 0.95f);
+    const float mix     = std::clamp((secondarySlot ? state.delay2Mix      : state.delayMix).load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const float spread  = std::clamp((secondarySlot ? state.delay2Spread   : state.delaySpread).load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const float loHz    = std::clamp((secondarySlot ? state.delay2LowCutHz : state.delayLowCutHz).load(std::memory_order_relaxed), 40.0f, 600.0f);
+    const float hiHz    = std::clamp((secondarySlot ? state.delay2HighCutHz: state.delayHighCutHz).load(std::memory_order_relaxed), 1500.0f, 16000.0f);
+    const float duckRaw = std::clamp((secondarySlot ? state.delay2Ducking  : state.delayDucking).load(std::memory_order_relaxed), 0.0f, 1.0f);
     const float duckRelMs = std::clamp((secondarySlot ? state.delay2DuckReleaseMs : state.delayDuckReleaseMs).load(std::memory_order_relaxed), 50.0f, 400.0f);
     const float duckRelCoeff = static_cast<float>(std::exp(-1.0 / ((duckRelMs * 0.001) * fs)));
-    duckAmtSmooth.setTargetValue(duckN);
 
-    const bool isTape     = (mode == DelayMode::WarmTape);
-    const bool isPingPong = (mode == DelayMode::PingPong);
-    const bool isDual     = (mode == DelayMode::DualWorship) || (subdiv == DelaySubdivision::DualQuarterDot8);
-    const int  curModeInt = static_cast<int>(mode);
-    const bool modeJustChanged = (prevModeInt >= 0 && curModeInt != prevModeInt);
-
-    if (prevModeInt < 0)
-    {
-        tapeBlendSmooth.setCurrentAndTargetValue(isTape ? 1.0f : 0.0f);
-        pingPongBlendSmooth.setCurrentAndTargetValue(isPingPong ? 1.0f : 0.0f);
-        dualBlendSmooth.setCurrentAndTargetValue(isDual ? 1.0f : 0.0f);
-    }
-    else
-    {
-        tapeBlendSmooth.setTargetValue(isTape ? 1.0f : 0.0f);
-        pingPongBlendSmooth.setTargetValue(isPingPong ? 1.0f : 0.0f);
-        dualBlendSmooth.setTargetValue(isDual ? 1.0f : 0.0f);
-    }
-    prevModeInt = curModeInt;
+    // In dedicated DUCKING mode, ensure ducking is active & extra-responsive even at modest settings!
+    const float effDuck = (mode == DelayMode::Ducking) ? std::max(0.55f, duckRaw) : duckRaw;
+    duckAmtSmooth.setTargetValue(effDuck);
 
     loCutSmooth.setTargetValue(loHz);
     hiCutSmooth.setTargetValue(hiHz);
-    updateFiltersIfNeeded(loCutSmooth.skip(numSamples), hiCutSmooth.skip(numSamples), isTape);
+    updateFiltersIfNeeded(loCutSmooth.skip(numSamples), hiCutSmooth.skip(numSamples), mode);
 
-    const float quarterSec = 60.0f / bpm;
-    float timeSecL = quarterSec;
-    float timeSecR = quarterSec;
+    // Resolve Delay Time A and Delay Time B from the 17-entry Rhythmic Subdivision Matrix
+    const float timeSecA = computeSubdivTimeSec(subdivA, bpm, timeAMs, 0.375f);
+    const float timeSecB = computeSubdivTimeSec(subdivB, bpm, timeBMs, timeSecA);
 
-    if (isDual)
+    float timeSecL = timeSecA;
+    float timeSecR = timeSecA;
+
+    if (mode == DelayMode::DualStereo || mode == DelayMode::PingPong || mode == DelayMode::MultiHead)
     {
-        // Signature Worship Dual Delay: Left = 1/4 note, Right = Dotted 1/8 note!
-        timeSecL = quarterSec;
-        timeSecR = quarterSec * 0.75f;
+        timeSecL = timeSecA;
+        timeSecR = timeSecB;
     }
     else
     {
-        switch (subdiv)
-        {
-            case DelaySubdivision::Quarter:   timeSecL = timeSecR = quarterSec;         break;
-            case DelaySubdivision::Eighth:    timeSecL = timeSecR = quarterSec * 0.50f; break;
-            case DelaySubdivision::Dotted8th: timeSecL = timeSecR = quarterSec * 0.75f; break;
-            default:                          timeSecL = quarterSec; timeSecR = quarterSec * 0.75f; break;
-        }
-        // Subtle 2.5 ms stereo Haas widening on Digital / Warm Tape when L == R
-        if (!isPingPong)
-            timeSecR += 0.0025f;
+        // Digital / Analog BBD / Tape Echo / Ducking / Reverse: lock tightly to SUBDIV A
+        timeSecL = timeSecA;
+        timeSecR = timeSecA;
     }
 
-    const float maxSafeSmp = static_cast<float>(maxDelaySamples - 512);
-    const float targetSmpL = std::clamp(timeSecL * static_cast<float>(fs), 64.0f, maxSafeSmp);
-    const float targetSmpR = std::clamp(timeSecR * static_cast<float>(fs), 64.0f, maxSafeSmp);
+    const float maxSafeSmp = static_cast<float>(maxDelaySamples - 64);
+    const float targetSmpL = std::clamp(timeSecL * static_cast<float>(fs), 32.0f, maxSafeSmp);
+    const float targetSmpR = std::clamp(timeSecR * static_cast<float>(fs), 32.0f, maxSafeSmp);
 
-    // Clickless transition: on ANY mode switch (including Dual Worship <-> Warm Tape),
-    // trigger a clean 24 ms dual-tap crossfade and sync tape slew to avoid pitch glitches or pops!
-    if (modeJustChanged)
+    const bool modeChanged = (prevModeInt >= 0 && modeInt != prevModeInt);
+    prevModeInt = modeInt;
+
+    // 100% PITCH-LOCKED time/mode transitions: click-free 24 ms dual-tap crossfade (zero pitch wobble!)
+    if (modeChanged
+        || (!tapXfade.isSmoothing()
+            && (std::abs(targetSmpL - curTapSamplesL) > 2.0f || std::abs(targetSmpR - curTapSamplesR) > 2.0f)))
     {
         oldTapSamplesL = curTapSamplesL;
         oldTapSamplesR = curTapSamplesR;
         curTapSamplesL = targetSmpL;
         curTapSamplesR = targetSmpR;
-        tapeDelaySlewL.setCurrentAndTargetValue(targetSmpL);
-        tapeDelaySlewR.setCurrentAndTargetValue(targetSmpR);
         tapXfade.setCurrentAndTargetValue(0.0f);
         tapXfade.setTargetValue(1.0f);
-    }
-    else
-    {
-        tapeDelaySlewL.setTargetValue(targetSmpL);
-        tapeDelaySlewR.setTargetValue(targetSmpR);
-
-        if (!isTape && !tapXfade.isSmoothing()
-            && (std::abs(targetSmpL - curTapSamplesL) > 2.0f || std::abs(targetSmpR - curTapSamplesR) > 2.0f))
-        {
-            oldTapSamplesL = curTapSamplesL;
-            oldTapSamplesR = curTapSamplesR;
-            curTapSamplesL = targetSmpL;
-            curTapSamplesR = targetSmpR;
-            tapXfade.setCurrentAndTargetValue(0.0f);
-            tapXfade.setTargetValue(1.0f);
-        }
-        else if (isTape && !tapXfade.isSmoothing())
-        {
-            curTapSamplesL = oldTapSamplesL = tapeDelaySlewL.getCurrentValue();
-            curTapSamplesR = oldTapSamplesR = tapeDelaySlewR.getCurrentValue();
-        }
     }
 
     feedbackSmooth.setTargetValue((!enabled && !trails) ? 0.0f : fb);
     mixSmooth.setTargetValue(mix);
-    modDepthSmooth.setTargetValue(mod);
+    spreadSmooth.setTargetValue(spread);
 
-    // LFO rates: dual wow + flutter for Warm Tape, smooth choral drift for Digital/PingPong/Dual
-    const float wowRateHz     = isTape ? 0.50f : 0.72f;
-    const float flutterRateHz = 5.6f;
-    const float lfoIncL       = wowRateHz / static_cast<float>(fs);
-    const float lfoIncR       = (wowRateHz * 1.14f) / static_cast<float>(fs);
-    const float flutterInc    = flutterRateHz / static_cast<float>(fs);
-    const float maxModSamples = static_cast<float>(fs) * (isTape ? 0.0038f : 0.0024f);
+    const int revSliceLen = std::clamp(static_cast<int>(std::round(targetSmpL)), 512, std::max(512, revBufSize - 32));
+    const float revInc    = 1.0f / static_cast<float>(revSliceLen);
 
     float blockWetPeak  = 0.0f;
     float worstDuckGrDb = 0.0f;
@@ -273,139 +287,222 @@ void StereoDelay::processStereo(float* left, float* right, int numSamples, RigSt
         const float wetGateG = wetOutGateSmooth.getNextValue();
         const float fbVal    = feedbackSmooth.getNextValue();
         const float mixVal   = mixSmooth.getNextValue();
-        const float modAmt   = modDepthSmooth.getNextValue();
+        const float spdVal   = spreadSmooth.getNextValue();
         const float duckAmt  = duckAmtSmooth.getNextValue();
-        const float tapeB    = tapeBlendSmooth.getNextValue();
-        const float ppB      = pingPongBlendSmooth.getNextValue();
-        const float dualB    = dualBlendSmooth.getNextValue();
-
-        lfoPhaseL += lfoIncL;
-        if (lfoPhaseL >= 1.0f) lfoPhaseL -= 1.0f;
-        lfoPhaseR += lfoIncR;
-        if (lfoPhaseR >= 1.0f) lfoPhaseR -= 1.0f;
-        flutterPhase += flutterInc;
-        if (flutterPhase >= 1.0f) flutterPhase -= 1.0f;
-
-        const float flutter = tapeB * (0.20f * fastSin01(flutterPhase));
-        const float modL = (fastSin01(lfoPhaseL) + flutter) * modAmt * maxModSamples;
-        const float modR = (fastSin01(lfoPhaseR) - flutter) * modAmt * maxModSamples;
 
         float tapL = 0.0f;
         float tapR = 0.0f;
 
-        if (tapXfade.isSmoothing())
+        // ---------------------------------------------------------------------
+        // 1. Read strictly pitch-locked delay tap(s) (ZERO LFO / ZERO modulation!)
+        // ---------------------------------------------------------------------
+        if (mode == DelayMode::Reverse)
         {
-            tapeDelaySlewL.skip(1);
-            tapeDelaySlewR.skip(1);
-            const float xf  = tapXfade.getNextValue();
-            const float dLO = std::clamp(oldTapSamplesL + modL, 4.0f, maxSafeSmp);
-            const float dRO = std::clamp(oldTapSamplesR + modR, 4.0f, maxSafeSmp);
-            const float dLN = std::clamp(curTapSamplesL + modL, 4.0f, maxSafeSmp);
-            const float dRN = std::clamp(curTapSamplesR + modR, 4.0f, maxSafeSmp);
-            // Strictly sequence multi-tap reads: peek old tap (false), then read new tap and advance readPos once (true)
-            const float oldL = delayLineL.popSample(0, dLO, false);
-            const float newL = delayLineL.popSample(0, dLN, true);
-            const float oldR = delayLineR.popSample(0, dRO, false);
-            const float newR = delayLineR.popSample(0, dRN, true);
+            // Pitch-locked dual-head crossfaded backward echo
+            const float prevRevL = revBufL[static_cast<size_t>(revWritePos)];
+            const float prevRevR = revBufR[static_cast<size_t>(revWritePos)];
+            (void) prevRevL; (void) prevRevR;
+
+            const float pA = revPhase;
+            const float pB = (revPhase + 0.5f >= 1.0f) ? (revPhase - 0.5f) : (revPhase + 0.5f);
+            const float wA = hannWindow(pA);
+            const float wB = hannWindow(pB);
+
+            const int offA = static_cast<int>(pA * static_cast<float>(revSliceLen));
+            const int offB = static_cast<int>(pB * static_cast<float>(revSliceLen));
+            // Read backwards from current write head: as phase increases 0->1, read index steps backwards!
+            int idxA = revWritePos - 1 - (offA * 2 % revSliceLen);
+            int idxB = revWritePos - 1 - (offB * 2 % revSliceLen);
+            while (idxA < 0) idxA += revBufSize;
+            while (idxB < 0) idxB += revBufSize;
+            idxA %= revBufSize;
+            idxB %= revBufSize;
+
+            tapL = revBufL[static_cast<size_t>(idxA)] * wA + revBufL[static_cast<size_t>(idxB)] * wB;
+            tapR = revBufR[static_cast<size_t>(idxA)] * wA + revBufR[static_cast<size_t>(idxB)] * wB;
+
+            revPhase += revInc;
+            if (revPhase >= 1.0f) revPhase -= 1.0f;
+
+            // Keep main delay lines advancing cleanly so mode switches stay seamless
+            delayLineL.popSample(0, curTapSamplesL, true);
+            delayLineR.popSample(0, curTapSamplesR, true);
+            tapXfade.skip(1);
+        }
+        else if (mode == DelayMode::MultiHead)
+        {
+            // Binson Echorec 4-Head Drum Echo: 4 rhythmic tap heads (0.25x, 0.50x, 0.75x, 1.00x)
+            const float dFullL = curTapSamplesL;
+            const float dFullR = curTapSamplesR;
+            const float h1L = delayLineL.popSample(0, std::max(4.0f, dFullL * 0.25f), false);
+            const float h2L = delayLineL.popSample(0, std::max(4.0f, dFullL * 0.50f), false);
+            const float h3L = delayLineL.popSample(0, std::max(4.0f, dFullL * 0.75f), false);
+            const float h4L = delayLineL.popSample(0, std::max(4.0f, dFullL),         true);
+
+            const float h1R = delayLineR.popSample(0, std::max(4.0f, dFullR * 0.25f), false);
+            const float h2R = delayLineR.popSample(0, std::max(4.0f, dFullR * 0.50f), false);
+            const float h3R = delayLineR.popSample(0, std::max(4.0f, dFullR * 0.75f), false);
+            const float h4R = delayLineR.popSample(0, std::max(4.0f, dFullR),         true);
+
+            // Stereo drum head weighting (percussive clarity + lush rhythmic cascade)
+            tapL = 0.42f * h1L + 0.28f * h2L + 0.44f * h3L + 0.34f * h4L;
+            tapR = 0.28f * h1R + 0.44f * h2R + 0.28f * h3R + 0.46f * h4R;
+            tapXfade.skip(1);
+        }
+        else if (tapXfade.isSmoothing())
+        {
+            const float xf   = tapXfade.getNextValue();
+            const float oldL = delayLineL.popSample(0, oldTapSamplesL, false);
+            const float newL = delayLineL.popSample(0, curTapSamplesL, true);
+            const float oldR = delayLineR.popSample(0, oldTapSamplesR, false);
+            const float newR = delayLineR.popSample(0, curTapSamplesR, true);
             tapL = oldL * (1.0f - xf) + newL * xf;
             tapR = oldR * (1.0f - xf) + newR * xf;
         }
-        else if (isTape)
+        else
         {
-            const float dL = std::clamp(tapeDelaySlewL.getNextValue() + modL, 4.0f, maxSafeSmp);
-            const float dR = std::clamp(tapeDelaySlewR.getNextValue() + modR, 4.0f, maxSafeSmp);
-            tapL = delayLineL.popSample(0, dL, true);
-            tapR = delayLineR.popSample(0, dR, true);
+            tapL = delayLineL.popSample(0, curTapSamplesL, true);
+            tapR = delayLineR.popSample(0, curTapSamplesR, true);
+        }
+
+        // ---------------------------------------------------------------------
+        // 2. Feedback tone shaping & per-model circuit character (ZERO LFO!)
+        // ---------------------------------------------------------------------
+        float filtL = highCutL.processSample(lowCutL.processSample(tapL));
+        float filtR = highCutR.processSample(lowCutR.processSample(tapR));
+
+        switch (mode)
+        {
+            case DelayMode::Digital:
+            case DelayMode::DualStereo:
+            case DelayMode::PingPong:
+            case DelayMode::Ducking:
+            case DelayMode::Reverse:
+                // Crystal-clear studio transparency with gentle runaway guard
+                filtL = fastTanh(filtL * 0.75f) * (1.0f / 0.75f);
+                filtR = fastTanh(filtR * 0.75f) * (1.0f / 0.75f);
+                break;
+
+            case DelayMode::AnalogBbd:
+                // BOSS DM-2: dark progressive BBD damping (~2.85 kHz) + warm soft-saturation per repeat
+                filtL = bbdDampL.processSample(fastTanh(filtL * 1.28f) * (1.0f / 1.18f));
+                filtR = bbdDampR.processSample(fastTanh(filtR * 1.28f) * (1.0f / 1.18f));
+                break;
+
+            case DelayMode::TapeEcho:
+                // EP-3 / RE-201: tight 120 Hz HPF + velvety upper-mid warmth + magnetic saturation (pitch-locked!)
+                filtL = tapeRollL.processSample(tapeWarmL.processSample(tapeHpfL.processSample(
+                            fastTanh(filtL * 1.35f) * (1.0f / 1.22f))));
+                filtR = tapeRollR.processSample(tapeWarmR.processSample(tapeHpfR.processSample(
+                            fastTanh(filtR * 1.35f) * (1.0f / 1.22f))));
+                break;
+
+            case DelayMode::MultiHead:
+                // Binson Echorec magnetic drum sheen: punchy, slightly saturated harmonic sparkle
+                filtL = fastTanh(filtL * 1.18f) * (1.0f / 1.12f);
+                filtR = fastTanh(filtR * 1.18f) * (1.0f / 1.12f);
+                break;
+
+            default:
+                break;
+        }
+
+        // ---------------------------------------------------------------------
+        // 3. Feedback routing per topology
+        // ---------------------------------------------------------------------
+        float writeL = 0.0f;
+        float writeR = 0.0f;
+
+        if (mode == DelayMode::PingPong)
+        {
+            const float monoSend = 0.5f * (inL + inR) * sendG;
+            writeL = monoSend + filtR * fbVal;
+            writeR = filtL * fbVal;
+        }
+        else if (mode == DelayMode::DualStereo)
+        {
+            // Signature Dual Stereo: independent Line A (L) & Line B (R) with balanced decay
+            const float monoOrL = inL * sendG;
+            const float monoOrR = inR * sendG;
+            writeL = monoOrL + filtL * fbVal;
+            writeR = monoOrR + filtR * fbVal;
         }
         else
         {
-            tapeDelaySlewL.skip(1);
-            tapeDelaySlewR.skip(1);
-            const float dL = std::clamp(curTapSamplesL + modL, 4.0f, maxSafeSmp);
-            const float dR = std::clamp(curTapSamplesR + modR, 4.0f, maxSafeSmp);
-            tapL = delayLineL.popSample(0, dL, true);
-            tapR = delayLineR.popSample(0, dR, true);
+            writeL = inL * sendG + filtL * fbVal;
+            writeR = inR * sendG + filtR * fbVal;
         }
 
-        // Feedback tone shaping (Low-Cut + High-Cut) + clickless Digital <-> Warm Tape saturation blend
-        const float rawFiltL = highCutL.processSample(lowCutL.processSample(tapL));
-        const float rawFiltR = highCutR.processSample(lowCutR.processSample(tapR));
+        // Runaway protection safety ceiling
+        writeL = fastTanh(writeL * 0.70f) * (1.0f / 0.70f);
+        writeR = fastTanh(writeR * 0.70f) * (1.0f / 0.70f);
 
-        const float cleanL = fastTanh(rawFiltL * 0.80f) * (1.0f / 0.80f);
-        const float cleanR = fastTanh(rawFiltR * 0.80f) * (1.0f / 0.80f);
-        const float tapeL  = tapeRollL.processSample(fastTanh(rawFiltL * 1.32f) * (1.0f / 1.22f));
-        const float tapeR  = tapeRollR.processSample(fastTanh(rawFiltR * 1.32f) * (1.0f / 1.22f));
+        delayLineL.pushSample(0, writeL);
+        delayLineR.pushSample(0, writeR);
 
-        const float filtL = cleanL + tapeB * (tapeL - cleanL);
-        const float filtR = cleanR + tapeB * (tapeR - cleanR);
+        // Keep reverse circular buffer fed cleanly
+        revBufL[static_cast<size_t>(revWritePos)] = writeL;
+        revBufR[static_cast<size_t>(revWritePos)] = writeR;
+        if (++revWritePos >= revBufSize) revWritePos = 0;
 
-        // Clickless blended feedback routing across Stereo / Ping-Pong / Dual Worship topologies
-        const float stereoWriteL = inL * sendG + filtL * fbVal;
-        const float stereoWriteR = inR * sendG + filtR * fbVal;
+        // ---------------------------------------------------------------------
+        // 4. Stereo Spread Matrix (0% = centered mono, 100% = full L/R width)
+        // ---------------------------------------------------------------------
+        const float midWet  = 0.5f * (filtL + filtR);
+        const float sideWet = 0.5f * (filtL - filtR) * spdVal;
+        float wetOutL = midWet + sideWet;
+        float wetOutR = midWet - sideWet;
 
-        const float monoSend     = 0.5f * (inL + inR) * sendG;
-        const float ppWriteL     = monoSend + filtR * fbVal;
-        const float ppWriteR     = filtL * fbVal;
-
-        const float fbRMatched   = fbVal * (1.16f - 0.16f * fbVal);
-        const float dualWriteL   = inL * sendG + filtL * (fbVal * 0.82f) + filtR * (fbVal * 0.16f);
-        const float dualWriteR   = inR * sendG + filtR * (fbRMatched * 0.82f) + filtL * (fbRMatched * 0.16f);
-
-        const float stereoW = std::max(0.0f, 1.0f - ppB - dualB);
-        const float writeValL = flushDenormal(stereoW * stereoWriteL + ppB * ppWriteL + dualB * dualWriteL);
-        const float writeValR = flushDenormal(stereoW * stereoWriteR + ppB * ppWriteR + dualB * dualWriteR);
-
-        delayLineL.pushSample(0, writeValL);
-        delayLineR.pushSample(0, writeValR);
-
-        // Clean-DI Dynamic Ducking (ducks WET delay only — 5 ms attack / adjustable 50..400 ms release!)
+        // ---------------------------------------------------------------------
+        // 5. Clean-DI Dynamic Ducking (ALL models; extra-responsive in DUCKING mode!)
+        // ---------------------------------------------------------------------
         float duckGain = 1.0f;
-        if (cleanSidechainEnv != nullptr)
+        if (duckAmt > 0.001f)
         {
-            const float rect = cleanSidechainEnv[i];
-            const float dc   = (rect > duckEnv) ? duckAttackCoeff : duckRelCoeff;
-            duckEnv = rect + dc * (duckEnv - rect);
-            if (duckAmt > 0.001f)
-            {
-                const float over = std::max(0.0f, duckEnv - 0.010f);
-                const float curve = over / (0.055f + over); // Smooth 0..1 saturation curve
-                const float duckDb = -18.0f * duckAmt * curve;
-                worstDuckGrDb = std::min(worstDuckGrDb, duckDb);
-                duckGain = juce::Decibels::decibelsToGain(duckDb);
-            }
+            const float envIn = (cleanSidechainEnv != nullptr)
+                ? cleanSidechainEnv[i]
+                : (0.5f * (std::abs(inL) + std::abs(inR)));
+            const float c = (envIn > duckEnv) ? duckAttackCoeff : duckRelCoeff;
+            duckEnv = envIn + c * (duckEnv - envIn);
+
+            const float sens   = (mode == DelayMode::Ducking) ? 20.0f : 14.0f;
+            const float normEnv = std::clamp(duckEnv * sens, 0.0f, 1.0f);
+            const float grDb   = -18.0f * duckAmt * normEnv;
+            worstDuckGrDb = std::min(worstDuckGrDb, grDb);
+            duckGain = juce::Decibels::decibelsToGain(grDb);
+        }
+        else
+        {
+            duckEnv *= duckRelCoeff;
         }
 
-        const float wetOutL = filtL * wetGateG * duckGain;
-        const float wetOutR = filtR * wetGateG * duckGain;
-
-        blockWetPeak = std::max(blockWetPeak, std::max(std::abs(wetOutL), std::abs(wetOutR)));
-
-        // Strymon/boutique parallel wet/dry taper:
-        // 0%..50%: Dry stays 1.0, Wet ramps 0.0 -> 1.0
-        // 50%..100%: Wet stays 1.0, Dry fades 1.0 -> 0.0 (Kill-Dry swell capable)
+        // Strymon/Boutique Mix taper: Dry stays 100% intact up to 50%, then gently yields
         const float dryGain = (mixVal <= 0.5f) ? 1.0f : (1.0f - (mixVal - 0.5f) * 2.0f);
-        const float wetGain = (mixVal <= 0.5f) ? (mixVal * 2.0f) : 1.0f;
+        const float wetGain = std::min(1.0f, mixVal * 2.0f) * wetGateG * duckGain;
 
-        left[i]  = inL * dryGain + wetOutL * wetGain;
-        right[i] = inR * dryGain + wetOutR * wetGain;
+        const float outWetL = wetOutL * wetGain;
+        const float outWetR = wetOutR * wetGain;
+        blockWetPeak = std::max(blockWetPeak, std::max(std::abs(outWetL), std::abs(outWetR)));
+
+        left[i]  = inL * dryGain + outWetL;
+        right[i] = inR * dryGain + outWetR;
     }
 
-    tailEnergy = flushDenormal(0.85f * tailEnergy + 0.15f * blockWetPeak);
+    duckEnv = flushDenormal(duckEnv);
     if (!secondarySlot)
-        state.delayDuckGrDb.store(worstDuckGrDb, std::memory_order_relaxed);
+        state.delayDuckGrDb.store(std::clamp(worstDuckGrDb, -18.0f, 0.0f), std::memory_order_relaxed);
 
-    // Trails ON Auto-Sleep: once bypassed wet tail stays below -90 dBFS (3.162e-5) for 500 ms -> SLEEP (0% CPU)!
-    constexpr float kMinus90Dbfs = 3.16227766e-5f;
-    if (!enabled && trails && !inputSendSmooth.isSmoothing())
+    // Trails Auto-Sleep detector: 500 ms below -90 dBFS -> 0% CPU sleep!
+    if (!enabled && trails)
     {
-        if (blockWetPeak < kMinus90Dbfs)
+        if (blockWetPeak < 3.162e-5f) // -90 dBFS
         {
             silentTailSamples += numSamples;
             if (silentTailSamples >= sleepThresholdSamples)
             {
                 reset();
                 trailsAutoSleeping = true;
-                currentlyActive = false;
+                currentlyActive    = false;
             }
         }
         else

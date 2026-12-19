@@ -264,6 +264,11 @@ private:
 
     void refreshNamFileList();
     void refreshIrFileList();
+    void selectNamInBox(const juce::File& file);
+    void selectIrInBox(juce::ComboBox& box, const juce::File& file);
+    void saveLastSessionState();
+    void restoreLastSessionOnStartup();
+    void showAssetStatusToast(const juce::String& message, bool isWarning = false);
     void selectAmpMode(int modeIdx);
     void updateCabBypassButtonVisual();
     void updateCabTabVisibility();
@@ -347,6 +352,7 @@ private:
     std::unique_ptr<juce::FileChooser> activeFileChooser;
     juce::File lastNamDir;
     juce::File lastIrDir;
+    bool       restoringSession { false };
     juce::Array<juce::File> namFolderFiles;
     juce::Array<juce::File> irFolderFiles;
 
@@ -433,11 +439,13 @@ private:
     GateGrMeter        gateGrMeter;
     juce::Label        gateGrLabel;
 
-    // Section 1C: Parallel Compressor (Electric Sky Blue)
+    // Section 1C: Parallel Compressor (4-Topology Electric Sky Blue)
     juce::ToggleButton compEnableButton { "ON" };
-    juce::Slider       compSustainSlider, compAttackSlider, compToneSlider, compBlendSlider, compLevelSlider;
-    juce::Label        compSustainLabel,  compAttackLabel,  compToneLabel,  compBlendLabel,  compLevelLabel;
-    PixelGrBar         compGrBar { 18.0f, PixelPalette::compSkyBlue };
+    juce::ComboBox     compTypeBox;
+    juce::ToggleButton compAutoRelButton { "AUTO" };
+    juce::Slider       compSustainSlider, compAttackSlider, compReleaseSlider, compToneSlider, compBlendSlider, compLevelSlider;
+    juce::Label        compSustainLabel,  compAttackLabel,  compReleaseLabel,  compToneLabel,  compBlendLabel,  compLevelLabel;
+    PixelGrBar         compGrBar { 20.0f, PixelPalette::compSkyBlue };
     juce::Label        compGrLabel;
 
     // Section 2A: POG
@@ -534,6 +542,7 @@ private:
     juce::ToggleButton delayTrailsButton { "TRAILS" };
     juce::ComboBox     delayModeBox;
     juce::ComboBox     delaySubdivBox;
+    juce::ComboBox     delaySubdivBBox;
     juce::Label        delayDuckLabel;
     juce::Slider       delayDuckSlider;
     juce::Label        delayDuckRelLabel;

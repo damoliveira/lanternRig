@@ -1,10 +1,25 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 
 namespace worship
 {
+
+enum class OdModel : int
+{
+    Ts8 = 0, // Ibanez TS808 / TS9 Tube Screamer
+    Bb  = 1  // Xotic BB Preamp
+};
+
+enum class CompType : int
+{
+    DynaOta   = 0, // Ross / MXR Dyna Comp OTA stompbox
+    Optical   = 1, // Diamond / LA-2A program-dependent opto-cell
+    Fet1176   = 2, // Origin Cali76 / Urei 1176 ultra-fast FET
+    VcaStudio = 3  // Keeley Plus / DBX 160 clean studio VCA
+};
 
 enum class AmpMode : int
 {
@@ -39,19 +54,65 @@ enum class WhammyMode : int
 
 enum class DelayMode : int
 {
-    Digital     = 0,
-    WarmTape    = 1,
-    PingPong    = 2,
-    DualWorship = 3 // Left = 1/4, Right = Dotted 1/8
+    DualStereo  = 0, // DEFAULT: Dual Stereo (1/8 + 2/3 signature)
+    Digital     = 1, // Pristine Studio 2290
+    AnalogBbd   = 2, // BOSS DM-2 / BBD (zero LFO)
+    TapeEcho    = 3, // Echoplex EP-3 / RE-201 (pitch-locked, zero wow/flutter)
+    MultiHead   = 4, // Binson Echorec 4-Head Drum Echo
+    PingPong    = 5, // Wide Stereo Cross-Bounce
+    Ducking     = 6, // Dynamic Studio Ducking Delay
+    Reverse     = 7, // Pitch-Locked Crossfaded Reverse Echo
+    Count       = 8,
+
+    // Backward-compatible aliases
+    WarmTape    = TapeEcho,
+    DualWorship = DualStereo
 };
 
 enum class DelaySubdivision : int
 {
-    Quarter     = 0, // 1/4
-    Eighth      = 1, // 1/8
-    Dotted8th   = 2, // .1/8
-    DualQuarterDot8 = 3 // Dual 1/4 (L) + .1/8 (R)
+    FreeMs        = 0,  // FREE (ms) 20..2000 ms
+    Whole         = 1,  // 1/1
+    HalfDot       = 2,  // 1/2.
+    Half          = 3,  // 1/2
+    HalfTriplet   = 4,  // 1/2T
+    QuarterDot    = 5,  // 1/4.
+    Quarter       = 6,  // 1/4
+    QuarterTrip   = 7,  // 1/4T
+    EighthDot     = 8,  // 1/8.
+    Eighth        = 9,  // 1/8   (DEFAULT SUBDIV A)
+    EighthTrip    = 10, // 1/8T
+    TwoThirds     = 11, // 2/3   (DEFAULT SUBDIV B)
+    SixteenthDot  = 12, // 1/16.
+    Sixteenth     = 13, // 1/16
+    SixteenthTrip = 14, // 1/16T
+    ThreeQuarters = 15, // 3/4
+    Golden        = 16, // GOLDEN (0.618 of Time A)
+    Count         = 17,
+
+    // Backward-compatible aliases
+    Dotted8th       = EighthDot,
+    DualQuarterDot8 = TwoThirds
 };
+
+inline const char* getDelayModeName(int modeIdx) noexcept
+{
+    static constexpr const char* kNames[8] = {
+        "Dual Stereo", "Digital", "Analog BBD", "Tape Echo",
+        "Multi-Head", "Ping-Pong", "Ducking", "Reverse"
+    };
+    return kNames[std::clamp(modeIdx, 0, 7)];
+}
+
+inline const char* getDelaySubdivName(int subdivIdx) noexcept
+{
+    static constexpr const char* kNames[17] = {
+        "FREE (ms)", "1/1", "1/2.", "1/2", "1/2T",
+        "1/4.", "1/4", "1/4T", "1/8.", "1/8", "1/8T", "2/3",
+        "1/16.", "1/16", "1/16T", "3/4", "GOLDEN"
+    };
+    return kNames[std::clamp(subdivIdx, 0, 16)];
+}
 
 enum class ReverbMode : int
 {
@@ -59,8 +120,18 @@ enum class ReverbMode : int
     Plate     = 1,
     Cloud     = 2,
     Shimmer   = 3,
-    TightRoom = 4
+    TightRoom = 4,
+    Spring    = 5,
+    Count     = 6
 };
+
+inline const char* getReverbModeName(int modeIdx) noexcept
+{
+    static constexpr const char* kNames[6] = {
+        "Hall", "Plate", "Cloud", "Shimmer", "Room", "Spring"
+    };
+    return kNames[std::clamp(modeIdx, 0, 5)];
+}
 
 enum class ModMode : int
 {
@@ -182,14 +253,17 @@ struct RigState
     std::atomic<int>   transposeSemitones { 0 };   // -12 .. +12
 
     // -------------------------------------------------------------------------
-    // Section 1C: Parallel Compressor (Strymon Compadre / Keeley / Cali76)
+    // Section 1C: 4-Topology Studio & Stompbox Parallel Compressor
     // -------------------------------------------------------------------------
     std::atomic<bool>  compEnabled     { false };
-    std::atomic<float> compSustain     { 0.45f };  // 0.0 .. 1.0 (2:1 .. 8:1 + threshold)
-    std::atomic<float> compAttackMs    { 15.0f };  // 1.0 .. 60.0 ms
-    std::atomic<float> compToneDb      { 0.0f };   // -6.0 .. +6.0 dB tilt
+    std::atomic<int>   compType        { static_cast<int>(CompType::DynaOta) }; // 0=DYNA/OTA, 1=OPTICAL, 2=1176 FET, 3=VCA STUDIO
+    std::atomic<float> compSustain     { 0.45f };  // 0.0 .. 1.0 (-12..-44 dB thresh + topology ratio)
+    std::atomic<float> compAttackMs    { 15.0f };  // 0.1 .. 80.0 ms (topology-scaled)
+    std::atomic<float> compReleaseMs   { 140.0f }; // 30.0 .. 800.0 ms
+    std::atomic<bool>  compAutoRelease { true };   // Program-dependent auto-release
+    std::atomic<float> compToneDb      { 0.0f };   // -6.0 .. +6.0 dB studio tilt EQ
     std::atomic<float> compBlend       { 0.65f };  // 0.0 .. 1.0 parallel wet/dry
-    std::atomic<float> compLevelDb     { 0.0f };   // -12.0 .. +18.0 dB
+    std::atomic<float> compLevelDb     { 0.0f };   // -12.0 .. +18.0 dB makeup/level
 
     // -------------------------------------------------------------------------
     // Section 2: Polyphonic Pitch & Octave (Zero-Latency When Bypassed)
@@ -232,22 +306,36 @@ struct RigState
     std::atomic<bool>  wahAutoEngagedLive { false }; // Live telemetry whether Auto-Engage has Wah active
 
     // -------------------------------------------------------------------------
-    // Section 3: Drive Section (4x Oversampled TS808 + BB Preamp + Order Swap)
+    // Section 3: Unified OD (Overdrive) Pool — 2 Independent Slots (OD 1 -> OD 2)
+    // Default chain: OD 1 (BB: 50%/55%/+0.5/+1.5 dB) -> OD 2 (TS8: 0%/50%/100%) -> AMP
     // -------------------------------------------------------------------------
-    std::atomic<bool>  driveOrderBbFirst { false }; // false = TS8 -> BB, true = BB -> TS8
+    std::atomic<bool>  driveOrderBbFirst { true }; // true = OD 1 (BB) -> OD 2 (TS8)
 
-    // TS8 (Ibanez TS808 Tube Screamer voiced)
+    // Independent OD slot circuit models (0 = TS8, 1 = BB)
+    std::atomic<int>   od1Model        { static_cast<int>(OdModel::Bb) };
+    std::atomic<int>   od2Model        { static_cast<int>(OdModel::Ts8) };
+
+    // OD 2 primary / TS8 parameters (classic clean amp pusher: 0% Drive, 50% Tone, 100% Level)
     std::atomic<bool>  ts8Enabled      { false };
-    std::atomic<float> ts8Drive        { 0.35f };  // 0.0 .. 1.0
-    std::atomic<float> ts8Tone         { 0.55f };  // 0.0 .. 1.0
-    std::atomic<float> ts8Level        { 0.60f };  // 0.0 .. 1.0
+    std::atomic<float> ts8Drive        { 0.00f };  // 0.0 .. 1.0 (default 0%)
+    std::atomic<float> ts8Tone         { 0.50f };  // 0.0 .. 1.0 (default 50%)
+    std::atomic<float> ts8Level        { 1.00f };  // 0.0 .. 1.0 (default 100%)
 
-    // BB Preamp (Xotic BB Preamp voiced, Active +/- 15 dB 2-Band EQ)
+    // OD 1 primary / BB Preamp parameters (warm stage 1-2 drive pushing into TS8)
     std::atomic<bool>  bbEnabled       { true };
-    std::atomic<float> bbGain          { 0.30f };  // 0.0 .. 1.0
-    std::atomic<float> bbVolume        { 0.58f };  // 0.0 .. 1.0
-    std::atomic<float> bbBassDb        { 1.5f };   // -15.0 .. +15.0 dB
-    std::atomic<float> bbTrebleDb      { 2.0f };   // -15.0 .. +15.0 dB
+    std::atomic<float> bbGain          { 0.50f };  // 0.0 .. 1.0 (default 50%)
+    std::atomic<float> bbVolume        { 0.55f };  // 0.0 .. 1.0 (default 55%)
+    std::atomic<float> bbBassDb        { 0.5f };   // -15.0 .. +15.0 dB (default +0.5 dB)
+    std::atomic<float> bbTrebleDb      { 1.5f };   // -15.0 .. +15.0 dB (default +1.5 dB)
+
+    // Alternate-model parameters so OD 1 can independently run TS8 and OD 2 can run BB
+    std::atomic<float> od1Ts8Drive     { 0.00f };
+    std::atomic<float> od1Ts8Tone      { 0.50f };
+    std::atomic<float> od1Ts8Level     { 1.00f };
+    std::atomic<float> od2BbGain       { 0.50f };
+    std::atomic<float> od2BbVolume     { 0.55f };
+    std::atomic<float> od2BbBassDb     { 0.5f };
+    std::atomic<float> od2BbTrebleDb   { 1.5f };
 
     // -------------------------------------------------------------------------
     // Section 4: Amp Section (NAM Loader OR 4x-Oversampled Built-In DSP Amps)
@@ -356,16 +444,20 @@ struct RigState
     // -------------------------------------------------------------------------
     // Section 6: Stereo Worship Ambience (True Stereo, Post-Mod, Trails & Ducking)
     // -------------------------------------------------------------------------
-    // Worship Stereo Delay
-    std::atomic<bool>  delayEnabled     { true };
-    std::atomic<int>   delayMode        { static_cast<int>(DelayMode::WarmTape) };
-    std::atomic<int>   delaySubdiv      { static_cast<int>(DelaySubdivision::Dotted8th) };
-    std::atomic<float> bpm              { 74.0f };   // 40 .. 240 BPM (shared with Tap Tempo)
-    std::atomic<float> delayFeedback    { 0.42f };   // 0.0 .. 0.95
-    std::atomic<float> delayMix         { 0.30f };   // 0.0 .. 1.0
-    std::atomic<float> delayMod         { 0.28f };   // 0.0 .. 1.0
-    std::atomic<float> delayLowCutHz    { 150.0f };  // 20 .. 800 Hz
-    std::atomic<float> delayHighCutHz   { 4500.0f }; // 1200 .. 16000 Hz
+    // Pure Pitch-Locked Stereo Delay (ZERO Modulation, 8 Models, 17 Subdivisions)
+    // Default: DUAL STEREO with SUBDIV A = 1/8 and SUBDIV B = 2/3
+    std::atomic<bool>  delayEnabled       { true };
+    std::atomic<int>   delayMode          { static_cast<int>(DelayMode::DualStereo) };
+    std::atomic<int>   delaySubdiv        { static_cast<int>(DelaySubdivision::Eighth) };    // SUBDIV A (default 1/8)
+    std::atomic<int>   delaySubdivB       { static_cast<int>(DelaySubdivision::TwoThirds) }; // SUBDIV B (default 2/3)
+    std::atomic<float> delayTimeAMs       { 375.0f };  // 20 .. 2000 ms (when SUBDIV A == FREE)
+    std::atomic<float> delayTimeBMs       { 500.0f };  // 20 .. 2000 ms (when SUBDIV B == FREE)
+    std::atomic<float> bpm                { 74.0f };   // 40 .. 240 BPM (shared with Tap Tempo)
+    std::atomic<float> delayFeedback      { 0.42f };   // 0.0 .. 0.95
+    std::atomic<float> delayMix           { 0.30f };   // 0.0 .. 1.0
+    std::atomic<float> delaySpread        { 0.85f };   // 0.0 .. 1.0 stereo width (default 85%)
+    std::atomic<float> delayLowCutHz      { 140.0f };  // 40 .. 600 Hz
+    std::atomic<float> delayHighCutHz     { 5500.0f }; // 1500 .. 16000 Hz
     std::atomic<float> delayDucking       { 0.0f };    // 0.0 .. 1.0 Clean-DI wet ducking
     std::atomic<float> delayDuckReleaseMs { 180.0f };  // 50 .. 400 ms ducking release
     std::atomic<bool>  delayTrails        { true };
@@ -374,22 +466,25 @@ struct RigState
     std::atomic<bool>  delay2Enabled        { false };
     std::atomic<int>   delay2Mode           { static_cast<int>(DelayMode::Digital) };
     std::atomic<int>   delay2Subdiv         { static_cast<int>(DelaySubdivision::Quarter) };
+    std::atomic<int>   delay2SubdivB        { static_cast<int>(DelaySubdivision::EighthDot) };
+    std::atomic<float> delay2TimeAMs        { 500.0f };
+    std::atomic<float> delay2TimeBMs        { 375.0f };
     std::atomic<float> delay2Feedback       { 0.36f };
     std::atomic<float> delay2Mix            { 0.26f };
-    std::atomic<float> delay2Mod            { 0.22f };
-    std::atomic<float> delay2LowCutHz       { 160.0f };
-    std::atomic<float> delay2HighCutHz      { 5200.0f };
+    std::atomic<float> delay2Spread         { 0.85f };
+    std::atomic<float> delay2LowCutHz       { 140.0f };
+    std::atomic<float> delay2HighCutHz      { 5500.0f };
     std::atomic<float> delay2Ducking        { 0.0f };
     std::atomic<float> delay2DuckReleaseMs  { 180.0f };
     std::atomic<bool>  delay2Trails         { true };
 
-    // Worship Stereo Reverb
+    // Zero-Modulation Worship Stereo Reverb (Spring, Cloud, Shimmer, Plate, Hall, Room)
     std::atomic<bool>  reverbEnabled       { true };
     std::atomic<int>   reverbMode          { static_cast<int>(ReverbMode::Hall) };
-    std::atomic<float> reverbPreDelayMs    { 28.0f };   // 0 .. 150 ms
+    std::atomic<float> reverbPreDelayMs    { 28.0f };   // 0 .. 250 ms
     std::atomic<float> reverbDecay         { 0.58f };   // 0.0 .. 1.0 (maps 0.25s .. 20s)
     std::atomic<float> reverbTone          { 0.55f };   // 0.0 .. 1.0 (dark .. airy)
-    std::atomic<float> reverbMod           { 0.38f };   // 0.0 .. 1.0
+    std::atomic<float> reverbDrip          { 0.48f };   // 0.0 .. 1.0 (Spring Tank Drip / Splash — ZERO LFO!)
     std::atomic<float> reverbShimmer       { 0.35f };   // 0.0 .. 1.0
     std::atomic<float> reverbMix           { 0.34f };   // 0.0 .. 1.0
     std::atomic<float> reverbDucking       { 0.0f };    // 0.0 .. 1.0 Clean-DI wet ducking
@@ -403,7 +498,7 @@ struct RigState
     std::atomic<float> reverb2PreDelayMs    { 35.0f };
     std::atomic<float> reverb2Decay         { 0.75f };
     std::atomic<float> reverb2Tone          { 0.58f };
-    std::atomic<float> reverb2Mod           { 0.45f };
+    std::atomic<float> reverb2Drip          { 0.48f };
     std::atomic<float> reverb2Shimmer       { 0.30f };
     std::atomic<float> reverb2Mix           { 0.38f };
     std::atomic<float> reverb2Ducking       { 0.0f };
@@ -505,7 +600,7 @@ struct RigState
     std::atomic<bool>     inputClipped     { false };
 
     std::atomic<float>    gateReductionDb  { 0.0f };
-    std::atomic<float>    compReductionDb  { 0.0f };    // 0 .. -18 dB live compressor GR
+    std::atomic<float>    compReductionDb  { 0.0f };    // 0 .. -20 dB live compressor GR
     std::atomic<float>    delayDuckGrDb    { 0.0f };    // 0 .. -18 dB live delay ducking GR
     std::atomic<float>    reverbDuckGrDb   { 0.0f };    // 0 .. -18 dB live reverb ducking GR
 

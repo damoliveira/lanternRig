@@ -90,21 +90,21 @@ static constexpr ParamMeta kParamTable[] = {
     { RigParamId::ModMix,         "ModMix",         "Mod",    "Mod Mix",          ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
 
     { RigParamId::DelayEnabled,   "DelayEnabled",   "Delay",  "Delay Bypass",     ParamValueKind::Bool,         0.0f,   1.0f,  "",    0 },
-    { RigParamId::DelayMode,      "DelayMode",      "Delay",  "Delay Mode",       ParamValueKind::Discrete,     0.0f,   3.0f,  "",    0 },
-    { RigParamId::DelaySubdiv,    "DelaySubdiv",    "Delay",  "Delay Subdiv",     ParamValueKind::Discrete,     0.0f,   3.0f,  "",    0 },
+    { RigParamId::DelayMode,      "DelayMode",      "Delay",  "Delay Type",       ParamValueKind::Discrete,     0.0f,   7.0f,  "",    0 },
+    { RigParamId::DelaySubdiv,    "DelaySubdiv",    "Delay",  "Delay Subdiv A",   ParamValueKind::Discrete,     0.0f,  16.0f,  "",    0 },
     { RigParamId::DelayFeedback,  "DelayFeedback",  "Delay",  "Delay Feedback",   ParamValueKind::Continuous,   0.0f,  95.0f,  "%",   0 },
     { RigParamId::DelayMix,       "DelayMix",       "Delay",  "Delay Mix",        ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
-    { RigParamId::DelayMod,       "DelayMod",       "Delay",  "Delay Mod",        ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
+    { RigParamId::DelayMod,       "DelaySpread",    "Delay",  "Delay Spread",     ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
     { RigParamId::DelayHighCutHz,     "DelayHighCutHz",     "Delay",  "Delay High-Cut",   ParamValueKind::Continuous,1200.0f,16000.0f, " Hz", 0 },
     { RigParamId::DelayDucking,       "DelayDucking",       "Delay",  "Delay Ducking",    ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
     { RigParamId::DelayDuckReleaseMs, "DelayDuckReleaseMs", "Delay",  "Delay Duck Rel",   ParamValueKind::Continuous,  50.0f, 400.0f,  " ms", 0 },
     { RigParamId::DelayTrails,        "DelayTrails",        "Delay",  "Delay Trails",     ParamValueKind::Bool,         0.0f,   1.0f,  "",    0 },
 
     { RigParamId::ReverbEnabled,      "ReverbEnabled",      "Reverb", "Reverb Bypass",    ParamValueKind::Bool,         0.0f,   1.0f,  "",    0 },
-    { RigParamId::ReverbMode,         "ReverbMode",         "Reverb", "Reverb Mode",      ParamValueKind::Discrete,     0.0f,   4.0f,  "",    0 },
+    { RigParamId::ReverbMode,         "ReverbMode",         "Reverb", "Reverb Type",      ParamValueKind::Discrete,     0.0f,   5.0f,  "",    0 },
     { RigParamId::ReverbDecay,        "ReverbDecay",        "Reverb", "Reverb Decay",     ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
     { RigParamId::ReverbTone,         "ReverbTone",         "Reverb", "Reverb Tone",      ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
-    { RigParamId::ReverbMod,          "ReverbMod",          "Reverb", "Reverb Mod",       ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
+    { RigParamId::ReverbMod,          "ReverbDrip",         "Reverb", "Spring Drip",      ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
     { RigParamId::ReverbShimmer,      "ReverbShimmer",      "Reverb", "Reverb Shimmer",   ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
     { RigParamId::ReverbMix,          "ReverbMix",          "Reverb", "Reverb Mix",       ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
     { RigParamId::ReverbDucking,      "ReverbDucking",      "Reverb", "Reverb Ducking",   ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
@@ -446,9 +446,9 @@ juce::StringArray AssignManager::getDiscreteOptions(RigParamId id)
         case RigParamId::CabStereoSpread:return { "Mono Blend", "Stereo Spread" };
         case RigParamId::ModMode:        return { "Stereo Chorus", "Harmonic Trem", "Optical Trem", "MicroPitch" };
         case RigParamId::ModSync:        return { "Free Hz", "BPM Sync" };
-        case RigParamId::DelayMode:      return { "Digital", "Warm Tape", "Ping-Pong", "Dual Worship" };
-        case RigParamId::DelaySubdiv:    return { "1/4", "1/8", "Dotted 1/8", "Dual 1/4+.1/8" };
-        case RigParamId::ReverbMode:     return { "Hall", "Plate", "Cloud", "Shimmer", "Tight Room" };
+        case RigParamId::DelayMode:      return { "Dual Stereo", "Digital", "Analog BBD", "Tape Echo", "Multi-Head", "Ping-Pong", "Ducking", "Reverse" };
+        case RigParamId::DelaySubdiv:    return { "FREE (ms)", "1/1", "1/2.", "1/2", "1/2T", "1/4.", "1/4", "1/4T", "1/8.", "1/8", "1/8T", "2/3", "1/16.", "1/16", "1/16T", "3/4", "GOLDEN" };
+        case RigParamId::ReverbMode:     return { "Hall", "Plate", "Cloud", "Shimmer", "Room", "Spring" };
         case RigParamId::LooperPostMode: return { "PRE (Tone Lab)", "POST (Stereo Jam)" };
         default:                         return { "OFF", "ON" };
     }
@@ -564,7 +564,7 @@ float AssignManager::readParamFromState(RigParamId id, const RigState& s) noexce
         case RigParamId::DelaySubdiv:    return static_cast<float>(s.delaySubdiv.load(std::memory_order_relaxed));
         case RigParamId::DelayFeedback:  return std::clamp(s.delayFeedback.load(std::memory_order_relaxed) / 0.95f, 0.0f, 1.0f);
         case RigParamId::DelayMix:       return s.delayMix.load(std::memory_order_relaxed);
-        case RigParamId::DelayMod:       return s.delayMod.load(std::memory_order_relaxed);
+        case RigParamId::DelayMod:       return s.delaySpread.load(std::memory_order_relaxed);
         case RigParamId::DelayHighCutHz: return toNorm(s.delayHighCutHz.load(std::memory_order_relaxed));
         case RigParamId::DelayDucking:        return s.delayDucking.load(std::memory_order_relaxed);
         case RigParamId::DelayDuckReleaseMs:  return toNorm(s.delayDuckReleaseMs.load(std::memory_order_relaxed));
@@ -574,7 +574,7 @@ float AssignManager::readParamFromState(RigParamId id, const RigState& s) noexce
         case RigParamId::ReverbMode:          return static_cast<float>(s.reverbMode.load(std::memory_order_relaxed));
         case RigParamId::ReverbDecay:         return s.reverbDecay.load(std::memory_order_relaxed);
         case RigParamId::ReverbTone:          return s.reverbTone.load(std::memory_order_relaxed);
-        case RigParamId::ReverbMod:           return s.reverbMod.load(std::memory_order_relaxed);
+        case RigParamId::ReverbMod:           return s.reverbDrip.load(std::memory_order_relaxed);
         case RigParamId::ReverbShimmer:       return s.reverbShimmer.load(std::memory_order_relaxed);
         case RigParamId::ReverbMix:           return s.reverbMix.load(std::memory_order_relaxed);
         case RigParamId::ReverbDucking:       return s.reverbDucking.load(std::memory_order_relaxed);
@@ -674,30 +674,22 @@ void AssignManager::writeParamToState(RigParamId id, float v, RigState& s) noexc
 
         case RigParamId::DelayEnabled:   s.delayEnabled.store(v >= 0.5f, std::memory_order_relaxed); break;
         case RigParamId::DelayMode:
-        {
-            const int dm = std::clamp(static_cast<int>(std::round(v)), 0, 3);
-            s.delayMode.store(dm, std::memory_order_relaxed);
-            // Keep subdivision synced cleanly when switching into/out of Dual Worship via Assign!
-            if (dm == static_cast<int>(DelayMode::DualWorship))
-                s.delaySubdiv.store(static_cast<int>(DelaySubdivision::DualQuarterDot8), std::memory_order_relaxed);
-            else if (s.delaySubdiv.load(std::memory_order_relaxed) == static_cast<int>(DelaySubdivision::DualQuarterDot8))
-                s.delaySubdiv.store(static_cast<int>(DelaySubdivision::Dotted8th), std::memory_order_relaxed);
+            s.delayMode.store(std::clamp(static_cast<int>(std::round(v)), 0, 7), std::memory_order_relaxed);
             break;
-        }
-        case RigParamId::DelaySubdiv:    s.delaySubdiv.store(std::clamp(static_cast<int>(std::round(v)), 0, 3), std::memory_order_relaxed); break;
+        case RigParamId::DelaySubdiv:    s.delaySubdiv.store(std::clamp(static_cast<int>(std::round(v)), 0, 16), std::memory_order_relaxed); break;
         case RigParamId::DelayFeedback:  s.delayFeedback.store(std::clamp(v, 0.0f, 1.0f) * 0.95f, std::memory_order_relaxed); break;
         case RigParamId::DelayMix:       s.delayMix.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
-        case RigParamId::DelayMod:       s.delayMod.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
+        case RigParamId::DelayMod:       s.delaySpread.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
         case RigParamId::DelayHighCutHz: s.delayHighCutHz.store(fromNorm(v), std::memory_order_relaxed); break;
         case RigParamId::DelayDucking:        s.delayDucking.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
         case RigParamId::DelayDuckReleaseMs:  s.delayDuckReleaseMs.store(fromNorm(v), std::memory_order_relaxed); break;
         case RigParamId::DelayTrails:         s.delayTrails.store(v >= 0.5f, std::memory_order_relaxed); break;
 
         case RigParamId::ReverbEnabled:       s.reverbEnabled.store(v >= 0.5f, std::memory_order_relaxed); break;
-        case RigParamId::ReverbMode:          s.reverbMode.store(std::clamp(static_cast<int>(std::round(v)), 0, 4), std::memory_order_relaxed); break;
+        case RigParamId::ReverbMode:          s.reverbMode.store(std::clamp(static_cast<int>(std::round(v)), 0, 5), std::memory_order_relaxed); break;
         case RigParamId::ReverbDecay:         s.reverbDecay.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
         case RigParamId::ReverbTone:          s.reverbTone.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
-        case RigParamId::ReverbMod:           s.reverbMod.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
+        case RigParamId::ReverbMod:           s.reverbDrip.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
         case RigParamId::ReverbShimmer:       s.reverbShimmer.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
         case RigParamId::ReverbMix:           s.reverbMix.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
         case RigParamId::ReverbDucking:       s.reverbDucking.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;

@@ -125,34 +125,43 @@ Usa `SignalsmithStretch` polifônico otimizado para acordes de guitarra. **Quand
 
 ---
 
-### 4.3 Parallel Compressor (Estilo Compadre / Keeley / Cali76)
-Compressor paralelo híbrido RMS+Peak com soft-knee. Removido por padrão nos patches, disponível em 1 clique quando quiser sustain de fingerpicking ou funk percussivo.
+### 4.3 Multi-Topology Studio & Stompbox Compressor (4 Topologias)
+Compressor paralelo calibrado especificamente para sinal de guitarra (`-36 dBFS` a `-6 dBFS`), com **Sidechain HPF interno em 90 Hz** (evita que a corda Mi grave embole ou bombee o detector), **Auto-Makeup inteligente**, **Soft-Clipper transparente em `-1.0 dBFS`** e **4 topologias analógicas distintas**:
+
+| Topologia (`TYPE`) | Circuito Inspirado | Característica |
+| :--- | :--- | :--- |
+| **`DYNA / OTA`** | Ross / MXR Dyna Comp | Detector OTA rápido (`0.2–28 ms`), release não-linear com bloom de sustain, saturação sutil de harmônicos pares e *snap/squish* clássico. |
+| **`OPTICAL`** | Diamond / LA-2A | Release program-dependent de 2 estágios (recuperação inicial rápida + memória lenta para acordes), soft-knee amplo (`10 dB`) e agudos sedosos. |
+| **`1176 FET`** | Origin Cali76 / Urei 1176 | Ataque ultrarrápido (`0.05–12 ms`), ratio progressivo `4:1 → 8:1 → 12:1 → 20:1 (All-Button)`, presença nos médios (`1.6 kHz`) e saturação Classe-A. |
+| **`VCA STUDIO`** | Keeley Plus / DBX 160 | Detector híbrido RMS + Peak de alta precisão, transparência linear e controle firme de graves. |
 
 | Parâmetro | Faixa | Padrão | Significado |
 | :--- | :--- | :--- | :--- |
-| **`ON`** | `ON / OFF` | `OFF` | Liga/desliga com crossfade sem clique. |
-| **`SUST` (Sustain)** | `0%` a `100%` | `45%` | Controla simultaneamente threshold e ratio (de leve `2:1` até sustain cantado `8:1`). |
-| **`ATK` (Attack)** | `1` a `60 ms` | `15 ms` | Tempo até o compressor atuar. Valores maiores (`20–40 ms`) deixam a palhetada passar viva e estalada. |
-| **`TONE`** | `-6.0` a `+6.0 dB` | `0.0 dB` | EQ tilt (negativo = mais quente; positivo = devolve o brilho perdido na compressão). |
-| **`BLEND`** | `0%` a `100%` | `65%` | Mistura paralela Dry/Wet. Em `50–70%` você mantém a dinâmica natural + sustain por baixo. |
-| **`LVL` (Level)** | `-12.0` a `+18.0 dB` | `0.0 dB` | Volume de saída / makeup gain do compressor. |
-| **`COMP GR`** | Medidor `0` a `-18 dB` | — | Redução de ganho em tempo real (ideal: `3–6 dB` para compressão musical). |
+| **`ON`** | `ON / OFF` | `OFF` | Liga/desliga com crossfade sem clique (`0% CPU` em bypass). |
+| **`TYPE`** | `DYNA/OTA` \| `OPTICAL` \| `1176 FET` \| `VCA STUDIO` | `DYNA / OTA` | Seleciona o circuito detector, curva de knee, release e saturação. |
+| **`SUST / COMP`** | `0%` a `100%` | `45%` | Threshold agressivo para guitarra (`-12 dB` a `-44 dB`) + ratio dinâmico por topologia. |
+| **`ATK` (Attack)** | `0.1` a `80.0 ms` | `15.0 ms` | Escalado por topologia: de clamp instantâneo (funk/lead) até estalo percussivo (country). |
+| **`REL` & `AUTO`** | `30` a `800 ms` + `AUTO` | `140 ms` / `ON` | Release manual ou adaptativo dependente do programa (memória LA-2A / bloom OTA). |
+| **`TONE`** | `-6.0` a `+6.0 dB` | `0.0 dB` | EQ Tilt de estúdio (`420 Hz / 1.8 kHz`). |
+| **`BLEND`** | `0%` a `100%` | `65%` | Compressão paralela New York (mantém ataque natural da palheta + sustain pesado por baixo). |
+| **`LVL` (Level)** | `-12.0` a `+18.0 dB` | `0.0 dB` | Volume de saída combinado com Auto-Makeup e soft-clipper em `-1.0 dBFS`. |
+| **`COMP GR`** | Medidor `0` a `-20 dB` | — | Redução de ganho em tempo real (visível na barra do `BOARD` e no cabeçalho do `CHAIN`). |
 
 ---
 
 ### 4.4 POG (Polyphonic Octave Generator — Worship Edition)
-Inspirado no EHX POG2 / Micro POG. O sinal **`DRY` corre em paralelo com `0.0 ms` de latência** para manter o ataque instantâneo nos dedos, enquanto as 3 oitavas rodam em instâncias polifônicas com *lazy gating* (se um fader está em `0%`, consome `0% CPU`).
+Inspirado no EHX POG2 / Micro POG. O sinal **`DRY` corre em paralelo com `0.0 ms` de latência**, enquanto as 3 oitavas rodam em instâncias STFT de alta resolução espectral (`2048/512` em Ultra, `1536/384` em Balanced -> separação limpa de acordes e graves sem warble metálico), com *lazy gating* (`0% CPU` quando a voz está em `0%`) e bypass total de latência zero quando todas as oitavas estão zeradas.
 
 | Parâmetro | Faixa / Opções | Padrão | Significado |
 | :--- | :--- | :--- | :--- |
 | **`ON`** | `ON / OFF` | `OFF` | Bypass de latência zero (`0.0 ms`, `0% CPU`). |
-| **`DRY`** | `0%` a `100%` | `100%` | Nível da guitarra original (sempre em `0.0 ms` de latência). |
-| **`SUB` (`-1 Oct`)** | `0%` a `100%` | `35%` | Oitava abaixo (`-12 st`) com filtro HPF interno em 55 Hz para não embolar graves nos drives/amps. |
-| **`+1` (`+1 Oct`)** | `0%` a `100%` | `55%` | Oitava acima (`+12 st`), timbre clássico de órgão/pad worship. |
-| **`+2` (`+2 Oct`)** | `0%` a `100%` | `25%` | Duas oitavas acima (`+24 st`), brilho cristalino de órgão/shimmer. |
-| **`TONE`** | `800` a `14000 Hz` | `4500 Hz` | Filtro passa-baixas 12 dB/oitava aplicado **somente nas oitavas** para domar agudos metálicos. |
-| **`SWELL` (Attack)** | `0` a `800 ms` | `0 ms` | Envelope de ataque lento (efeito violino/pad) com curva S suave. Acima de 5 ms, cada novo acorde abre suavemente. |
-| **`WET` / `ALL`** | `WET` ou `ALL` | `WET` | Define se o `SWELL` atua **só nas oitavas (`WET` — mantém palhetada seca imediata)** ou na guitarra toda (`ALL` — swell estilo pedal de volume). |
+| **`DRY`** | `0%` a `100%` | `100%` | Nível da guitarra original (sempre em `0.0 ms`, coerente em fase). |
+| **`SUB` (`-1 Oct`)** | `0%` a `100%` | `35%` | `-12 st` com pré-LPF `3.2 kHz`, **HPF `42 Hz`** (zero lama) e LPF pós-voz `1.8–3.2 kHz`. |
+| **`+1` (`+1 Oct`)** | `0%` a `100%` | `55%` | `+12.04 st` (`+4 cents` detune orgânico POG2) + pré-LPF `6.5 kHz` + SVF LPF dedicado (`Q = 0.65`). |
+| **`+2` (`+2 Oct`)** | `0%` a `100%` | `25%` | `+23.94 st` (`-6 cents`) + pré-LPF anti-aliasing `4.2 kHz` + SVF LPF quente (`Q = 0.62`). |
+| **`TONE`** | `800` a `14000 Hz` | `4500 Hz` | Controla os filtros pós-voz das oitavas sem alterar o Dry. |
+| **`SWELL` (Attack)** | `0` a `800 ms` | `0 ms` | Envelope de ataque lento suavizado (sem cliques em re-trigger e sem zipper ao girar o knob). |
+| **`WET` / `ALL`** | `WET` ou `ALL` | `WET` | Aplica o `SWELL` só nas oitavas (`WET`) ou no sinal inteiro (`ALL`), com soft-limiter de saída. |
 
 ---
 
@@ -187,27 +196,25 @@ Filtro SVF ressonante com saturação analógica de indutor. No modo `Auto-Wah`,
 
 ---
 
-### 4.7 Seção de Drives (Oversampling 4x Polifásico IIR + Order Swap)
-Quando os dois drives estão adjacentes, compartilham um único estágio de oversampling (4x em `Ultra` / 2x em `Balanced`, fase mínima — sem latência FIR!), eliminando aliasing entre pedais. Se ambos estiverem desligados, o oversampler dorme (`0% CPU`, `0` latência).
+### 4.7 Pool Unificado `OD` (Overdrive) — `OD 1` e `OD 2` (Oversampling 4x IIR)
+Unifica **`BB Preamp`** e **`TS8`** em uma única categoria **`OD (Overdrive)`** com **2 instâncias independentes (`OD 1` e `OD 2`)** pré-alocadas (`0% CPU` em sleep quando desligadas/fora da cadeia). Cada slot permite escolher o circuito (`TS8` ou `BB`) diretamente no Inspector, e quando adjacentes compartilham um único estágio de oversampling 4x/2x IIR (zero aliasing entre pedais).
 
-- **`SWAP` (`TS8 -> BB` vs. `BB -> TS8`):** inverte a ordem de empilhamento com crossfade de 15 ms sem clique. `TS8 -> BB` = médios empurrando o timbre transparente do BB; `BB -> TS8` = mais sustain comprimido e focado no corte de mix.
+- **Cadeia padrão de fábrica:** **`OD 1 (BB)` → `OD 2 (TS8)` → `AMP`** (BB de estágio 1–2 empurrando o TS8 limpo para saturar o amp com foco de médios!).
 
-#### Pedal 1: TS8 (Ibanez TS808 Tube Screamer Voiced)
-Topologia fiel com clean-blend paralelo + ênfase pré-clipping em ~720 Hz e diodos 1N914 assimétricos.
+#### `OD 1` — Modelo Padrão: `BB` (Xotic BB Preamp Voiced)
 | Parâmetro | Faixa | Padrão | Significado |
 | :--- | :--- | :--- | :--- |
-| **`DRIVE`** | `0%` a `100%` | `35%` | Quantidade de saturação cremosa nos médios. |
-| **`TONE`** | `0%` a `100%` | `55%` | Voicing passivo de `~700 Hz` (quente) a `~3.5 kHz` (brilhante). |
-| **`LEVEL`** | `0%` a `100%` | `60%` | Volume de saída (vai até `+18 dB` para empurrar a frente do AC30 ou de um `.nam`). |
+| **`GAIN`** | `0%` a `100%` | `50%` | Saturação quente estágio 1–2 sensível ao toque (limpa no volume da guitarra). |
+| **`VOL`** | `0%` a `100%` | `55%` | Nível equilibrado empurrando suavemente o próximo estágio (`TS8`). |
+| **`BASS`** | `-15.0` a `+15.0 dB` | `+0.5 dB` | Shelf ativo em ~110 Hz (corpo cheio sem embolar). |
+| **`TREB`** | `-15.0` a `+15.0 dB` | `+1.5 dB` | Shelf ativo em ~2.8 kHz (ataque articulado e definição de notas). |
 
-#### Pedal 2: BB Preamp (Xotic BB Preamp Voiced)
-Overdrive transparente, full-range e com EQ ativo Baxandall de ±15 dB.
+#### `OD 2` — Modelo Padrão: `TS8` (Ibanez TS808 Clean Amp Pusher)
 | Parâmetro | Faixa | Padrão | Significado |
 | :--- | :--- | :--- | :--- |
-| **`GAIN`** | `0%` a `100%` | `30%` | Saturação dinâmica sensível ao toque (limpa bem no knob de volume da guitarra). |
-| **`VOL`** | `0%` a `100%` | `58%` | Nível de saída do pedal. |
-| **`BASS`** | `-15.0` a `+15.0 dB` | `+1.5 dB` | Shelf ativo em ~110 Hz (`0 dB` = estritamente flat). |
-| **`TREB`** | `-15.0` a `+15.0 dB` | `+2.0 dB` | Shelf ativo em agudos (`0 dB` = estritamente flat). |
+| **`DRIVE`** | `0%` a `100%` | `0%` | Zero clipagem adicional — curva pura de foco de médios (~720 Hz) e corte de graves sobrando. |
+| **`TONE`** | `0%` a `100%` | `50%` | Ponto doce central neutro. |
+| **`LEVEL`** | `0%` a `100%` | `100%` | Empurrão total (+18 dB) para saturar o estágio de entrada do amplificador/NAM. |
 
 ---
 
@@ -291,51 +298,56 @@ True Stereo com 5 algoritmos clássicos. Com `Mod 2` na cadeia (`CHAIN`), você 
 
 ---
 
-### 4.12 Stereo Worship Delay (`Delay 1` e `Delay 2`)
-Delay estéreo verdadeiro com linhas fracionárias Lagrange de 3ª ordem (até 3 s por canal), curva de mix estilo Strymon (de `0%` a `50%` mantém o Dry em 100% para nunca derrubar o volume da guitarra; acima de `50%` reduz o Dry até Kill-Dry em `100%`) e **Dynamic Ducking** controlado pelo sinal limpo da guitarra!
+### 4.12 Pure Pitch-Locked Stereo Delay (`Delay 1` e `Delay 2` — ZERO Modulação)
+Delay estéreo verdadeiro com **ZERO modulação/LFO/vibração de pitch** (cada repetição é 100% travada na afinação e no pulso rítmico!), linhas fracionárias Lagrange de 3ª ordem (até 5 s por canal), curva de mix estilo Strymon, **Dynamic Ducking** no DI limpo e **8 modelos clássicos**:
 
-| Modo | Característica |
+| Modo (`TYPE`) | Característica (Zero Modulação) |
 | :--- | :--- |
-| **`Digital`** | Repetições cristalinas e transparentes em estéreo. |
-| **`Warm Tape`** | Wow & flutter de fita com duplo LFO, saturação analógica suave (`tanh`) no feedback e agudos escurecendo a cada repetição. |
-| **`Ping-Pong`** | Repetições rebatendo alternadamente entre Esquerda e Direita. |
-| **`Dual Worship`** | **Modo assinatura worship:** Esquerda em Semínima (`1/4`) e Direita em Colcheia Pontuada (`.1/8`) simultaneamente, com cross-bleed estéreo controlado. |
+| **`Dual Stereo`** *(Padrão)* | Duas linhas estéreo independentes (`A` na Esquerda + `B` na Direita) com padrão assinatura **`1/8` + `2/3`** e largura ajustável via `SPREAD`. |
+| **`Digital`** | Estúdio 2290 transparente e cristalino, apenas com `LO CUT` e `HI CUT` cirúrgicos. |
+| **`Analog BBD`** | Estilo BOSS DM-2: escurecimento progressivo (~2.85 kHz) e saturação suave a cada repetição, sem LFO. |
+| **`Tape Echo`** | Estilo EP-3 / RE-201: saturação de pré de fita, corte firme em 120 Hz e calor nos médio-agudos, **100% pitch-locked** (zero wow/flutter). |
+| **`Multi-Head`** | Estilo Binson Echorec: 4 cabeças rítmicas (`0.25x`, `0.50x`, `0.75x`, `1.00x`) panoramizadas em estéreo. |
+| **`Ping-Pong`** | Rebate estéreo alternado Esquerda ↔ Direita travado em `SUBDIV A` / `SUBDIV B`. |
+| **`Ducking`** | Delay dinâmico de estúdio com ducking extra-responsivo: sai da frente durante frases rápidas e abre nas pausas. |
+| **`Reverse`** | Eco reverso com janelas Hann em crossfade duplo, sincronizado ao tempo e 100% pitch-locked. |
 
 | Parâmetro | Faixa / Opções | Padrão | Significado |
 | :--- | :--- | :--- | :--- |
-| **`SUBDIV`** | `1/4` \| `1/8` \| `.1/8` \| `1/4 + .1/8` | `.1/8` | Subdivisão rítmica sincronizada ao BPM global. |
-| **`BPM`** | `40` a `240 BPM` | `74 BPM` | Tempo global (compartilhado com Tap Tempo, Mod Sync e Metrônomo). |
-| **`FDBK`** | `0%` a `95%` | `42%` | Quantidade de repetições. |
-| **`MIX`** | `0%` a `100%` | `30%` | Nível das repetições (`0–50%` = Dry unity; `50–100%` = até 100% wet). |
-| **`MOD`** | `0%` a `100%` | `28%` | Modulação de pitch/chorus nas repetições. |
-| **`LO CUT` / `HI CUT`** | `20–800 Hz` / `1200–16000 Hz` | `150 Hz` / `4500 Hz` | Filtros dentro do loop de feedback para manter as repetições quentes e fora da briga com a voz/guitarra principal. |
-| **`DUCK` & `REL`** | `0%–100%` / `50–400 ms` | `0%` / `180 ms` | Abaixa automaticamente o volume das repetições enquanto você toca (chaveado pelo DI limpo) e sobe de volta na velocidade `REL` quando você pausa. |
-| **`TRAILS`** | `ON / OFF` | `ON` | `ON` = ao desligar o pedal, os ecos já tocados terminam de decair naturalmente (entra em Auto-Sleep 0% CPU ao zerar). |
+| **`SUBDIV A` & `SUBDIV B`** | **17 figuras:** `FREE (ms)`, `1/1`, `1/2.`, `1/2`, `1/2T`, `1/4.`, `1/4`, `1/4T`, `1/8.`, `1/8`, `1/8T`, **`2/3`**, `1/16.`, `1/16`, `1/16T`, `3/4`, `GOLDEN` | **`1/8`** & **`2/3`** | Seletores independentes para Delay A (L) e Delay B (R), disponíveis no `BOARD` (`A:` / `B:`) e no `CHAIN`. |
+| **`BPM` / `TIME A,B`** | `40` a `240 BPM` / `20–2000 ms` | `74 BPM` | Tempo global sincronizado ou tempo manual em ms quando em `FREE (ms)`. |
+| **`FDBK`** | `0%` a `95%` | `42%` | Quantidade de repetições com proteção anti-runaway. |
+| **`MIX`** | `0%` a `100%` | `30%` | Nível das repetições (`0–50%` = Dry unity; `50–100%` = até Kill-Dry). |
+| **`SPREAD`** | `0%` a `100%` | `85%` | Largura estéreo entre Linha A (L) e Linha B (R) (`0%` mono centralizado → `100%` estéreo amplo). |
+| **`LO CUT` / `HI CUT`** | `40–600 Hz` / `1500–16000 Hz` | `140 Hz` / `5500 Hz` | Filtros dentro do loop de feedback. |
+| **`DUCK` & `REL`** | `0%–100%` / `50–400 ms` | `0%` / `180 ms` | Dynamic Ducking no DI limpo disponível em todos os 8 modelos. |
+| **`TRAILS`** | `ON / OFF` | `ON` | Preserva o decaimento das caudas ao desligar (`0% CPU` Auto-Sleep após 500 ms abaixo de -90 dBFS). |
 
 ---
 
-### 4.13 Stereo Worship Reverb (`Reverb 1` e `Reverb 2`)
-Motor FDN de 8 canais com matriz orthonormal Walsh-Hadamard, difusores em cascata, curva de Mix estilo Strymon, Dynamic Ducking, Trails com Auto-Sleep e **Freeze / Infinite Pad**!
+### 4.13 Zero-Modulation Worship Reverb (`Reverb 1` e `Reverb 2`)
+Motor de reverb **100% livre de LFO/modulação de pitch**, combinando **Tank Mecânico Dual-Spring**, matriz **FDN 8-Canais Walsh-Hadamard**, difusores em cascata, curva Strymon, Dynamic Ducking, Trails Auto-Sleep e **Freeze / Infinite Pad**!
 
-| Modo | Característica |
+| Modo (`TYPE`) | Característica (Zero Modulação) |
 | :--- | :--- |
-| **`Hall`** | Sala de concerto espaçosa e natural, excelente base para qualquer estilo. |
-| **`Plate`** | Reverb de chapa metálica denso, rápido e brilhante para solos e bases definidas. |
-| **`Cloud`** | Nuvem gigante e etérea estilo BigSky Cloud (alta difusão e modulação aveludada). |
-| **`Shimmer`** | Nuvem com oitava acima (`+12 st`) realimentada no tank (4x overlap STFT com filtro quente 250 Hz–4.5 kHz para soar como coral/cordas sem estridência). |
-| **`Tight Room`** | Sala de estúdio curta e seca (`0.25–1.2 s`), ideal para gospel funk e groove articulado. |
+| **`Spring`** | **Tank Mecânico Dual-Spring:** HPF de entrada em `150 Hz` (zero lama na corda Mi), 6 estágios de dispersão allpass por mola para *chirp/boing* autêntico, damping progressivo e controle **`DRIP`** sem ressonância metálica áspera. |
+| **`Cloud`** | Colchão ambiente worship ultra-denso (difusão alta, controle de médio-graves em 135 Hz e agudos sedosos até 20 s). |
+| **`Shimmer`** | Oitava superior (`+12 st`) **pitch-locked** (zero LFO) filtrada em `250 Hz – 5.2 kHz` com saturação suave e controle independente **`SHIM`**. |
+| **`Plate`** | Estilo Lexicon/EMT: difusão metálica rápida e densa, brilho limpo nos transientes e graves controlados (`150 Hz`) para solos e bases definidas. |
+| **`Hall`** | Catedral/sala de concerto ampla (`0.55–10.5 s`) com ótima separação de pre-delay. |
+| **`Room`** | Sala natural e curta de estúdio (`0.22–1.8 s`, HPF `180 Hz`), zero sonoridade encaixotada. |
 
 | Parâmetro | Faixa / Opções | Padrão | Significado |
 | :--- | :--- | :--- | :--- |
-| **`PRE` (Pre-Delay)** | `0` a `150 ms` | `28 ms` | Pequeno atraso antes do reverb começar — separa a palhetada da nuvem de ambiência. |
-| **`DECAY`** | `0%` a `100%` | `58%` | Duração da cauda (de `0.25 s` até `20+ s` em Cloud/Shimmer). |
-| **`TONE`** | `0%` a `100%` | `55%` | Amortecimento de agudos na cauda (baixo = escuro/quente; alto = aberto/arejado). |
-| **`MOD`** | `0%` a `100%` | `38%` | Movimento de modulação interna do tank FDN. |
-| **`SHIM` (Shimmer)** | `0%` a `100%` | `35%` | Quantidade de oitava superior no modo `Shimmer` (dorme em `0% CPU` nos outros modos ou quando zerado). |
-| **`MIX`** | `0%` a `100%` | `34%` | Curva Strymon (`0–50%` Dry unity; `50–100%` até 100% ambient swell). |
-| **`DUCK` & `REL`** | `0%–100%` / `50–400 ms` | `0%` / `180 ms` | Dynamic Ducking das caudas de reverb enquanto você toca. |
-| **`FREEZE/PAD`** | `LATCH` ou `MOM` (`F`) | `OFF` | Congela o acorde atual em um pad infinito contínuo enquanto você sola por cima! |
-| **`TRAILS`** | `ON / OFF` | `ON` | Preserva o decaimento da cauda ao desligar o reverb. |
+| **`PRE` (Pre-Delay)** | `0` a `250 ms` | `28 ms` | Separa a palhetada seca do início da cauda de ambiência. |
+| **`DECAY`** | `0%` a `100%` | `58%` | Duração da cauda (`0.22 s` até `20 s` em Cloud/Shimmer). |
+| **`TONE`** | `0%` a `100%` | `55%` | Amortecimento de agudos / brilho na cauda. |
+| **`DRIP`** *(Spring)* | `0%` a `100%` | `48%` | Intensidade de dispersão e *splash* mecânico do tank de molas. |
+| **`SHIM`** *(Shimmer)* | `0%` a `100%` | `35%` | Quantidade de oitava superior no modo `Shimmer` (`0% CPU` nos demais modos). |
+| **`MIX`** | `0%` a `100%` | `34%` | Curva Strymon (`0–50%` Dry unity; `50–100%` até Kill-Dry). |
+| **`DUCK` & `REL`** | `0%–100%` / `50–400 ms` | `0%` / `180 ms` | Dynamic Ducking das caudas enquanto você toca. |
+| **`FREEZE/PAD`** | `LATCH` ou `HOLD` (`F`) | `OFF` | Congela o acorde em pad infinito com servo RMS estável. |
+| **`TRAILS`** | `ON / OFF` | `ON` | Preserva o decaimento da cauda ao desligar (`0% CPU` Auto-Sleep). |
 
 ---
 

@@ -112,13 +112,15 @@ struct SceneSnapshot
     int   mod2Mode           { static_cast<int>(ModMode::Phaser) };
     float mod2Depth          { 0.68f };
     float mod2Mix            { 0.55f };
-    int   delayMode          { static_cast<int>(DelayMode::WarmTape) };
-    int   delaySubdiv        { static_cast<int>(DelaySubdivision::Dotted8th) };
+    int   delayMode          { static_cast<int>(DelayMode::DualStereo) };
+    int   delaySubdiv        { static_cast<int>(DelaySubdivision::Eighth) };
+    int   delaySubdivB       { static_cast<int>(DelaySubdivision::TwoThirds) };
     float delayFeedback      { 0.42f };
     float delayMix           { 0.30f };
     float delayDucking       { 0.0f };
     int   delay2Mode         { static_cast<int>(DelayMode::Digital) };
     int   delay2Subdiv       { static_cast<int>(DelaySubdivision::Quarter) };
+    int   delay2SubdivB      { static_cast<int>(DelaySubdivision::EighthDot) };
     float delay2Feedback     { 0.36f };
     float delay2Mix          { 0.26f };
     int   reverbMode         { static_cast<int>(ReverbMode::Hall) };
@@ -155,11 +157,14 @@ struct PresetData
     float gateHoldMs      { 60.0f };
     float gateReleaseMs   { 160.0f };
 
-    // Section 1B & 1C: Virtual Capo / Transpose + Parallel Compressor
+    // Section 1B & 1C: Virtual Capo / Transpose + 4-Topology Parallel Compressor
     int   transposeSemitones { 0 };
     bool  compEnabled        { false };
+    int   compType           { static_cast<int>(CompType::DynaOta) };
     float compSustain        { 0.45f };
     float compAttackMs       { 15.0f };
+    float compReleaseMs      { 140.0f };
+    bool  compAutoRelease    { true };
     float compToneDb         { 0.0f };
     float compBlend          { 0.65f };
     float compLevelDb        { 0.0f };
@@ -191,18 +196,28 @@ struct PresetData
     float wahMix           { 0.85f };
     bool  wahAutoEngage    { false };
 
-    // Section 3: Drives
-    bool  driveOrderBbFirst { false };
+    // Section 3: Unified OD Pool (Default: OD 1 [BB] -> OD 2 [TS8] -> AMP)
+    bool  driveOrderBbFirst { true };
+    int   od1Model          { static_cast<int>(OdModel::Bb) };
+    int   od2Model          { static_cast<int>(OdModel::Ts8) };
     bool  ts8Enabled        { false };
-    float ts8Drive          { 0.35f };
-    float ts8Tone           { 0.55f };
-    float ts8Level          { 0.60f };
+    float ts8Drive          { 0.00f };
+    float ts8Tone           { 0.50f };
+    float ts8Level          { 1.00f };
 
     bool  bbEnabled         { true };
-    float bbGain            { 0.30f };
-    float bbVolume          { 0.58f };
-    float bbBassDb          { 1.5f };
-    float bbTrebleDb        { 2.0f };
+    float bbGain            { 0.50f };
+    float bbVolume          { 0.55f };
+    float bbBassDb          { 0.5f };
+    float bbTrebleDb        { 1.5f };
+
+    float od1Ts8Drive       { 0.00f };
+    float od1Ts8Tone        { 0.50f };
+    float od1Ts8Level       { 1.00f };
+    float od2BbGain         { 0.50f };
+    float od2BbVolume       { 0.55f };
+    float od2BbBassDb       { 0.5f };
+    float od2BbTrebleDb     { 1.5f };
 
     // Section 4A: Amp A
     bool  ampEnabled        { true };
@@ -290,16 +305,19 @@ struct PresetData
     float mod2Tone          { 0.55f };
     float mod2Mix           { 0.55f };
 
-    // Section 6: Stereo Delay (1 & 2) & Reverb (1 & 2)
+    // Section 6: Pure Pitch-Locked Stereo Delay (1 & 2) & Reverb (1 & 2)
     bool  delayEnabled      { true };
-    int   delayMode         { static_cast<int>(DelayMode::WarmTape) };
-    int   delaySubdiv       { static_cast<int>(DelaySubdivision::Dotted8th) };
-    float bpm               { 120.0f };
+    int   delayMode         { static_cast<int>(DelayMode::DualStereo) };
+    int   delaySubdiv       { static_cast<int>(DelaySubdivision::Eighth) };
+    int   delaySubdivB      { static_cast<int>(DelaySubdivision::TwoThirds) };
+    float delayTimeAMs      { 375.0f };
+    float delayTimeBMs      { 500.0f };
+    float bpm               { 74.0f };
     float delayFeedback     { 0.42f };
     float delayMix          { 0.30f };
-    float delayMod          { 0.28f };
+    float delaySpread       { 0.85f };
     float delayLowCutHz     { 140.0f };
-    float delayHighCutHz    { 4200.0f };
+    float delayHighCutHz    { 5500.0f };
     float delayDucking       { 0.0f };
     float delayDuckReleaseMs { 180.0f };
     bool  delayTrails        { true };
@@ -307,11 +325,14 @@ struct PresetData
     bool  delay2Enabled       { false };
     int   delay2Mode          { static_cast<int>(DelayMode::Digital) };
     int   delay2Subdiv        { static_cast<int>(DelaySubdivision::Quarter) };
+    int   delay2SubdivB       { static_cast<int>(DelaySubdivision::EighthDot) };
+    float delay2TimeAMs       { 500.0f };
+    float delay2TimeBMs       { 375.0f };
     float delay2Feedback      { 0.36f };
     float delay2Mix           { 0.26f };
-    float delay2Mod           { 0.22f };
-    float delay2LowCutHz      { 160.0f };
-    float delay2HighCutHz     { 5200.0f };
+    float delay2Spread        { 0.85f };
+    float delay2LowCutHz      { 140.0f };
+    float delay2HighCutHz     { 5500.0f };
     float delay2Ducking       { 0.0f };
     float delay2DuckReleaseMs { 180.0f };
     bool  delay2Trails        { true };
@@ -321,7 +342,7 @@ struct PresetData
     float reverbPreDelayMs    { 28.0f };
     float reverbDecay         { 0.58f };
     float reverbTone          { 0.55f };
-    float reverbMod           { 0.38f };
+    float reverbDrip          { 0.48f };
     float reverbShimmer       { 0.35f };
     float reverbMix           { 0.34f };
     float reverbDucking       { 0.0f };
@@ -333,7 +354,7 @@ struct PresetData
     float reverb2PreDelayMs    { 35.0f };
     float reverb2Decay         { 0.75f };
     float reverb2Tone          { 0.58f };
-    float reverb2Mod           { 0.45f };
+    float reverb2Drip          { 0.48f };
     float reverb2Shimmer       { 0.30f };
     float reverb2Mix           { 0.38f };
     float reverb2Ducking       { 0.0f };

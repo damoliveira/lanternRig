@@ -22,12 +22,13 @@ namespace worship
  * Stage 2: Polyphonic Pitch & Octave Section (ZERO Latency When Bypassed!).
  *
  * 1. POG (Worship Polyphonic Octave Generator):
- *    - Parallel zero-latency Dry + 3 low-latency mono SignalsmithStretch<float> voices:
- *      Sub (-12 st, with 55 Hz HPF), +1 Oct (+12 st), +2 Oct (+24 st).
- *    - Lazy voice gating (< 0.0005f skips stretcher CPU and resets cleanly on wake).
- *    - Musical 2-pole (12 dB/oct) juce::dsp::StateVariableTPTFilter LPF (800-14000 Hz)
- *      on summed wet octaves only.
- *    - Slow Attack / Worship Swell envelope (0-800 ms) with Wet Only (default) vs. All toggle.
+ *    - Parallel zero-latency Dry + 3 spectral-coherent mono SignalsmithStretch<float> voices:
+ *      Sub (-12 st, 42 Hz HPF + 1.8-3.2 kHz LPF), +1 Oct (+12.04 st, dedicated SVF LPF),
+ *      +2 Oct (+23.94 st, anti-alias pre-LPF + darker SVF LPF).
+ *    - Lazy voice gating (< 0.0005f skips stretcher & filter CPU, resets cleanly on wake).
+ *    - Full bypass when all octave voices are at 0 (0 ms latency, 0% pitch-shifter CPU).
+ *    - Click-free Slow Attack / Worship Swell envelope (0-800 ms, smoothed re-trigger).
+ *    - Smoothed polyphonic gain staging + transparent soft-knee safety limiter.
  *
  * 2. Whammy (Continuous Polyphonic Pitch Bend + MIDI CC):
  *    - Dedicated low-latency mono SignalsmithStretch<float> (1024/256 at 48 kHz).
@@ -79,6 +80,7 @@ private:
 
     // Pre-allocated scratch buffers (ZERO heap allocations inside process)
     std::vector<float> dryScratch;
+    std::vector<float> preFilterScratch;
     std::vector<float> voiceScratch;
     std::vector<float> pitchedSumScratch;
 
@@ -100,23 +102,36 @@ private:
     bool whammyCurrentlyActive { false };
     bool whammyShiftingNow     { false };
 
-    // POG smoothers & filters
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         pogDrySmooth  { 1.0f };
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         pogSubSmooth  { 0.35f };
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         pogUp1Smooth  { 0.55f };
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         pogUp2Smooth  { 0.25f };
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> pogToneSmooth { 4500.0f };
+    // POG smoothers & per-voice band-shaping filters
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         pogDrySmooth    { 1.0f };
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         pogSubSmooth    { 0.35f };
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         pogUp1Smooth    { 0.55f };
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         pogUp2Smooth    { 0.25f };
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> pogToneSmooth   { 4500.0f };
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         pogAttackSmooth { 0.0f };
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         pogTrimSmooth   { 1.0f };
 
-    BiquadFilter pogSubHpf; // 55 Hz 2nd-order Butterworth HPF on Sub (-1 Oct) to keep lows tight!
-    juce::dsp::StateVariableTPTFilter<float> pogToneSvf; // Musical 2-pole (12 dB/oct) LPF on wet octaves
+    // Anti-alias pre-LPFs (prevent upper-harmonic folding & pick click inside stretchers)
+    BiquadFilter pogSubPreLpf;  // ~3.2 kHz Butterworth pre-LPF for Sub (-1 Oct)
+    BiquadFilter pogUp1PreLpf;  // ~6.5 kHz Butterworth pre-LPF for +1 Oct
+    BiquadFilter pogUp2PreLpf;  // ~4.2 kHz Butterworth pre-LPF for +2 Oct (keeps 4x < Nyquist!)
 
-    // Slow Attack / Worship Swell envelope state
+    // Per-voice musical post-shaping filters
+    BiquadFilter pogSubHpf;     // 42 Hz 2nd-order Butterworth HPF (removes sub mud)
+    BiquadFilter pogSubPostLpf; // 1.8-3.2 kHz musical LPF on Sub (-1 Oct)
+    juce::dsp::StateVariableTPTFilter<float> pogUp1PostSvf; // Musical 2-pole LPF (Q=0.65) on +1 Oct
+    juce::dsp::StateVariableTPTFilter<float> pogUp2PostSvf; // Darker 2-pole LPF (Q=0.62) on +2 Oct
+    float lastAppliedToneHz { -1.0f };
+
+    // Slow Attack / Worship Swell envelope state (click-free smoothed re-trigger)
     float swellFastEnv     { 0.0f };
     float swellSlowEnv     { 0.0f };
     float swellGain        { 1.0f };
+    float swellOutSmooth   { 1.0f };
     float swellFastAtkC    { 0.0f };
     float swellFastRelC    { 0.0f };
     float swellSlowRelC    { 0.0f };
+    float swellDownSlewC   { 0.0f };
     bool  swellNoteActive  { false };
 
     // Whammy smoothers
