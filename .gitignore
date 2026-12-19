@@ -24,8 +24,9 @@ compile_commands.json
 *.VC.db
 *.ipch
 
-# Compiled binaries & debug symbols
+# Compiled binaries & debug symbols (allow standalone LanternRig.exe at repo root)
 *.exe
+!/LanternRig.exe
 *.dll
 *.lib
 *.exp

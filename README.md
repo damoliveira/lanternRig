@@ -12,6 +12,7 @@
 </p>
 
 <p align="center">
+  <a href="LanternRig.exe"><b>⬇ Baixar LanternRig.exe</b></a> &nbsp;·&nbsp;
   <a href="#-instalação-e-compilação-windows-11"><b>Instalação &amp; Build</b></a> &nbsp;·&nbsp;
   <a href="#-arquitetura-de-áudio-em-tempo-real"><b>Arquitetura DSP</b></a> &nbsp;·&nbsp;
   <a href="#-todos-os-módulos-e-efeitos"><b>Módulos &amp; Efeitos</b></a> &nbsp;·&nbsp;
@@ -60,6 +61,19 @@ Ele combina o melhor de dois mundos em uma interface unificada inspirada na est�
 
 ## 🚀 Instalação e Compilação (Windows 11)
 
+### ⚡ Opção A — Instalação Rápida (Baixar `.exe` Pronto, Sem Compilar)
+
+O **`LanternRig.exe`** já está disponível diretamente na raiz deste repositório (**100% portátil — não precisa de Visual Studio nem CMake**):
+
+1. Clique em [**`LanternRig.exe`**](LanternRig.exe) na raiz do repositório e depois em **Download raw file**.
+2. Coloque o `LanternRig.exe` na pasta de sua preferência (ex.: `C:\LanternRig\`) e dê **duplo clique** para abrir!
+3. *(Opcional, recomendado)* Instale [**ASIO4ALL v2**](https://asio4all.org/) para latência mínima (`64–128 smp`) e [**VB-Cable**](https://vb-audio.com/Cable/) se for usar o **Modo Chamada** no Discord/Meet.
+4. *(Se um PC recém-formatado pedir `VCRUNTIME140.dll`)* Instale o [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+
+---
+
+### 🛠️ Opção B — Compilar do Código-Fonte (C++20 / CMake)
+
 O projeto usa **CMake `FetchContent`** para baixar e configurar automaticamente **todas as dependências** (JUCE 8, Eigen 3.4, NeuralAmpModelerCore, Signalsmith Stretch e os headers oficiais do Steinberg ASIO SDK — sem precisar baixar nada manualmente!).
 
 ### 1. Pré-requisitos
@@ -79,7 +93,7 @@ Abra o **PowerShell** e execute os comandos abaixo (o primeiro configure baixa J
 
 ```powershell
 # 1. Clone seu repositório privado
-git clone https://github.com/SEU_USUARIO/lanternRig.git
+git clone https://github.com/damoliveira/lanternRig.git
 cd lanternRig
 
 # 2. Configure com CMake (Visual Studio 2022 x64)
