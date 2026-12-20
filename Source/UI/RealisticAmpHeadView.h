@@ -237,6 +237,7 @@ public:
         namBox.setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
         namBox.onChange = [this]
         {
+            if (isSyncing) return;
             const int id = namBox.getSelectedId();
             if (id >= 1 && (id - 1) < namFiles.size())
             {
@@ -276,6 +277,7 @@ public:
 
     void syncFromState()
     {
+        const juce::ScopedValueSetter<bool> syncGuard(isSyncing, true);
         const int modeInt = std::clamp(getModeAtomic().load(std::memory_order_relaxed), 0, 4);
         const auto mode   = static_cast<AmpMode>(modeInt);
 
@@ -382,11 +384,7 @@ public:
         namBox.setVisible(showNamBar);
         namLoadBtn.setVisible(showNamBar);
         if (showNamBar)
-        {
-            const auto curNam = getAmpSection().getCurrentNamFile();
-            if (curNam.existsAsFile())
-                namBox.setText(curNam.getFileNameWithoutExtension(), juce::dontSendNotification);
-        }
+            refreshNamList();
 
         layoutInsideHead();
         repaint();
@@ -515,6 +513,7 @@ private:
 
     void handleKnobChanged(int idx)
     {
+        if (isSyncing) return;
         const bool isB = (slotId == AmpSlotId::AmpB);
         const auto mode = static_cast<AmpMode>(std::clamp(getModeAtomic().load(std::memory_order_relaxed), 0, 4));
         const float v = static_cast<float>(knobs[static_cast<size_t>(idx)]->getValue());
@@ -557,6 +556,7 @@ private:
 
     void handleSwitch1()
     {
+        if (isSyncing) return;
         const bool isB = (slotId == AmpSlotId::AmpB);
         const auto mode = static_cast<AmpMode>(std::clamp(getModeAtomic().load(std::memory_order_relaxed), 0, 4));
         const bool on = sw1Button.getToggleState();
@@ -572,6 +572,7 @@ private:
 
     void handleSwitch2()
     {
+        if (isSyncing) return;
         const bool isB = (slotId == AmpSlotId::AmpB);
         const auto mode = static_cast<AmpMode>(std::clamp(getModeAtomic().load(std::memory_order_relaxed), 0, 4));
         const bool on = sw2Button.getToggleState();
@@ -596,6 +597,11 @@ private:
             namBox.setSelectedId(selId, juce::dontSendNotification);
         else if (namFiles.isEmpty())
             namBox.setText("Drop .nam files in Models/", juce::dontSendNotification);
+        else
+        {
+            namBox.setSelectedId(0, juce::dontSendNotification);
+            namBox.setText("-- NONE (Models/) --", juce::dontSendNotification);
+        }
     }
 
     void stepNamModel(int delta)
@@ -930,6 +936,7 @@ private:
     int                   cachedModelForChassis { -1 };
     int                   activeKnobCount       { 5 };
     float                 jewelPulse            { 0.0f };
+    bool                  isSyncing             { false };
 
     juce::Rectangle<int>  headBounds;
     juce::Rectangle<int>  controlPanelBounds;

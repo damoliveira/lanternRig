@@ -1670,6 +1670,7 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.bpm                = s.bpm.load(std::memory_order_relaxed);
     p.delayFeedback      = s.delayFeedback.load(std::memory_order_relaxed);
     p.delayMix           = s.delayMix.load(std::memory_order_relaxed);
+    p.delayMod           = s.delayMod.load(std::memory_order_relaxed);
     p.delaySpread        = s.delaySpread.load(std::memory_order_relaxed);
     p.delayLowCutHz      = s.delayLowCutHz.load(std::memory_order_relaxed);
     p.delayHighCutHz     = s.delayHighCutHz.load(std::memory_order_relaxed);
@@ -1685,6 +1686,7 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.delay2TimeBMs       = s.delay2TimeBMs.load(std::memory_order_relaxed);
     p.delay2Feedback      = s.delay2Feedback.load(std::memory_order_relaxed);
     p.delay2Mix           = s.delay2Mix.load(std::memory_order_relaxed);
+    p.delay2Mod           = s.delay2Mod.load(std::memory_order_relaxed);
     p.delay2Spread        = s.delay2Spread.load(std::memory_order_relaxed);
     p.delay2LowCutHz      = s.delay2LowCutHz.load(std::memory_order_relaxed);
     p.delay2HighCutHz     = s.delay2HighCutHz.load(std::memory_order_relaxed);
@@ -1697,6 +1699,7 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.reverbPreDelayMs    = s.reverbPreDelayMs.load(std::memory_order_relaxed);
     p.reverbDecay         = s.reverbDecay.load(std::memory_order_relaxed);
     p.reverbTone          = s.reverbTone.load(std::memory_order_relaxed);
+    p.reverbMod           = s.reverbMod.load(std::memory_order_relaxed);
     p.reverbDrip          = s.reverbDrip.load(std::memory_order_relaxed);
     p.reverbShimmer       = s.reverbShimmer.load(std::memory_order_relaxed);
     p.reverbMix           = s.reverbMix.load(std::memory_order_relaxed);
@@ -1709,6 +1712,7 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.reverb2PreDelayMs    = s.reverb2PreDelayMs.load(std::memory_order_relaxed);
     p.reverb2Decay         = s.reverb2Decay.load(std::memory_order_relaxed);
     p.reverb2Tone          = s.reverb2Tone.load(std::memory_order_relaxed);
+    p.reverb2Mod           = s.reverb2Mod.load(std::memory_order_relaxed);
     p.reverb2Drip          = s.reverb2Drip.load(std::memory_order_relaxed);
     p.reverb2Shimmer       = s.reverb2Shimmer.load(std::memory_order_relaxed);
     p.reverb2Mix           = s.reverb2Mix.load(std::memory_order_relaxed);
@@ -1882,6 +1886,7 @@ void PresetManager::applyToState(const PresetData& p,
     s.bpm.store(p.bpm, std::memory_order_relaxed);
     s.delayFeedback.store(p.delayFeedback, std::memory_order_relaxed);
     s.delayMix.store(p.delayMix, std::memory_order_relaxed);
+    s.delayMod.store(p.delayMod, std::memory_order_relaxed);
     s.delaySpread.store(p.delaySpread, std::memory_order_relaxed);
     s.delayLowCutHz.store(p.delayLowCutHz, std::memory_order_relaxed);
     s.delayHighCutHz.store(p.delayHighCutHz, std::memory_order_relaxed);
@@ -1897,6 +1902,7 @@ void PresetManager::applyToState(const PresetData& p,
     s.delay2TimeBMs.store(p.delay2TimeBMs, std::memory_order_relaxed);
     s.delay2Feedback.store(p.delay2Feedback, std::memory_order_relaxed);
     s.delay2Mix.store(p.delay2Mix, std::memory_order_relaxed);
+    s.delay2Mod.store(p.delay2Mod, std::memory_order_relaxed);
     s.delay2Spread.store(p.delay2Spread, std::memory_order_relaxed);
     s.delay2LowCutHz.store(p.delay2LowCutHz, std::memory_order_relaxed);
     s.delay2HighCutHz.store(p.delay2HighCutHz, std::memory_order_relaxed);
@@ -1909,6 +1915,7 @@ void PresetManager::applyToState(const PresetData& p,
     s.reverbPreDelayMs.store(p.reverbPreDelayMs, std::memory_order_relaxed);
     s.reverbDecay.store(p.reverbDecay, std::memory_order_relaxed);
     s.reverbTone.store(p.reverbTone, std::memory_order_relaxed);
+    s.reverbMod.store(p.reverbMod, std::memory_order_relaxed);
     s.reverbDrip.store(p.reverbDrip, std::memory_order_relaxed);
     s.reverbShimmer.store(p.reverbShimmer, std::memory_order_relaxed);
     s.reverbMix.store(p.reverbMix, std::memory_order_relaxed);
@@ -1922,6 +1929,7 @@ void PresetManager::applyToState(const PresetData& p,
     s.reverb2PreDelayMs.store(p.reverb2PreDelayMs, std::memory_order_relaxed);
     s.reverb2Decay.store(p.reverb2Decay, std::memory_order_relaxed);
     s.reverb2Tone.store(p.reverb2Tone, std::memory_order_relaxed);
+    s.reverb2Mod.store(p.reverb2Mod, std::memory_order_relaxed);
     s.reverb2Drip.store(p.reverb2Drip, std::memory_order_relaxed);
     s.reverb2Shimmer.store(p.reverb2Shimmer, std::memory_order_relaxed);
     s.reverb2Mix.store(p.reverb2Mix, std::memory_order_relaxed);
@@ -2096,6 +2104,7 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("bpm",                p.bpm);
     obj->setProperty("delayFeedback",      p.delayFeedback);
     obj->setProperty("delayMix",           p.delayMix);
+    obj->setProperty("delayMod",           p.delayMod);
     obj->setProperty("delaySpread",        p.delaySpread);
     obj->setProperty("delayLowCutHz",      p.delayLowCutHz);
     obj->setProperty("delayHighCutHz",     p.delayHighCutHz);
@@ -2111,6 +2120,7 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("delay2TimeBMs",       p.delay2TimeBMs);
     obj->setProperty("delay2Feedback",      p.delay2Feedback);
     obj->setProperty("delay2Mix",           p.delay2Mix);
+    obj->setProperty("delay2Mod",           p.delay2Mod);
     obj->setProperty("delay2Spread",        p.delay2Spread);
     obj->setProperty("delay2LowCutHz",      p.delay2LowCutHz);
     obj->setProperty("delay2HighCutHz",     p.delay2HighCutHz);
@@ -2123,6 +2133,7 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("reverbPreDelayMs",    p.reverbPreDelayMs);
     obj->setProperty("reverbDecay",         p.reverbDecay);
     obj->setProperty("reverbTone",          p.reverbTone);
+    obj->setProperty("reverbMod",           p.reverbMod);
     obj->setProperty("reverbDrip",          p.reverbDrip);
     obj->setProperty("reverbShimmer",       p.reverbShimmer);
     obj->setProperty("reverbMix",           p.reverbMix);
@@ -2135,6 +2146,7 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("reverb2PreDelayMs",    p.reverb2PreDelayMs);
     obj->setProperty("reverb2Decay",         p.reverb2Decay);
     obj->setProperty("reverb2Tone",          p.reverb2Tone);
+    obj->setProperty("reverb2Mod",           p.reverb2Mod);
     obj->setProperty("reverb2Drip",          p.reverb2Drip);
     obj->setProperty("reverb2Shimmer",       p.reverb2Shimmer);
     obj->setProperty("reverb2Mix",           p.reverb2Mix);
@@ -2323,6 +2335,7 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.bpm                = getF("bpm", 74.0f);
     out.delayFeedback      = getF("delayFeedback", 0.42f);
     out.delayMix           = getF("delayMix", 0.30f);
+    out.delayMod           = std::clamp(getF("delayMod", 0.28f), 0.0f, 1.0f);
     out.delaySpread        = std::clamp(getF("delaySpread", 0.85f), 0.0f, 1.0f);
     out.delayLowCutHz      = std::clamp(getF("delayLowCutHz", 140.0f), 40.0f, 600.0f);
     out.delayHighCutHz     = std::clamp(getF("delayHighCutHz", 5500.0f), 1500.0f, 16000.0f);
@@ -2338,6 +2351,7 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.delay2TimeBMs       = std::clamp(getF("delay2TimeBMs", 375.0f), 20.0f, 2000.0f);
     out.delay2Feedback      = getF("delay2Feedback", 0.36f);
     out.delay2Mix           = getF("delay2Mix", 0.26f);
+    out.delay2Mod           = std::clamp(getF("delay2Mod", 0.25f), 0.0f, 1.0f);
     out.delay2Spread        = std::clamp(getF("delay2Spread", 0.85f), 0.0f, 1.0f);
     out.delay2LowCutHz      = std::clamp(getF("delay2LowCutHz", 140.0f), 40.0f, 600.0f);
     out.delay2HighCutHz     = std::clamp(getF("delay2HighCutHz", 5500.0f), 1500.0f, 16000.0f);
@@ -2350,6 +2364,7 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.reverbPreDelayMs    = std::clamp(getF("reverbPreDelayMs", 28.0f), 0.0f, 250.0f);
     out.reverbDecay         = getF("reverbDecay", 0.58f);
     out.reverbTone          = getF("reverbTone", 0.55f);
+    out.reverbMod           = std::clamp(getF("reverbMod", 0.35f), 0.0f, 1.0f);
     out.reverbDrip          = std::clamp(getF("reverbDrip", 0.48f), 0.0f, 1.0f);
     out.reverbShimmer       = getF("reverbShimmer", 0.35f);
     out.reverbMix           = getF("reverbMix", 0.34f);
@@ -2362,6 +2377,7 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.reverb2PreDelayMs    = std::clamp(getF("reverb2PreDelayMs", 35.0f), 0.0f, 250.0f);
     out.reverb2Decay         = getF("reverb2Decay", 0.75f);
     out.reverb2Tone          = getF("reverb2Tone", 0.58f);
+    out.reverb2Mod           = std::clamp(getF("reverb2Mod", 0.40f), 0.0f, 1.0f);
     out.reverb2Drip          = std::clamp(getF("reverb2Drip", 0.48f), 0.0f, 1.0f);
     out.reverb2Shimmer       = getF("reverb2Shimmer", 0.30f);
     out.reverb2Mix           = getF("reverb2Mix", 0.38f);

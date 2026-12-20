@@ -76,13 +76,18 @@ private:
     float oldTapSamplesR  { 25946.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> tapXfade { 1.0f };
 
-    // Parameter smoothers (zero zipper noise, ZERO modulation)
+    // Parameter smoothers (zero zipper noise)
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         feedbackSmooth { 0.42f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         mixSmooth      { 0.30f };
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         modSmooth      { 0.28f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         spreadSmooth   { 0.85f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         duckAmtSmooth  { 0.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> loCutSmooth    { 140.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> hiCutSmooth    { 5500.0f };
+
+    // Quadrature stereo modulation LFO (0% MOD = 100% pitch-locked, >0% = musical chorus/tape life)
+    float lfoPhase        { 0.0f };
+    float flutterPhase    { 0.0f };
 
     // Trails-aware bypass smoothers (15 ms)
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> inputSendSmooth  { 1.0f };

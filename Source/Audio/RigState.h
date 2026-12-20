@@ -455,6 +455,7 @@ struct RigState
     std::atomic<float> bpm                { 74.0f };   // 40 .. 240 BPM (shared with Tap Tempo)
     std::atomic<float> delayFeedback      { 0.42f };   // 0.0 .. 0.95
     std::atomic<float> delayMix           { 0.30f };   // 0.0 .. 1.0
+    std::atomic<float> delayMod           { 0.28f };   // 0.0 .. 1.0 stereo chorus / tape modulation (0% = pitch-locked)
     std::atomic<float> delaySpread        { 0.85f };   // 0.0 .. 1.0 stereo width (default 85%)
     std::atomic<float> delayLowCutHz      { 140.0f };  // 40 .. 600 Hz
     std::atomic<float> delayHighCutHz     { 5500.0f }; // 1500 .. 16000 Hz
@@ -471,6 +472,7 @@ struct RigState
     std::atomic<float> delay2TimeBMs        { 375.0f };
     std::atomic<float> delay2Feedback       { 0.36f };
     std::atomic<float> delay2Mix            { 0.26f };
+    std::atomic<float> delay2Mod            { 0.25f };
     std::atomic<float> delay2Spread         { 0.85f };
     std::atomic<float> delay2LowCutHz       { 140.0f };
     std::atomic<float> delay2HighCutHz      { 5500.0f };
@@ -484,7 +486,8 @@ struct RigState
     std::atomic<float> reverbPreDelayMs    { 28.0f };   // 0 .. 250 ms
     std::atomic<float> reverbDecay         { 0.58f };   // 0.0 .. 1.0 (maps 0.25s .. 20s)
     std::atomic<float> reverbTone          { 0.55f };   // 0.0 .. 1.0 (dark .. airy)
-    std::atomic<float> reverbDrip          { 0.48f };   // 0.0 .. 1.0 (Spring Tank Drip / Splash — ZERO LFO!)
+    std::atomic<float> reverbMod           { 0.35f };   // 0.0 .. 1.0 lush FDN tank modulation (0% = static tank)
+    std::atomic<float> reverbDrip          { 0.48f };   // 0.0 .. 1.0 (Spring Tank Drip / Splash)
     std::atomic<float> reverbShimmer       { 0.35f };   // 0.0 .. 1.0
     std::atomic<float> reverbMix           { 0.34f };   // 0.0 .. 1.0
     std::atomic<float> reverbDucking       { 0.0f };    // 0.0 .. 1.0 Clean-DI wet ducking
@@ -498,6 +501,7 @@ struct RigState
     std::atomic<float> reverb2PreDelayMs    { 35.0f };
     std::atomic<float> reverb2Decay         { 0.75f };
     std::atomic<float> reverb2Tone          { 0.58f };
+    std::atomic<float> reverb2Mod           { 0.40f };
     std::atomic<float> reverb2Drip          { 0.48f };
     std::atomic<float> reverb2Shimmer       { 0.30f };
     std::atomic<float> reverb2Mix           { 0.38f };

@@ -315,6 +315,7 @@ struct PresetData
     float bpm               { 74.0f };
     float delayFeedback     { 0.42f };
     float delayMix          { 0.30f };
+    float delayMod          { 0.28f };
     float delaySpread       { 0.85f };
     float delayLowCutHz     { 140.0f };
     float delayHighCutHz    { 5500.0f };
@@ -330,6 +331,7 @@ struct PresetData
     float delay2TimeBMs       { 375.0f };
     float delay2Feedback      { 0.36f };
     float delay2Mix           { 0.26f };
+    float delay2Mod           { 0.25f };
     float delay2Spread        { 0.85f };
     float delay2LowCutHz      { 140.0f };
     float delay2HighCutHz     { 5500.0f };
@@ -342,6 +344,7 @@ struct PresetData
     float reverbPreDelayMs    { 28.0f };
     float reverbDecay         { 0.58f };
     float reverbTone          { 0.55f };
+    float reverbMod           { 0.35f };
     float reverbDrip          { 0.48f };
     float reverbShimmer       { 0.35f };
     float reverbMix           { 0.34f };
@@ -354,6 +357,7 @@ struct PresetData
     float reverb2PreDelayMs    { 35.0f };
     float reverb2Decay         { 0.75f };
     float reverb2Tone          { 0.58f };
+    float reverb2Mod           { 0.40f };
     float reverb2Drip          { 0.48f };
     float reverb2Shimmer       { 0.30f };
     float reverb2Mix           { 0.38f };

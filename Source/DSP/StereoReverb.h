@@ -186,7 +186,7 @@ private:
     BiquadFilter wetOutHpfL;
     BiquadFilter wetOutHpfR;
 
-    // Smoothers (ZERO LFO / ZERO modulation!)
+    // Smoothers
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> preDelaySmooth    { 1344.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> decayFbSmooth     { 0.85f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> dampSmooth        { 0.45f };
@@ -194,7 +194,12 @@ private:
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> crossSinSmooth    { 0.22f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> modeXfadeSmooth   { 1.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> springBlendSmooth { 0.0f };
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> modSmooth         { 0.35f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> dripSmooth        { 0.48f };
+
+    // 8-voice uncorrelated FDN tank modulation LFOs (0% MOD = static tank, >0% = lush BigSky/Lexicon bloom)
+    std::array<float, kNumFdnLines> lfoPhase {};
+    std::array<float, kNumFdnLines> lfoInc   {};
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> mixSmooth         { 0.34f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> shimmerSmooth     { 0.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> duckAmtSmooth     { 0.0f };

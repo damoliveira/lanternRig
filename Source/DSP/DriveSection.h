@@ -88,6 +88,7 @@ private:
         juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> bbTrebleSmooth { 1.5f };
 
         // TS8 filters (at active OS rate)
+        BiquadFilter ts8LowTight;
         BiquadFilter ts8PreHpf;
         OnePoleLpf   ts8PreLpf;
         BiquadFilter ts8MidBody;

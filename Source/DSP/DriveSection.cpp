@@ -84,9 +84,10 @@ void DriveSection::OdSlotDsp::reconfigureOs(double newOsFs) noexcept
 {
     bypass.prepare(newOsFs, 0.008);
 
+    ts8LowTight.setHighPass(newOsFs, 110.0, 0.7071);
     ts8PreHpf.setHighPass(newOsFs, 720.0, 0.7071);
     ts8PreLpf.setCutoff(newOsFs, 4500.0);
-    ts8MidBody.setPeak(newOsFs, 720.0, 0.75, 2.2);
+    ts8MidBody.setPeak(newOsFs, 720.0, 0.72, 2.0);
     ts8PostDc.setHighPass(newOsFs, 28.0, 0.7071);
 
     bbInputHpf.setHighPass(newOsFs, 65.0, 0.7071);
@@ -105,6 +106,7 @@ void DriveSection::OdSlotDsp::resetFilters() noexcept
     runningNow = false;
     lastModel  = -1;
 
+    ts8LowTight.reset();
     ts8PreHpf.reset();
     ts8PreLpf.reset();
     ts8MidBody.reset();
@@ -125,9 +127,10 @@ void DriveSection::OdSlotDsp::updateTs8FiltersIfNeeded(double activeOsFs, float 
     const float tone = std::clamp(smoothTone, 0.0f, 1.0f);
     if (std::abs(tone - cachedTs8Tone) > 1.0e-4f)
     {
-        const double cutoffHz = 700.0 * std::pow(3500.0 / 700.0, static_cast<double>(tone));
+        // Authentic TS808/TS9 Tone sweep: 900 Hz (0%) -> ~2225 Hz (50% neutral) -> 5500 Hz (100%)
+        const double cutoffHz = 900.0 * std::pow(5500.0 / 900.0, static_cast<double>(tone));
         ts8ToneLpf.setCutoff(activeOsFs, cutoffHz);
-        const double tiltDb = (static_cast<double>(tone) - 0.5) * 4.0;
+        const double tiltDb = (static_cast<double>(tone) - 0.5) * 3.0;
         ts8ToneTilt.setHighShelf(activeOsFs, 2200.0, tiltDb, 0.7071);
         cachedTs8Tone = tone;
     }
@@ -214,6 +217,7 @@ void DriveSection::processSlotOversampled(OdSlotDsp& slot, int slotIdx, float* o
     if (model != slot.lastModel)
     {
         slot.lastModel = model;
+        slot.ts8LowTight.reset();
         slot.ts8PreHpf.reset();
         slot.ts8PreLpf.reset();
         slot.ts8MidBody.reset();
@@ -261,20 +265,30 @@ void DriveSection::processSlotOversampled(OdSlotDsp& slot, int slotIdx, float* o
 
         slot.updateTs8FiltersIfNeeded(osFs, toneVal);
 
-        const float clipStart = 1.2f + std::pow(driveStart, 1.85f) * 32.0f;
-        const float clipEnd   = 1.2f + std::pow(driveEnd,   1.85f) * 32.0f;
-        const float outStart  = mapPedalLevelToLinear(levelStart, 18.0f) * 0.75f;
-        const float outEnd    = mapPedalLevelToLinear(levelEnd,   18.0f) * 0.75f;
+        // Authentic TS808/TS9 gain staging:
+        // - DRIVE = 0%: zero artificial clipping grit, pure tight mid-focused clean boost!
+        // - LEVEL = 50%: true unity (0 dB); LEVEL = 100%: musical +8.5 dB amp-pushing boost (never +24 dB!).
+        const float clipStart    = 1.0f + std::pow(driveStart, 1.75f) * 17.0f;
+        const float clipEnd      = 1.0f + std::pow(driveEnd,   1.75f) * 17.0f;
+        const float wetMixStart  = 0.18f + 0.64f * driveStart;
+        const float wetMixEnd    = 0.18f + 0.64f * driveEnd;
+        const float normStart    = 1.0f / (1.0f + 0.52f * driveStart + 0.18f);
+        const float normEnd      = 1.0f / (1.0f + 0.52f * driveEnd   + 0.18f);
+        const float outStart     = mapPedalLevelToLinear(levelStart, 8.5f);
+        const float outEnd       = mapPedalLevelToLinear(levelEnd,   8.5f);
 
         for (int i = 0; i < osSamples; ++i)
         {
             const float t        = static_cast<float>(i) * invN;
-            const float clipGain = clipStart + t * (clipEnd - clipStart);
-            const float outGain  = outStart  + t * (outEnd  - outStart);
+            const float clipGain = clipStart   + t * (clipEnd   - clipStart);
+            const float wetMix   = wetMixStart + t * (wetMixEnd - wetMixStart);
+            const float normG    = normStart   + t * (normEnd   - normStart);
+            const float outGain  = outStart    + t * (outEnd    - outStart);
 
-            const float xClean = os[i];
+            const float xClean = slot.ts8LowTight.processSample(os[i]);
             const float xBand  = slot.ts8PreLpf.processSample(slot.ts8PreHpf.processSample(xClean));
-            float y = xClean + ts8SiliconClip(xBand * clipGain) * 0.85f;
+            // At Drive = 0%, xBand * 1.0 stays strictly in the linear region -> clean mid-boost!
+            float y = (xClean + ts8SiliconClip(xBand * clipGain) * wetMix) * normG;
 
             y = slot.ts8MidBody.processSample(y);
             y = slot.ts8PostDc.processSample(y);
@@ -313,16 +327,23 @@ void DriveSection::processSlotOversampled(OdSlotDsp& slot, int slotIdx, float* o
 
         slot.updateBbFiltersIfNeeded(osFs, bassVal, trebVal);
 
-        const float preStart = 1.0f + std::pow(gainStart, 1.9f) * 28.0f;
-        const float preEnd   = 1.0f + std::pow(gainEnd,   1.9f) * 28.0f;
-        const float outStart = mapPedalLevelToLinear(volStart, 22.0f) * 0.88f;
-        const float outEnd   = mapPedalLevelToLinear(volEnd,   22.0f) * 0.88f;
+        // Authentic Xotic BB Preamp gain staging:
+        // - GAIN = 0%: transparent clean boost; GAIN = 50%: warm stage 1-2 breakup (cleans up on guitar vol);
+        // - Gain-compensated clipper trim so VOL = 50% stays true unity (0 dB) across the entire Gain sweep,
+        //   and VOL = 100% provides a clean, musical +12 dB boost without overloading the next stage.
+        const float preStart  = 1.0f + std::pow(gainStart, 1.85f) * 16.0f;
+        const float preEnd    = 1.0f + std::pow(gainEnd,   1.85f) * 16.0f;
+        const float trimStart = 1.0f / (1.0f + 1.35f * std::pow(gainStart, 1.15f));
+        const float trimEnd   = 1.0f / (1.0f + 1.35f * std::pow(gainEnd,   1.15f));
+        const float outStart  = mapPedalLevelToLinear(volStart, 12.0f);
+        const float outEnd    = mapPedalLevelToLinear(volEnd,   12.0f);
 
         for (int i = 0; i < osSamples; ++i)
         {
             const float t       = static_cast<float>(i) * invN;
             const float gain    = gainStart + t * (gainEnd - gainStart);
             const float preGain = preStart  + t * (preEnd  - preStart);
+            const float trimG   = trimStart + t * (trimEnd - trimStart);
             const float outGain = outStart  + t * (outEnd  - outStart);
 
             float x = slot.bbInputHpf.processSample(os[i]);
@@ -331,9 +352,9 @@ void DriveSection::processSlotOversampled(OdSlotDsp& slot, int slotIdx, float* o
             const float ec   = (absX > slot.bbDynEnv) ? bbEnvAtkCoeff : bbEnvRelCoeff;
             slot.bbDynEnv = absX + ec * (slot.bbDynEnv - absX);
             const float dynComp = 1.0f / (1.0f + 0.18f * gain * slot.bbDynEnv);
-            const float dynBias = 0.025f + std::min(slot.bbDynEnv * 0.08f, 0.06f);
+            const float dynBias = 0.020f + std::min(slot.bbDynEnv * 0.06f, 0.05f);
 
-            x = bbDynamicClip(x * preGain * dynComp, dynBias);
+            x = bbDynamicClip(x * preGain * dynComp, dynBias) * trimG;
             x = slot.bbPostDc.processSample(x);
             x = slot.bbActiveBass.processSample(x);
             x = slot.bbActiveTreble.processSample(x);

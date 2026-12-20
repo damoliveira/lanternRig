@@ -88,6 +88,8 @@ public:
                      [this]
                      {
                          auto topo = ChainTopology::makeDefaultSeries(rigState.driveOrderBbFirst.load(std::memory_order_relaxed));
+                         rigState.ampBEnabled.store(false, std::memory_order_relaxed);
+                         rigState.cabBEnabled.store(false, std::memory_order_relaxed);
                          publishAndRefresh(topo);
                      });
 
@@ -114,6 +116,7 @@ public:
                 const bool isB = (selectedNode == ChainNodeType::AmpB);
                 (isB ? rigState.ampBMode : rigState.ampMode).store(m, std::memory_order_relaxed);
                 syncAmpModelPills();
+                syncInspectorHeader();
                 if (realisticAmpView != nullptr) realisticAmpView->syncFromState();
                 notifyEdited();
                 repaint();
@@ -159,8 +162,45 @@ public:
             if (selectionKind == SelectionKind::Node)
             {
                 auto topo = cachedTopology;
-                if (topo.removeNode(selectedNode))
+                int stIdx = -1, laneIdx = -1;
+                bool isBot = false;
+                const bool foundInParallel = topo.findNode(selectedNode, stIdx, isBot, laneIdx)
+                                          && stIdx >= 0 && stIdx < topo.stageCount
+                                          && topo.stages[static_cast<size_t>(stIdx)].isParallel;
+
+                const auto removedNode = selectedNode;
+                if (topo.removeNode(removedNode))
+                {
+                    if (removedNode == ChainNodeType::AmpB)
+                    {
+                        rigState.ampBEnabled.store(false, std::memory_order_relaxed);
+                        // If CabB was left orphaned alone on the parallel lane, remove it so the split collapses to centered Series!
+                        if (foundInParallel && stIdx < topo.stageCount && topo.stages[static_cast<size_t>(stIdx)].isParallel)
+                        {
+                            const auto& st = topo.stages[static_cast<size_t>(stIdx)];
+                            const int remCnt = isBot ? st.bottomCount : st.topCount;
+                            const auto remFirst = isBot ? st.bottomNodes[0] : st.topNodes[0];
+                            if (remCnt == 1 && remFirst == ChainNodeType::CabB)
+                            {
+                                topo.removeNode(ChainNodeType::CabB);
+                                rigState.cabBEnabled.store(false, std::memory_order_relaxed);
+                            }
+                        }
+                    }
+                    else if (removedNode == ChainNodeType::AmpA)
+                    {
+                        // Symmetric cleanup: if CabA was left orphaned alone on a parallel lane, collapse cleanly!
+                        if (foundInParallel && stIdx < topo.stageCount && topo.stages[static_cast<size_t>(stIdx)].isParallel)
+                        {
+                            const auto& st = topo.stages[static_cast<size_t>(stIdx)];
+                            const int remCnt = isBot ? st.bottomCount : st.topCount;
+                            const auto remFirst = isBot ? st.bottomNodes[0] : st.topNodes[0];
+                            if (remCnt == 1 && remFirst == ChainNodeType::CabA)
+                                topo.removeNode(ChainNodeType::CabA);
+                        }
+                    }
                     publishAndRefresh(topo);
+                }
             }
         };
         addAndMakeVisible(inspRemoveBtn);
@@ -2226,6 +2266,7 @@ private:
                 auto& tmB   = s2 ? rigState.delay2TimeBMs  : rigState.delayTimeBMs;
                 auto& fbA   = s2 ? rigState.delay2Feedback : rigState.delayFeedback;
                 auto& mixA  = s2 ? rigState.delay2Mix      : rigState.delayMix;
+                auto& modA  = s2 ? rigState.delay2Mod      : rigState.delayMod;
                 auto& spdA  = s2 ? rigState.delay2Spread   : rigState.delaySpread;
                 auto& loA   = s2 ? rigState.delay2LowCutHz : rigState.delayLowCutHz;
                 auto& hiA   = s2 ? rigState.delay2HighCutHz: rigState.delayHighCutHz;
@@ -2258,6 +2299,8 @@ private:
                         [&fbA](float v) { fbA.store(v * 0.01f, std::memory_order_relaxed); });
                 addKnob("MIX", 0.0, 100.0, mixA.load() * 100.0, 30.0, "%", 0, acc,
                         [&mixA](float v) { mixA.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("MOD", 0.0, 100.0, modA.load() * 100.0, 28.0, "%", 0, acc,
+                        [&modA](float v) { modA.store(v * 0.01f, std::memory_order_relaxed); });
                 addKnob("SPREAD", 0.0, 100.0, spdA.load() * 100.0, 85.0, "%", 0, acc,
                         [&spdA](float v) { spdA.store(v * 0.01f, std::memory_order_relaxed); });
                 addKnob("DUCK", 0.0, 100.0, dckA.load() * 100.0, 0.0, "%", 0, acc,
@@ -2277,6 +2320,7 @@ private:
                 auto& preA  = s2 ? rigState.reverb2PreDelayMs : rigState.reverbPreDelayMs;
                 auto& decA  = s2 ? rigState.reverb2Decay      : rigState.reverbDecay;
                 auto& toneA = s2 ? rigState.reverb2Tone       : rigState.reverbTone;
+                auto& modA  = s2 ? rigState.reverb2Mod        : rigState.reverbMod;
                 auto& dripA = s2 ? rigState.reverb2Drip       : rigState.reverbDrip;
                 auto& shimA = s2 ? rigState.reverb2Shimmer    : rigState.reverbShimmer;
                 auto& dckA  = s2 ? rigState.reverb2Ducking    : rigState.reverbDucking;
@@ -2313,6 +2357,8 @@ private:
                         [&decA](float v) { decA.store(v * 0.01f, std::memory_order_relaxed); });
                 addKnob("TONE", 0.0, 100.0, toneA.load() * 100.0, 55.0, "%", 0, acc,
                         [&toneA](float v) { toneA.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("MOD", 0.0, 100.0, modA.load() * 100.0, 35.0, "%", 0, acc,
+                        [&modA](float v) { modA.store(v * 0.01f, std::memory_order_relaxed); });
                 if (curEnum == static_cast<int>(ReverbMode::Spring))
                     addKnob("DRIP", 0.0, 100.0, dripA.load() * 100.0, 48.0, "%", 0, acc,
                             [&dripA](float v) { dripA.store(v * 0.01f, std::memory_order_relaxed); });

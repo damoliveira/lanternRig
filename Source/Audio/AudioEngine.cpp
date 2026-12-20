@@ -861,23 +861,61 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                 if (!railBStereo)
                     juce::FloatVectorOperations::copy(railBR, railBL, chunk);
 
-                // Equal-power stereo merge using this split group's own ParallelMergeConfig!
-                const float bal = std::clamp(stage.merge.balance, 0.0f, 1.0f);
-                const float gA  = std::cos(bal * kHalfPi) * juce::Decibels::decibelsToGain(std::clamp(stage.merge.levelTopDb, -24.0f, 12.0f));
-                const float gB  = std::sin(bal * kHalfPi) * juce::Decibels::decibelsToGain(std::clamp(stage.merge.levelBottomDb, -24.0f, 12.0f))
-                                * (stage.merge.phaseInvertBottom ? -1.0f : 1.0f);
+                // Detect Amp Split: if only ONE lane has an active Amp (e.g. AmpB bypassed/removed
+                // or Full-Rig NAM on one side with orphaned Cab on the other), center the active amp
+                // to full stereo (L = R) so the guitar never gets stuck on only one side!
+                bool topHasAmpA = false, topHasAmpB = false;
+                bool botHasAmpA = false, botHasAmpB = false;
+                for (int ti = 0; ti < stage.topCount; ++ti)
+                {
+                    if (stage.topNodes[static_cast<size_t>(ti)] == ChainNodeType::AmpA) topHasAmpA = true;
+                    if (stage.topNodes[static_cast<size_t>(ti)] == ChainNodeType::AmpB) topHasAmpB = true;
+                }
+                for (int bi = 0; bi < stage.bottomCount; ++bi)
+                {
+                    if (stage.bottomNodes[static_cast<size_t>(bi)] == ChainNodeType::AmpA) botHasAmpA = true;
+                    if (stage.bottomNodes[static_cast<size_t>(bi)] == ChainNodeType::AmpB) botHasAmpB = true;
+                }
 
-                const float thA = (std::clamp(stage.merge.panTop,    -1.0f, 1.0f) + 1.0f) * kQuarPi;
-                const float thB = (std::clamp(stage.merge.panBottom, -1.0f, 1.0f) + 1.0f) * kQuarPi;
-                const float pAL = std::cos(thA) * kSqrt2;
-                const float pAR = std::sin(thA) * kSqrt2;
-                const float pBL = std::cos(thB) * kSqrt2;
-                const float pBR = std::sin(thB) * kSqrt2;
+                const bool isAmpSplit   = (topHasAmpA || topHasAmpB || botHasAmpA || botHasAmpB);
+                const bool ampAOn       = state.ampEnabled.load(std::memory_order_relaxed);
+                const bool ampBOn       = state.ampBEnabled.load(std::memory_order_relaxed);
+                const bool topAmpActive = (topHasAmpA && ampAOn) || (topHasAmpB && ampBOn);
+                const bool botAmpActive = (botHasAmpA && ampAOn) || (botHasAmpB && ampBOn);
 
-                const float kAL = gA * pAL;
-                const float kAR = gA * pAR;
-                const float kBL = gB * pBL;
-                const float kBR = gB * pBR;
+                float kAL = 0.0f, kAR = 0.0f, kBL = 0.0f, kBR = 0.0f;
+                if (isAmpSplit && topAmpActive && !botAmpActive)
+                {
+                    // Only Top Amp is active -> center Top lane cleanly to both L & R
+                    kAL = 1.0f;
+                    kAR = 1.0f;
+                }
+                else if (isAmpSplit && botAmpActive && !topAmpActive)
+                {
+                    // Only Bottom Amp is active -> center Bottom lane cleanly to both L & R
+                    kBL = 1.0f;
+                    kBR = 1.0f;
+                }
+                else
+                {
+                    // Equal-power stereo merge using this split group's own ParallelMergeConfig!
+                    const float bal = std::clamp(stage.merge.balance, 0.0f, 1.0f);
+                    const float gA  = std::cos(bal * kHalfPi) * juce::Decibels::decibelsToGain(std::clamp(stage.merge.levelTopDb, -24.0f, 12.0f));
+                    const float gB  = std::sin(bal * kHalfPi) * juce::Decibels::decibelsToGain(std::clamp(stage.merge.levelBottomDb, -24.0f, 12.0f))
+                                    * (stage.merge.phaseInvertBottom ? -1.0f : 1.0f);
+
+                    const float thA = (std::clamp(stage.merge.panTop,    -1.0f, 1.0f) + 1.0f) * kQuarPi;
+                    const float thB = (std::clamp(stage.merge.panBottom, -1.0f, 1.0f) + 1.0f) * kQuarPi;
+                    const float pAL = std::cos(thA) * kSqrt2;
+                    const float pAR = std::sin(thA) * kSqrt2;
+                    const float pBL = std::cos(thB) * kSqrt2;
+                    const float pBR = std::sin(thB) * kSqrt2;
+
+                    kAL = gA * pAL;
+                    kAR = gA * pAR;
+                    kBL = gB * pBL;
+                    kBR = gB * pBR;
+                }
 
                 for (int i = 0; i < chunk; ++i)
                 {

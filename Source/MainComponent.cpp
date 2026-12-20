@@ -2006,8 +2006,8 @@ MainComponent::MainComponent()
                     [this](float v) { rigState.delayFeedback.store(v * 0.01f, std::memory_order_relaxed); });
     configureRotary(delayMixSlider, delayMixLabel, "MIX", 0.0, 100.0, 30.0, "%", 0, PixelPalette::delayNeon,
                     [this](float v) { rigState.delayMix.store(v * 0.01f, std::memory_order_relaxed); });
-    configureRotary(delayModSlider, delayModLabel, "SPREAD", 0.0, 100.0, 85.0, "%", 0, PixelPalette::delayTeal,
-                    [this](float v) { rigState.delaySpread.store(v * 0.01f, std::memory_order_relaxed); });
+    configureRotary(delayModSlider, delayModLabel, "MOD", 0.0, 100.0, 28.0, "%", 0, PixelPalette::delayTeal,
+                    [this](float v) { rigState.delayMod.store(v * 0.01f, std::memory_order_relaxed); });
     configureRotary(delayLoCutSlider, delayLoCutLabel, "LO CUT", 40.0, 600.0, 140.0, " Hz", 0, PixelPalette::delayTeal,
                     [this](float v) { rigState.delayLowCutHz.store(v, std::memory_order_relaxed); });
     configureRotary(delayHiCutSlider, delayHiCutLabel, "HI CUT", 1500.0, 16000.0, 5500.0, " Hz", 0, PixelPalette::delayTeal,
@@ -2116,8 +2116,8 @@ MainComponent::MainComponent()
                     [this](float v) { rigState.reverbDecay.store(v * 0.01f, std::memory_order_relaxed); });
     configureRotary(reverbToneSlider, reverbToneLabel, "TONE", 0.0, 100.0, 55.0, "%", 0, PixelPalette::reverbIndigo,
                     [this](float v) { rigState.reverbTone.store(v * 0.01f, std::memory_order_relaxed); });
-    configureRotary(reverbModSlider, reverbModLabel, "DRIP", 0.0, 100.0, 48.0, "%", 0, PixelPalette::reverbIndigo,
-                    [this](float v) { rigState.reverbDrip.store(v * 0.01f, std::memory_order_relaxed); });
+    configureRotary(reverbModSlider, reverbModLabel, "MOD", 0.0, 100.0, 35.0, "%", 0, PixelPalette::reverbIndigo,
+                    [this](float v) { rigState.reverbMod.store(v * 0.01f, std::memory_order_relaxed); });
     configureRotary(reverbShimSlider, reverbShimLabel, "SHIM", 0.0, 100.0, 35.0, "%", 0, PixelPalette::reverbStar,
                     [this](float v) { rigState.reverbShimmer.store(v * 0.01f, std::memory_order_relaxed); });
     configureRotary(reverbMixSlider, reverbMixLabel, "MIX", 0.0, 100.0, 34.0, "%", 0, PixelPalette::reverbIndigo,
@@ -3265,7 +3265,10 @@ void MainComponent::setViewMode(bool showChainEditor)
     {
         chainEditorView->setVisible(showChainEditor);
         if (showChainEditor)
+        {
+            chainEditorView->refreshAssetLists();
             chainEditorView->refreshFromGraph();
+        }
     }
     if (!showChainEditor)
         syncUiFromRigState();
@@ -3432,9 +3435,12 @@ void MainComponent::syncUiFromRigState()
     ampBrightButton.setToggleState(rigState.ampBright.load(std::memory_order_relaxed), juce::dontSendNotification);
     ampFusionPabButton.setToggleState(rigState.ampFusionMidBoost.load(std::memory_order_relaxed), juce::dontSendNotification);
     ampMasterSlider.setValue(rigState.ampMaster.load(std::memory_order_relaxed) * 10.0, juce::dontSendNotification);
+    refreshNamFileList();
+    updateAmpBQuickButtonVisual();
     updateAmpModeVisibility();
 
     // Dual Cab IR
+    refreshIrFileList();
     updateCabBypassButtonVisual();
     updateCabTabVisibility();
     cabLowCutSlider.setValue(rigState.cabLowCutHz.load(std::memory_order_relaxed), juce::dontSendNotification);
@@ -3465,7 +3471,7 @@ void MainComponent::syncUiFromRigState()
     setBpmValue(rigState.bpm.load(std::memory_order_relaxed));
     delayFdbkSlider.setValue(rigState.delayFeedback.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
     delayMixSlider.setValue(rigState.delayMix.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
-    delayModSlider.setValue(rigState.delaySpread.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
+    delayModSlider.setValue(rigState.delayMod.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
     delayLoCutSlider.setValue(rigState.delayLowCutHz.load(std::memory_order_relaxed), juce::dontSendNotification);
     delayHiCutSlider.setValue(rigState.delayHighCutHz.load(std::memory_order_relaxed), juce::dontSendNotification);
     delayDuckSlider.setValue(rigState.delayDucking.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
@@ -3480,7 +3486,7 @@ void MainComponent::syncUiFromRigState()
     reverbPreSlider.setValue(rigState.reverbPreDelayMs.load(std::memory_order_relaxed), juce::dontSendNotification);
     reverbDecaySlider.setValue(rigState.reverbDecay.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
     reverbToneSlider.setValue(rigState.reverbTone.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
-    reverbModSlider.setValue(rigState.reverbDrip.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
+    reverbModSlider.setValue(rigState.reverbMod.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
     reverbShimSlider.setValue(rigState.reverbShimmer.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
     reverbMixSlider.setValue(rigState.reverbMix.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
     reverbDuckSlider.setValue(rigState.reverbDucking.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
@@ -4570,13 +4576,11 @@ void MainComponent::updateReverbModeVisuals()
 {
     const int mode       = rigState.reverbMode.load(std::memory_order_relaxed);
     const bool isShimmer = (mode == static_cast<int>(ReverbMode::Shimmer));
-    const bool isSpring  = (mode == static_cast<int>(ReverbMode::Spring));
     reverbShimSlider.setAlpha(isShimmer ? 1.0f : 0.36f);
     reverbShimLabel.setColour(juce::Label::textColourId,
                               isShimmer ? PixelPalette::reverbStar : PixelPalette::textMuted.withAlpha(0.55f));
-    reverbModSlider.setAlpha(isSpring ? 1.0f : 0.36f);
-    reverbModLabel.setColour(juce::Label::textColourId,
-                             isSpring ? PixelPalette::reverbStar : PixelPalette::textMuted.withAlpha(0.55f));
+    reverbModSlider.setAlpha(1.0f);
+    reverbModLabel.setColour(juce::Label::textColourId, PixelPalette::reverbStar);
 }
 
 void MainComponent::timerCallback()

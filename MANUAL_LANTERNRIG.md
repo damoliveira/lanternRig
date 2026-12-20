@@ -204,17 +204,17 @@ Unifica **`BB Preamp`** e **`TS8`** em uma única categoria **`OD (Overdrive)`**
 #### `OD 1` — Modelo Padrão: `BB` (Xotic BB Preamp Voiced)
 | Parâmetro | Faixa | Padrão | Significado |
 | :--- | :--- | :--- | :--- |
-| **`GAIN`** | `0%` a `100%` | `50%` | Saturação quente estágio 1–2 sensível ao toque (limpa no volume da guitarra). |
-| **`VOL`** | `0%` a `100%` | `55%` | Nível equilibrado empurrando suavemente o próximo estágio (`TS8`). |
-| **`BASS`** | `-15.0` a `+15.0 dB` | `+0.5 dB` | Shelf ativo em ~110 Hz (corpo cheio sem embolar). |
-| **`TREB`** | `-15.0` a `+15.0 dB` | `+1.5 dB` | Shelf ativo em ~2.8 kHz (ataque articulado e definição de notas). |
+| **`GAIN`** | `0%` a `100%` | `50%` | `0%` = clean boost transparente; `50%` = breakup quente estágio 1–2 sensível ao toque (limpa no volume da guitarra); compensação interna de ganho para não disparar o volume. |
+| **`VOL`** | `0%` a `100%` | `55%` | `50%` = unity real (`0 dB`), `55%` = `+1.2 dB` empurrando suavemente o próximo estágio (`TS8`), até `+12 dB` em `100%`. |
+| **`BASS`** | `-15.0` a `+15.0 dB` | `+0.5 dB` | Shelf ativo Baxandall em ~110 Hz (corpo cheio sem embolar). |
+| **`TREB`** | `-15.0` a `+15.0 dB` | `+1.5 dB` | Shelf ativo Baxandall em ~2.8 kHz (ataque articulado e definição de notas). |
 
 #### `OD 2` — Modelo Padrão: `TS8` (Ibanez TS808 Clean Amp Pusher)
 | Parâmetro | Faixa | Padrão | Significado |
 | :--- | :--- | :--- | :--- |
-| **`DRIVE`** | `0%` a `100%` | `0%` | Zero clipagem adicional — curva pura de foco de médios (~720 Hz) e corte de graves sobrando. |
-| **`TONE`** | `0%` a `100%` | `50%` | Ponto doce central neutro. |
-| **`LEVEL`** | `0%` a `100%` | `100%` | Empurrão total (+18 dB) para saturar o estágio de entrada do amplificador/NAM. |
+| **`DRIVE`** | `0%` a `100%` | `0%` | Em `0%` opera limpo (sem saturação artificial) com HPF suave em `110 Hz` e foco de médios em `720 Hz` (mid-boost autêntico). |
+| **`TONE`** | `0%` a `100%` | `50%` | Varredura autêntica `900 Hz` (`0%`) → `~2225 Hz` (`50%` neutro/definido) → `5500 Hz` (`100%`) + tilt suave `±3 dB`. |
+| **`LEVEL`** | `0%` a `100%` | `100%` | `50%` = unity (`0 dB`), `100%` = `+8.5 dB` de boost musical real de TS808 para empurrar o amplificador/NAM sem estourar o headroom. |
 
 ---
 
@@ -298,19 +298,19 @@ True Stereo com 5 algoritmos clássicos. Com `Mod 2` na cadeia (`CHAIN`), você 
 
 ---
 
-### 4.12 Pure Pitch-Locked Stereo Delay (`Delay 1` e `Delay 2` — ZERO Modulação)
-Delay estéreo verdadeiro com **ZERO modulação/LFO/vibração de pitch** (cada repetição é 100% travada na afinação e no pulso rítmico!), linhas fracionárias Lagrange de 3ª ordem (até 5 s por canal), curva de mix estilo Strymon, **Dynamic Ducking** no DI limpo e **8 modelos clássicos**:
+### 4.12 Stereo Delay (`Delay 1` e `Delay 2` — 8 Modelos + Modulação Estéreo `0–100%`)
+Delay estéreo verdadeiro com linhas fracionárias Lagrange de 3ª ordem (até 5 s por canal), LFO estéreo em quadratura ajustável (`MOD 0%` = 100% pitch-locked; `>0%` = movimento estéreo/chorus/tape orgânico), curva de mix estilo Strymon, **Dynamic Ducking** no DI limpo e **8 modelos clássicos**:
 
-| Modo (`TYPE`) | Característica (Zero Modulação) |
+| Modo (`TYPE`) | Característica |
 | :--- | :--- |
 | **`Dual Stereo`** *(Padrão)* | Duas linhas estéreo independentes (`A` na Esquerda + `B` na Direita) com padrão assinatura **`1/8` + `2/3`** e largura ajustável via `SPREAD`. |
-| **`Digital`** | Estúdio 2290 transparente e cristalino, apenas com `LO CUT` e `HI CUT` cirúrgicos. |
-| **`Analog BBD`** | Estilo BOSS DM-2: escurecimento progressivo (~2.85 kHz) e saturação suave a cada repetição, sem LFO. |
-| **`Tape Echo`** | Estilo EP-3 / RE-201: saturação de pré de fita, corte firme em 120 Hz e calor nos médio-agudos, **100% pitch-locked** (zero wow/flutter). |
+| **`Digital`** | Estúdio 2290 transparente e cristalino, com `LO CUT`/`HI CUT` cirúrgicos e chorus estéreo opcional via `MOD`. |
+| **`Analog BBD`** | Estilo BOSS DM-2: escurecimento progressivo (~2.85 kHz), saturação suave e modulação quente BBD via `MOD`. |
+| **`Tape Echo`** | Estilo EP-3 / RE-201: saturação de pré de fita, corte firme em 120 Hz, calor nos médio-agudos e wow+flutter orgânico ajustável via `MOD`. |
 | **`Multi-Head`** | Estilo Binson Echorec: 4 cabeças rítmicas (`0.25x`, `0.50x`, `0.75x`, `1.00x`) panoramizadas em estéreo. |
 | **`Ping-Pong`** | Rebate estéreo alternado Esquerda ↔ Direita travado em `SUBDIV A` / `SUBDIV B`. |
 | **`Ducking`** | Delay dinâmico de estúdio com ducking extra-responsivo: sai da frente durante frases rápidas e abre nas pausas. |
-| **`Reverse`** | Eco reverso com janelas Hann em crossfade duplo, sincronizado ao tempo e 100% pitch-locked. |
+| **`Reverse`** | Eco reverso com janelas Hann em crossfade duplo, sincronizado ao tempo. |
 
 | Parâmetro | Faixa / Opções | Padrão | Significado |
 | :--- | :--- | :--- | :--- |
@@ -318,6 +318,7 @@ Delay estéreo verdadeiro com **ZERO modulação/LFO/vibração de pitch** (cada
 | **`BPM` / `TIME A,B`** | `40` a `240 BPM` / `20–2000 ms` | `74 BPM` | Tempo global sincronizado ou tempo manual em ms quando em `FREE (ms)`. |
 | **`FDBK`** | `0%` a `95%` | `42%` | Quantidade de repetições com proteção anti-runaway. |
 | **`MIX`** | `0%` a `100%` | `30%` | Nível das repetições (`0–50%` = Dry unity; `50–100%` = até Kill-Dry). |
+| **`MOD`** | `0%` a `100%` | `28%` | Modulação estéreo em quadratura (`0%` = 100% pitch-locked; `>0%` = chorus/BBD/wow+flutter musical). |
 | **`SPREAD`** | `0%` a `100%` | `85%` | Largura estéreo entre Linha A (L) e Linha B (R) (`0%` mono centralizado → `100%` estéreo amplo). |
 | **`LO CUT` / `HI CUT`** | `40–600 Hz` / `1500–16000 Hz` | `140 Hz` / `5500 Hz` | Filtros dentro do loop de feedback. |
 | **`DUCK` & `REL`** | `0%–100%` / `50–400 ms` | `0%` / `180 ms` | Dynamic Ducking no DI limpo disponível em todos os 8 modelos. |
@@ -325,14 +326,14 @@ Delay estéreo verdadeiro com **ZERO modulação/LFO/vibração de pitch** (cada
 
 ---
 
-### 4.13 Zero-Modulation Worship Reverb (`Reverb 1` e `Reverb 2`)
-Motor de reverb **100% livre de LFO/modulação de pitch**, combinando **Tank Mecânico Dual-Spring**, matriz **FDN 8-Canais Walsh-Hadamard**, difusores em cascata, curva Strymon, Dynamic Ducking, Trails Auto-Sleep e **Freeze / Infinite Pad**!
+### 4.13 Worship Stereo Reverb (`Reverb 1` e `Reverb 2` — 6 Espaços + Modulação FDN `0–100%`)
+Motor de reverb worship combinando **Tank Mecânico Dual-Spring**, matriz **FDN 8-Canais Walsh-Hadamard** com **8 LFOs independentes em fases espalhadas** (`MOD 0%` = tank estático; `>0%` = profundidade viva estilo BigSky/Lexicon), difusores em cascata, curva Strymon, Dynamic Ducking, Trails Auto-Sleep e **Freeze / Infinite Pad**!
 
-| Modo (`TYPE`) | Característica (Zero Modulação) |
+| Modo (`TYPE`) | Característica |
 | :--- | :--- |
 | **`Spring`** | **Tank Mecânico Dual-Spring:** HPF de entrada em `150 Hz` (zero lama na corda Mi), 6 estágios de dispersão allpass por mola para *chirp/boing* autêntico, damping progressivo e controle **`DRIP`** sem ressonância metálica áspera. |
 | **`Cloud`** | Colchão ambiente worship ultra-denso (difusão alta, controle de médio-graves em 135 Hz e agudos sedosos até 20 s). |
-| **`Shimmer`** | Oitava superior (`+12 st`) **pitch-locked** (zero LFO) filtrada em `250 Hz – 5.2 kHz` com saturação suave e controle independente **`SHIM`**. |
+| **`Shimmer`** | Oitava superior (`+12 st`) filtrada em `250 Hz – 5.2 kHz` com saturação suave e controle independente **`SHIM`**. |
 | **`Plate`** | Estilo Lexicon/EMT: difusão metálica rápida e densa, brilho limpo nos transientes e graves controlados (`150 Hz`) para solos e bases definidas. |
 | **`Hall`** | Catedral/sala de concerto ampla (`0.55–10.5 s`) com ótima separação de pre-delay. |
 | **`Room`** | Sala natural e curta de estúdio (`0.22–1.8 s`, HPF `180 Hz`), zero sonoridade encaixotada. |
@@ -342,6 +343,7 @@ Motor de reverb **100% livre de LFO/modulação de pitch**, combinando **Tank Me
 | **`PRE` (Pre-Delay)** | `0` a `250 ms` | `28 ms` | Separa a palhetada seca do início da cauda de ambiência. |
 | **`DECAY`** | `0%` a `100%` | `58%` | Duração da cauda (`0.22 s` até `20 s` em Cloud/Shimmer). |
 | **`TONE`** | `0%` a `100%` | `55%` | Amortecimento de agudos / brilho na cauda. |
+| **`MOD`** | `0%` a `100%` | `35%` | Modulação de 8 fases no FDN tank (vida, largura e movimento orgânico; `0%` = tank estático). |
 | **`DRIP`** *(Spring)* | `0%` a `100%` | `48%` | Intensidade de dispersão e *splash* mecânico do tank de molas. |
 | **`SHIM`** *(Shimmer)* | `0%` a `100%` | `35%` | Quantidade de oitava superior no modo `Shimmer` (`0% CPU` nos demais modos). |
 | **`MIX`** | `0%` a `100%` | `34%` | Curva Strymon (`0–50%` Dry unity; `50–100%` até Kill-Dry). |

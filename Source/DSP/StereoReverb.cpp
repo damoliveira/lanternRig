@@ -116,6 +116,7 @@ void StereoReverb::prepare(double sampleRate, int maxBlockSize)
     crossSinSmooth.reset(fs, 0.040);
     modeXfadeSmooth.reset(fs, 0.045);
     springBlendSmooth.reset(fs, 0.045);
+    modSmooth.reset(fs, 0.025);
     dripSmooth.reset(fs, 0.020);
     mixSmooth.reset(fs, 0.015);
     shimmerSmooth.reset(fs, 0.035);
@@ -132,7 +133,16 @@ void StereoReverb::prepare(double sampleRate, int maxBlockSize)
     crossSinSmooth.setCurrentAndTargetValue(0.22f);
     modeXfadeSmooth.setCurrentAndTargetValue(1.0f);
     springBlendSmooth.setCurrentAndTargetValue(0.0f);
+    modSmooth.setCurrentAndTargetValue(0.35f);
     dripSmooth.setCurrentAndTargetValue(0.48f);
+
+    // 8 uncorrelated LFO rates (0.42 .. 0.77 Hz) & evenly spread initial phases for lush 3D tank motion
+    static constexpr float kLfoRates[kNumFdnLines] = { 0.43f, 0.51f, 0.59f, 0.67f, 0.47f, 0.55f, 0.63f, 0.74f };
+    for (int k = 0; k < kNumFdnLines; ++k)
+    {
+        lfoPhase[static_cast<size_t>(k)] = juce::MathConstants<float>::twoPi * (static_cast<float>(k) / static_cast<float>(kNumFdnLines));
+        lfoInc[static_cast<size_t>(k)]   = juce::MathConstants<float>::twoPi * kLfoRates[k] / static_cast<float>(fs);
+    }
 
     freezeEngageStep  = 1.0f / std::max(1.0f, static_cast<float>(fs * 0.025));
     freezeReleaseStep = 1.0f / std::max(1.0f, static_cast<float>(fs * 0.040));
@@ -299,6 +309,7 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
     const float preMs     = std::clamp((secondarySlot ? state.reverb2PreDelayMs : state.reverbPreDelayMs).load(std::memory_order_relaxed), 0.0f, 250.0f);
     const float decayN    = std::clamp((secondarySlot ? state.reverb2Decay      : state.reverbDecay).load(std::memory_order_relaxed), 0.0f, 1.0f);
     const float toneN     = std::clamp((secondarySlot ? state.reverb2Tone       : state.reverbTone).load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const float modN      = std::clamp((secondarySlot ? state.reverb2Mod        : state.reverbMod).load(std::memory_order_relaxed), 0.0f, 1.0f);
     const float dripN     = std::clamp((secondarySlot ? state.reverb2Drip       : state.reverbDrip).load(std::memory_order_relaxed), 0.0f, 1.0f);
     const float shimN     = std::clamp((secondarySlot ? state.reverb2Shimmer    : state.reverbShimmer).load(std::memory_order_relaxed), 0.0f, 1.0f);
     const float mixN      = std::clamp((secondarySlot ? state.reverb2Mix        : state.reverbMix).load(std::memory_order_relaxed), 0.0f, 1.0f);
@@ -308,6 +319,7 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
 
     preDelaySmooth.setTargetValue(preMs * 0.001f * static_cast<float>(fs));
     mixSmooth.setTargetValue(mixN);
+    modSmooth.setTargetValue(modN);
     dripSmooth.setTargetValue(dripN);
     springBlendSmooth.setTargetValue((mode == ReverbMode::Spring) ? 1.0f : 0.0f);
     shimmerSmooth.setTargetValue((mode == ReverbMode::Shimmer) ? shimN : 0.0f);
@@ -432,6 +444,11 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
     float  blockWetPeak = 0.0f;
     float  worstDuckGrDb = 0.0f;
     const float maxPreSafe = static_cast<float>(preDelayMask - 2);
+    const float srRatio    = static_cast<float>(fs / 48000.0);
+    const float modeModSmp = (mode == ReverbMode::Cloud || mode == ReverbMode::Shimmer) ? (18.0f * srRatio)
+                           : (mode == ReverbMode::Hall  || mode == ReverbMode::Plate)   ? (13.0f * srRatio)
+                           : (mode == ReverbMode::TightRoom)                            ? (6.0f  * srRatio)
+                                                                                        : (3.0f  * srRatio);
 
     for (int i = 0; i < n; ++i)
     {
@@ -454,6 +471,7 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
         const float crossCos = std::sqrt(std::max(0.0f, 1.0f - crossSin * crossSin));
         const float modeXf   = modeXfadeSmooth.getNextValue();
         const float sprB     = springBlendSmooth.getNextValue();
+        const float modVal   = modSmooth.getNextValue();
         const float dripVal  = dripSmooth.getNextValue();
         const float mixVal   = mixSmooth.getNextValue();
         const float shimAmt  = shimmerSmooth.getNextValue();
@@ -499,14 +517,21 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             const float feedL = diffInL + shimInject;
             const float feedR = diffInR - shimInject;
 
+            const float modDepthSmp = modVal * modeModSmp;
             for (int k = 0; k < kNumFdnLines; ++k)
             {
                 auto& line = fdn[static_cast<size_t>(k)];
-                // Strictly pitch-locked read (ZERO LFO modulation!)
-                float tap = line.readFrac(line.baseDelaySamples);
+                float modOff = 0.0f;
+                if (modDepthSmp > 0.01f)
+                    modOff = std::sin(lfoPhase[static_cast<size_t>(k)]) * modDepthSmp;
+                lfoPhase[static_cast<size_t>(k)] += lfoInc[static_cast<size_t>(k)];
+                if (lfoPhase[static_cast<size_t>(k)] >= juce::MathConstants<float>::twoPi)
+                    lfoPhase[static_cast<size_t>(k)] -= juce::MathConstants<float>::twoPi;
+
+                float tap = line.readFrac(line.baseDelaySamples + modOff);
                 if (modeXf < 0.9999f)
                 {
-                    const float oldTap = line.readFrac(line.oldBaseDelaySamples);
+                    const float oldTap = line.readFrac(line.oldBaseDelaySamples + modOff);
                     tap = oldTap + modeXf * (tap - oldTap);
                 }
 
@@ -551,9 +576,23 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             const float dispG      = 0.42f + 0.30f * dripVal;
             const float splashGain = 0.55f + 0.40f * dripVal;
 
-            // Read dual spring lines (strictly pitch-locked, zero LFO!)
-            float tapA = springLineA.readFrac(springLineA.baseDelaySamples);
-            float tapB = springLineB.readFrac(springLineB.baseDelaySamples);
+            // Read dual spring lines with optional subtle mechanical tension modulation (0% MOD = static)
+            float sprModA = 0.0f, sprModB = 0.0f;
+            if (modVal > 0.001f)
+            {
+                const float sprDepth = modVal * (2.5f * srRatio);
+                sprModA = std::sin(lfoPhase[0]) * sprDepth;
+                sprModB = std::cos(lfoPhase[1]) * sprDepth;
+                if (!needFdn)
+                {
+                    lfoPhase[0] += lfoInc[0];
+                    if (lfoPhase[0] >= juce::MathConstants<float>::twoPi) lfoPhase[0] -= juce::MathConstants<float>::twoPi;
+                    lfoPhase[1] += lfoInc[1];
+                    if (lfoPhase[1] >= juce::MathConstants<float>::twoPi) lfoPhase[1] -= juce::MathConstants<float>::twoPi;
+                }
+            }
+            float tapA = springLineA.readFrac(springLineA.baseDelaySamples + sprModA);
+            float tapB = springLineB.readFrac(springLineB.baseDelaySamples + sprModB);
 
             // Progressive HF damping + anti-mud HPF inside spring tank
             springLineA.dampState = flushDenormal((1.0f - effDamp) * tapA + effDamp * springLineA.dampState);

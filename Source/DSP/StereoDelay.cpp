@@ -71,8 +71,12 @@ void StereoDelay::prepare(double sampleRate, int maxBlockSize)
 
     feedbackSmooth.reset(fs, 0.015);
     mixSmooth.reset(fs, 0.015);
+    modSmooth.reset(fs, 0.025);
+    modSmooth.setCurrentAndTargetValue(0.28f);
     spreadSmooth.reset(fs, 0.018);
     spreadSmooth.setCurrentAndTargetValue(0.85f);
+    lfoPhase     = 0.0f;
+    flutterPhase = 0.0f;
     duckAmtSmooth.reset(fs, 0.015);
     loCutSmooth.reset(fs, 0.018);
     hiCutSmooth.reset(fs, 0.018);
@@ -214,6 +218,7 @@ void StereoDelay::processStereo(float* left, float* right, int numSamples, RigSt
     const float bpm     = std::clamp(state.bpm.load(std::memory_order_relaxed), 40.0f, 240.0f);
     const float fb      = std::clamp((secondarySlot ? state.delay2Feedback : state.delayFeedback).load(std::memory_order_relaxed), 0.0f, 0.95f);
     const float mix     = std::clamp((secondarySlot ? state.delay2Mix      : state.delayMix).load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const float modAmt  = std::clamp((secondarySlot ? state.delay2Mod      : state.delayMod).load(std::memory_order_relaxed), 0.0f, 1.0f);
     const float spread  = std::clamp((secondarySlot ? state.delay2Spread   : state.delaySpread).load(std::memory_order_relaxed), 0.0f, 1.0f);
     const float loHz    = std::clamp((secondarySlot ? state.delay2LowCutHz : state.delayLowCutHz).load(std::memory_order_relaxed), 40.0f, 600.0f);
     const float hiHz    = std::clamp((secondarySlot ? state.delay2HighCutHz: state.delayHighCutHz).load(std::memory_order_relaxed), 1500.0f, 16000.0f);
@@ -270,7 +275,20 @@ void StereoDelay::processStereo(float* left, float* right, int numSamples, RigSt
 
     feedbackSmooth.setTargetValue((!enabled && !trails) ? 0.0f : fb);
     mixSmooth.setTargetValue(mix);
+    modSmooth.setTargetValue(modAmt);
     spreadSmooth.setTargetValue(spread);
+
+    // Musical quadrature LFO rate & depth per delay model (0% MOD = 100% pitch-locked!)
+    const float lfoRateHz = (mode == DelayMode::TapeEcho || mode == DelayMode::MultiHead) ? 0.55f
+                          : (mode == DelayMode::AnalogBbd)                                ? 0.72f
+                                                                                          : 0.62f;
+    const float maxModMs  = (mode == DelayMode::TapeEcho || mode == DelayMode::MultiHead) ? 3.8f
+                          : (mode == DelayMode::AnalogBbd)                                ? 3.4f
+                                                                                          : 2.6f;
+    const float lfoInc     = juce::MathConstants<float>::twoPi * lfoRateHz / static_cast<float>(fs);
+    const float flutterInc = juce::MathConstants<float>::twoPi * 2.15f / static_cast<float>(fs);
+    const float maxModSmp  = maxModMs * 0.001f * static_cast<float>(fs);
+    const bool  isTapeMod  = (mode == DelayMode::TapeEcho || mode == DelayMode::MultiHead);
 
     const int revSliceLen = std::clamp(static_cast<int>(std::round(targetSmpL)), 512, std::max(512, revBufSize - 32));
     const float revInc    = 1.0f / static_cast<float>(revSliceLen);
@@ -287,8 +305,33 @@ void StereoDelay::processStereo(float* left, float* right, int numSamples, RigSt
         const float wetGateG = wetOutGateSmooth.getNextValue();
         const float fbVal    = feedbackSmooth.getNextValue();
         const float mixVal   = mixSmooth.getNextValue();
+        const float modVal   = modSmooth.getNextValue();
         const float spdVal   = spreadSmooth.getNextValue();
         const float duckAmt  = duckAmtSmooth.getNextValue();
+
+        // Quadrature stereo modulation offset (L = sin, R = cos -> wide, musical 3D motion; 0% = strictly 0.0)
+        float modOffL = 0.0f;
+        float modOffR = 0.0f;
+        if (modVal > 0.001f)
+        {
+            const float depthSmp = modVal * maxModSmp;
+            float sL = std::sin(lfoPhase);
+            float sR = std::cos(lfoPhase);
+            if (isTapeMod)
+            {
+                sL = 0.82f * sL + 0.18f * std::sin(flutterPhase);
+                sR = 0.82f * sR + 0.18f * std::cos(flutterPhase);
+            }
+            modOffL = sL * depthSmp;
+            modOffR = sR * depthSmp;
+        }
+        lfoPhase += lfoInc;
+        if (lfoPhase >= juce::MathConstants<float>::twoPi) lfoPhase -= juce::MathConstants<float>::twoPi;
+        flutterPhase += flutterInc;
+        if (flutterPhase >= juce::MathConstants<float>::twoPi) flutterPhase -= juce::MathConstants<float>::twoPi;
+
+        const float dCurL = std::clamp(curTapSamplesL + modOffL, 8.0f, maxSafeSmp);
+        const float dCurR = std::clamp(curTapSamplesR + modOffR, 8.0f, maxSafeSmp);
 
         float tapL = 0.0f;
         float tapR = 0.0f;
@@ -332,8 +375,8 @@ void StereoDelay::processStereo(float* left, float* right, int numSamples, RigSt
         else if (mode == DelayMode::MultiHead)
         {
             // Binson Echorec 4-Head Drum Echo: 4 rhythmic tap heads (0.25x, 0.50x, 0.75x, 1.00x)
-            const float dFullL = curTapSamplesL;
-            const float dFullR = curTapSamplesR;
+            const float dFullL = dCurL;
+            const float dFullR = dCurR;
             const float h1L = delayLineL.popSample(0, std::max(4.0f, dFullL * 0.25f), false);
             const float h2L = delayLineL.popSample(0, std::max(4.0f, dFullL * 0.50f), false);
             const float h3L = delayLineL.popSample(0, std::max(4.0f, dFullL * 0.75f), false);
@@ -352,17 +395,19 @@ void StereoDelay::processStereo(float* left, float* right, int numSamples, RigSt
         else if (tapXfade.isSmoothing())
         {
             const float xf   = tapXfade.getNextValue();
-            const float oldL = delayLineL.popSample(0, oldTapSamplesL, false);
-            const float newL = delayLineL.popSample(0, curTapSamplesL, true);
-            const float oldR = delayLineR.popSample(0, oldTapSamplesR, false);
-            const float newR = delayLineR.popSample(0, curTapSamplesR, true);
+            const float dOldL = std::clamp(oldTapSamplesL + modOffL, 8.0f, maxSafeSmp);
+            const float dOldR = std::clamp(oldTapSamplesR + modOffR, 8.0f, maxSafeSmp);
+            const float oldL = delayLineL.popSample(0, dOldL, false);
+            const float newL = delayLineL.popSample(0, dCurL, true);
+            const float oldR = delayLineR.popSample(0, dOldR, false);
+            const float newR = delayLineR.popSample(0, dCurR, true);
             tapL = oldL * (1.0f - xf) + newL * xf;
             tapR = oldR * (1.0f - xf) + newR * xf;
         }
         else
         {
-            tapL = delayLineL.popSample(0, curTapSamplesL, true);
-            tapR = delayLineR.popSample(0, curTapSamplesR, true);
+            tapL = delayLineL.popSample(0, dCurL, true);
+            tapR = delayLineR.popSample(0, dCurR, true);
         }
 
         // ---------------------------------------------------------------------
