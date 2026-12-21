@@ -122,15 +122,70 @@ enum class ReverbMode : int
     Shimmer   = 3,
     TightRoom = 4,
     Spring    = 5,
-    Count     = 6
+    Supernova = 6,
+    Codex     = 7,
+    Count     = 8
+};
+
+inline constexpr int lastReverbMode = static_cast<int>(ReverbMode::Count) - 1;
+
+struct CodexSettings
+{
+    float bloom = 0.68f, width = 1.09f, lowCutHz = 155.0f;
+    float fifth = 0.13f, sub = 0.08f, drift = 0.36f;
+};
+
+struct CodexControls
+{
+    std::atomic<float> bloom { CodexSettings{}.bloom }, width { CodexSettings{}.width },
+                       lowCutHz { CodexSettings{}.lowCutHz }, fifth { CodexSettings{}.fifth },
+                       sub { CodexSettings{}.sub }, drift { CodexSettings{}.drift };
+
+    CodexSettings read() const noexcept
+    {
+        return { bloom.load(std::memory_order_relaxed), width.load(std::memory_order_relaxed),
+                 lowCutHz.load(std::memory_order_relaxed), fifth.load(std::memory_order_relaxed),
+                 sub.load(std::memory_order_relaxed), drift.load(std::memory_order_relaxed) };
+    }
+
+    void set(CodexSettings v) noexcept
+    {
+        bloom.store(v.bloom, std::memory_order_relaxed);
+        width.store(v.width, std::memory_order_relaxed);
+        lowCutHz.store(v.lowCutHz, std::memory_order_relaxed);
+        fifth.store(v.fifth, std::memory_order_relaxed);
+        sub.store(v.sub, std::memory_order_relaxed);
+        drift.store(v.drift, std::memory_order_relaxed);
+    }
 };
 
 inline const char* getReverbModeName(int modeIdx) noexcept
 {
-    static constexpr const char* kNames[6] = {
-        "Hall", "Plate", "Cloud", "Shimmer", "Room", "Spring"
+    static constexpr const char* kNames[lastReverbMode + 1] = {
+        "Hall", "Plate", "Cloud", "Shimmer", "Room", "Spring", "Supernova", "Codex"
     };
-    return kNames[std::clamp(modeIdx, 0, 5)];
+    return kNames[std::clamp(modeIdx, 0, lastReverbMode)];
+}
+
+/**
+ * Exclusive piecewise-linear MIX curve for SUPERNOVA Reverb mode:
+ * - Lower half of knob  (0.0 .. 0.5) -> linear 0% .. 80% effective mix
+ * - Upper half of knob  (0.5 .. 1.0) -> linear 80% .. 100% effective mix
+ */
+inline float computeSupernovaEffectiveMix(float knobNorm) noexcept
+{
+    const float k = std::clamp(knobNorm, 0.0f, 1.0f);
+    if (k <= 0.5f)
+        return (k / 0.5f) * 0.80f;
+    return 0.80f + ((k - 0.5f) / 0.5f) * 0.20f;
+}
+
+inline float invertSupernovaEffectiveMix(float effMixNorm) noexcept
+{
+    const float e = std::clamp(effMixNorm, 0.0f, 1.0f);
+    if (e <= 0.80f)
+        return (e / 0.80f) * 0.5f;
+    return 0.5f + ((e - 0.80f) / 0.20f) * 0.5f;
 }
 
 enum class ModMode : int
@@ -480,7 +535,8 @@ struct RigState
     std::atomic<float> delay2DuckReleaseMs  { 180.0f };
     std::atomic<bool>  delay2Trails         { true };
 
-    // Zero-Modulation Worship Stereo Reverb (Spring, Cloud, Shimmer, Plate, Hall, Room)
+    // Independent controls for the two reverb slots.
+    CodexControls codex, codex2;
     std::atomic<bool>  reverbEnabled       { true };
     std::atomic<int>   reverbMode          { static_cast<int>(ReverbMode::Hall) };
     std::atomic<float> reverbPreDelayMs    { 28.0f };   // 0 .. 250 ms
@@ -647,5 +703,20 @@ struct RigState
     std::atomic<double>   sampleRate       { 48000.0 };
     std::atomic<int>      bufferSize       { 128 };
 };
+
+// The editor and the offline reference render share the same starting sound.
+inline void loadCodexGlory(RigState& s, bool second) noexcept
+{
+    (second ? s.codex2 : s.codex).set({ 0.74f, 1.16f, 168.0f, 0.18f, 0.11f, 0.42f });
+    (second ? s.reverb2PreDelayMs : s.reverbPreDelayMs).store(54.0f);
+    (second ? s.reverb2Decay : s.reverbDecay).store(0.75f);
+    (second ? s.reverb2Tone : s.reverbTone).store(0.68f);
+    (second ? s.reverb2Mod : s.reverbMod).store(0.42f);
+    (second ? s.reverb2Shimmer : s.reverbShimmer).store(0.46f);
+    (second ? s.reverb2Mix : s.reverbMix).store(0.44f);
+    (second ? s.reverb2Ducking : s.reverbDucking).store(0.22f);
+    (second ? s.reverb2DuckReleaseMs : s.reverbDuckReleaseMs).store(380.0f);
+    (second ? s.reverb2Mode : s.reverbMode).store(static_cast<int>(ReverbMode::Codex));
+}
 
 } // namespace worship

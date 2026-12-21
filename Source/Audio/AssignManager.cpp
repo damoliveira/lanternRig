@@ -101,7 +101,7 @@ static constexpr ParamMeta kParamTable[] = {
     { RigParamId::DelayTrails,        "DelayTrails",        "Delay",  "Delay Trails",     ParamValueKind::Bool,         0.0f,   1.0f,  "",    0 },
 
     { RigParamId::ReverbEnabled,      "ReverbEnabled",      "Reverb", "Reverb Bypass",    ParamValueKind::Bool,         0.0f,   1.0f,  "",    0 },
-    { RigParamId::ReverbMode,         "ReverbMode",         "Reverb", "Reverb Type",      ParamValueKind::Discrete,     0.0f,   5.0f,  "",    0 },
+    { RigParamId::ReverbMode,         "ReverbMode",         "Reverb", "Reverb Type",      ParamValueKind::Discrete,     0.0f,   7.0f,  "",    0 },
     { RigParamId::ReverbDecay,        "ReverbDecay",        "Reverb", "Reverb Decay",     ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
     { RigParamId::ReverbTone,         "ReverbTone",         "Reverb", "Reverb Tone",      ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
     { RigParamId::ReverbMod,          "ReverbDrip",         "Reverb", "Spring Drip",      ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
@@ -448,7 +448,7 @@ juce::StringArray AssignManager::getDiscreteOptions(RigParamId id)
         case RigParamId::ModSync:        return { "Free Hz", "BPM Sync" };
         case RigParamId::DelayMode:      return { "Dual Stereo", "Digital", "Analog BBD", "Tape Echo", "Multi-Head", "Ping-Pong", "Ducking", "Reverse" };
         case RigParamId::DelaySubdiv:    return { "FREE (ms)", "1/1", "1/2.", "1/2", "1/2T", "1/4.", "1/4", "1/4T", "1/8.", "1/8", "1/8T", "2/3", "1/16.", "1/16", "1/16T", "3/4", "GOLDEN" };
-        case RigParamId::ReverbMode:     return { "Hall", "Plate", "Cloud", "Shimmer", "Room", "Spring" };
+        case RigParamId::ReverbMode:     return { "Hall", "Plate", "Cloud", "Shimmer", "Room", "Spring", "Supernova", "Codex" };
         case RigParamId::LooperPostMode: return { "PRE (Tone Lab)", "POST (Stereo Jam)" };
         default:                         return { "OFF", "ON" };
     }
@@ -686,7 +686,7 @@ void AssignManager::writeParamToState(RigParamId id, float v, RigState& s) noexc
         case RigParamId::DelayTrails:         s.delayTrails.store(v >= 0.5f, std::memory_order_relaxed); break;
 
         case RigParamId::ReverbEnabled:       s.reverbEnabled.store(v >= 0.5f, std::memory_order_relaxed); break;
-        case RigParamId::ReverbMode:          s.reverbMode.store(std::clamp(static_cast<int>(std::round(v)), 0, 5), std::memory_order_relaxed); break;
+        case RigParamId::ReverbMode:          s.reverbMode.store(std::clamp(static_cast<int>(std::round(v)), 0, lastReverbMode), std::memory_order_relaxed); break;
         case RigParamId::ReverbDecay:         s.reverbDecay.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
         case RigParamId::ReverbTone:          s.reverbTone.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
         case RigParamId::ReverbMod:           s.reverbDrip.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;

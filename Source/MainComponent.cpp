@@ -74,55 +74,15 @@ float MeterWidget::linearToNorm(float lin) noexcept
 
 void MeterWidget::drawBar(juce::Graphics& g, juce::Rectangle<int> area, float peakLin, float rmsLin) const
 {
-    const int x = snap2(area.getX());
-    const int y = snap2(area.getY());
-    const int w = std::max(10, snap2(area.getWidth()) - 4);
-    const int h = std::max(6, snap2(area.getHeight()));
-
-    // Power Battery outer titanium casing + right terminal nub
-    g.setColour(PixelPalette::outlineDark);
-    g.fillRect(x, y, w, h);
-    g.setColour(PixelPalette::bevelLight);
-    g.fillRect(x + w, y + std::max(1, h / 4), 4, std::max(2, h / 2));
-    g.setColour(PixelPalette::panelWell);
-    g.fillRect(x + 2, y + 2, w - 4, h - 4);
-
-    const int innerW = w - 6;
-    const int innerH = std::max(2, h - 6);
-    const int segStep = 6; // 4px glowing Power Battery cell + 2px pixel divider
-    const int numSegs = std::max(1, innerW / segStep);
-
-    const float rmsNorm  = linearToNorm(rmsLin);
-    const float peakNorm = linearToNorm(peakLin);
-    const int   litSegs  = static_cast<int>(std::round(rmsNorm * static_cast<float>(numSegs)));
-    const int   peakIdx  = static_cast<int>(std::round(peakNorm * static_cast<float>(numSegs - 1)));
-
-    for (int i = 0; i < numSegs; ++i)
+    const float h = std::min(7.0f,float(area.getHeight()-1));
+    auto r = area.toFloat().withSizeKeepingCentre(float(area.getWidth()),h);
+    g.setColour(juce::Colour(0xff2b4044)); g.fillRoundedRectangle(r,3);
+    g.setColour(LanternUI::mint);
+    g.fillRoundedRectangle(r.withWidth(r.getWidth()*linearToNorm(rmsLin)),3);
+    if (peakLin > 0.0001f)
     {
-        const float frac = static_cast<float>(i) / static_cast<float>(std::max(1, numSegs - 1));
-        const juce::Colour segCol = (frac < 0.65f)
-            ? PixelPalette::emeraldWill // Willpower Emerald Power Cell
-            : (frac < 0.86f ? PixelPalette::textGold     // Solar Gold Warning
-                            : PixelPalette::whammyRed);  // Rage Crimson Clip
-
-        const int sx = x + 3 + i * segStep;
-        if (i < litSegs)
-        {
-            g.setColour(segCol);
-            g.fillRect(sx, y + 3, 4, innerH);
-            g.setColour(segCol.brighter(0.55f));
-            g.fillRect(sx, y + 3, 4, std::min(2, innerH));
-        }
-        else if (peakNorm > 0.01f && i == peakIdx)
-        {
-            g.setColour(peakNorm > 0.92f ? juce::Colour(0xFFFF4D4F) : juce::Colour(0xFFD1FAE5));
-            g.fillRect(sx, y + 3, 4, innerH);
-        }
-        else
-        {
-            g.setColour(juce::Colour(0xFF0E211A));
-            g.fillRect(sx, y + 3, 4, innerH);
-        }
+        g.setColour(peakLin > 0.85f ? LanternUI::gold : PixelPalette::textPrimary);
+        g.fillRect(r.getX()+(r.getWidth()-2)*linearToNorm(peakLin),r.getY(),2.0f,h);
     }
 }
 
@@ -2073,12 +2033,28 @@ MainComponent::MainComponent()
     reverbModeBox.addItem("SHIMMER", 4);
     reverbModeBox.addItem("ROOM", 5);
     reverbModeBox.addItem("SPRING", 6);
+    reverbModeBox.addItem("SUPERNOVA", 7);
+    reverbModeBox.addItem("CODEX", static_cast<int>(ReverbMode::Codex) + 1);
+    codexButton.setWantsKeyboardFocus(false);
+    codexButton.setTooltip("Open the Codex reverb editor");
+    codexButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff203750));
+    codexButton.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffffce89));
+    codexButton.onClick = [this] { openCodex(false); };
+    addChildComponent(codexButton);
     reverbModeBox.setSelectedId(1, juce::dontSendNotification);
     reverbModeBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
     reverbModeBox.setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
     reverbModeBox.onChange = [this]
     {
-        rigState.reverbMode.store(std::clamp(reverbModeBox.getSelectedId() - 1, 0, 5), std::memory_order_relaxed);
+        const int nextMode = std::clamp(reverbModeBox.getSelectedId() - 1, 0, lastReverbMode);
+        rigState.reverbMode.store(nextMode, std::memory_order_relaxed);
+        if (nextMode == static_cast<int>(ReverbMode::Supernova)
+            && rigState.reverbShimmer.load(std::memory_order_relaxed) < 0.50f)
+        {
+            rigState.reverbShimmer.store(0.60f, std::memory_order_relaxed);
+            reverbShimSlider.setValue(60.0, juce::dontSendNotification);
+        }
+        markPatchDirty();
         updateReverbModeVisuals();
     };
     addAndMakeVisible(reverbModeBox);
@@ -2122,6 +2098,22 @@ MainComponent::MainComponent()
                     [this](float v) { rigState.reverbShimmer.store(v * 0.01f, std::memory_order_relaxed); });
     configureRotary(reverbMixSlider, reverbMixLabel, "MIX", 0.0, 100.0, 34.0, "%", 0, PixelPalette::reverbIndigo,
                     [this](float v) { rigState.reverbMix.store(v * 0.01f, std::memory_order_relaxed); });
+    reverbMixSlider.textFromValueFunction = [this](double knobPct) -> juce::String
+    {
+        if (rigState.reverbMode.load(std::memory_order_relaxed) == static_cast<int>(ReverbMode::Supernova))
+        {
+            const float eff = computeSupernovaEffectiveMix(static_cast<float>(knobPct * 0.01)) * 100.0f;
+            return juce::String(juce::roundToInt(eff)) + "%";
+        }
+        return juce::String(juce::roundToInt(knobPct)) + "%";
+    };
+    reverbMixSlider.valueFromTextFunction = [this](const juce::String& text) -> double
+    {
+        const double num = text.trimCharactersAtEnd("% ").getDoubleValue();
+        if (rigState.reverbMode.load(std::memory_order_relaxed) == static_cast<int>(ReverbMode::Supernova))
+            return static_cast<double>(invertSupernovaEffectiveMix(static_cast<float>(num * 0.01)) * 100.0f);
+        return num;
+    };
 
     reverbDuckLabel.setText("DUCK", juce::dontSendNotification);
     reverbDuckLabel.setFont(juce::FontOptions(8.2f, juce::Font::bold));
@@ -2180,6 +2172,7 @@ MainComponent::MainComponent()
 
     // Phase 10 Pro Modular Chain Editor View (toggled via BOARD / CHAIN or shortcut V)
     chainEditorView = std::make_unique<ChainEditorView>(pixelAssets, audioEngine, rigState);
+    chainEditorView->onOpenCodex = [this](bool second) { openCodex(second); };
     chainEditorView->onRigEdited = [this]
     {
         markPatchDirty();
@@ -3119,7 +3112,7 @@ void MainComponent::saveCurrentPatchInPlace()
         SceneSnapshot::captureFromState(rigState, curSc.name, curSc.color);
 
     const auto name = existing->name;
-    presetManager->savePreset(name,
+    if (!presetManager->savePreset(name,
                               rigState,
                               audioEngine.getAssignManager(),
                               audioEngine.getAmpSection().getCurrentNamFile(),
@@ -3128,7 +3121,11 @@ void MainComponent::saveCurrentPatchInPlace()
                               &topo,
                               audioEngine.getAmpSectionB().getCurrentNamFile(),
                               &workingPatch.scenes,
-                              currentSceneIndex);
+                              currentSceneIndex, existing->file))
+    {
+        showAssetStatusToast("Could not save patch.", true);
+        return;
+    }
     patchDirty = false;
     refreshPresetList(name);
 }
@@ -3166,10 +3163,12 @@ void MainComponent::openLibraryManagerDialog()
         snap.scenes[static_cast<size_t>(currentSceneIndex)] =
             SceneSnapshot::captureFromState(rigState, curSc.name, curSc.color);
 
-        presetManager->savePatchObject(bIdx, snap, overwriteFile);
+        if (!presetManager->savePatchObject(bIdx, snap, overwriteFile))
+            return false;
         patchDirty = false;
         refreshBankList();
         refreshPresetList(name);
+        return true;
     };
     cbs.onLibraryChanged = [this]
     {
@@ -3242,6 +3241,7 @@ void MainComponent::setAllInOneBoardVisible(bool show)
         if (c != nullptr)
             c->setVisible(show);
 
+    codexButton.setVisible(show && rigState.reverbMode.load() == static_cast<int>(ReverbMode::Codex));
     if (show)
     {
         updateAmpModeVisibility();
@@ -3480,7 +3480,7 @@ void MainComponent::syncUiFromRigState()
     // Reverb
     reverbEnableButton.setToggleState(rigState.reverbEnabled.load(std::memory_order_relaxed), juce::dontSendNotification);
     reverbTrailsButton.setToggleState(rigState.reverbTrails.load(std::memory_order_relaxed), juce::dontSendNotification);
-    reverbModeBox.setSelectedId(std::clamp(rigState.reverbMode.load(std::memory_order_relaxed), 0, 5) + 1, juce::dontSendNotification);
+    reverbModeBox.setSelectedId(std::clamp(rigState.reverbMode.load(std::memory_order_relaxed), 0, lastReverbMode) + 1, juce::dontSendNotification);
     reverbFreezeButton.setFrozenVisual(rigState.reverbFreeze.load(std::memory_order_relaxed));
     updateReverbModeVisuals();
     reverbPreSlider.setValue(rigState.reverbPreDelayMs.load(std::memory_order_relaxed), juce::dontSendNotification);
@@ -3489,6 +3489,7 @@ void MainComponent::syncUiFromRigState()
     reverbModSlider.setValue(rigState.reverbMod.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
     reverbShimSlider.setValue(rigState.reverbShimmer.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
     reverbMixSlider.setValue(rigState.reverbMix.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
+    reverbMixSlider.updateText();
     reverbDuckSlider.setValue(rigState.reverbDucking.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
     reverbDuckRelSlider.setValue(rigState.reverbDuckReleaseMs.load(std::memory_order_relaxed), juce::dontSendNotification);
 
@@ -3527,7 +3528,7 @@ void MainComponent::promptSavePreset()
                 workingPatch.scenes[static_cast<size_t>(currentSceneIndex)] =
                     SceneSnapshot::captureFromState(rigState, curSc.name, curSc.color);
 
-                presetManager->savePreset(name,
+                if (!presetManager->savePreset(name,
                                           rigState,
                                           audioEngine.getAssignManager(),
                                           audioEngine.getAmpSection().getCurrentNamFile(),
@@ -3536,7 +3537,11 @@ void MainComponent::promptSavePreset()
                                           &topo,
                                           audioEngine.getAmpSectionB().getCurrentNamFile(),
                                           &workingPatch.scenes,
-                                          currentSceneIndex);
+                                          currentSceneIndex))
+                {
+                    showAssetStatusToast("Save failed. Check the name and write permissions.", true);
+                    return;
+                }
                 patchDirty = false;
                 refreshPresetList(name);
             }
@@ -3549,7 +3554,11 @@ void MainComponent::deleteCurrentPreset()
     if (currentPresetIndex < 0 || currentPresetIndex >= presetManager->getNumPresets())
         return;
 
-    presetManager->deletePreset(currentPresetIndex);
+    if (!presetManager->deletePreset(currentPresetIndex))
+    {
+        showAssetStatusToast("Could not delete patch. Check the file and permissions.", true);
+        return;
+    }
     refreshPresetList();
     if (presetManager->getNumPresets() > 0)
         loadPresetByIndex(std::clamp(currentPresetIndex, 0, presetManager->getNumPresets() - 1));
@@ -4572,15 +4581,36 @@ void MainComponent::updateDelayModeVisuals()
     delaySubdivBBox.setTooltip("Delay Line B Subdivision (Right / Secondary — active in Dual Stereo, Ping-Pong & Multi-Head)");
 }
 
+void MainComponent::openCodex(bool second)
+{
+    codexPanel = std::make_unique<CodexPanel>(rigState, second);
+    codexPanel->onEdit = [this] { markPatchDirty(); };
+    codexPanel->onClose = [this]
+    {
+        syncUiFromRigState();
+        if (chainEditorView && chainEditorMode) chainEditorView->syncInspectorValues();
+        grabKeyboardFocus();
+    };
+    codexPanel->setBounds(getLocalBounds());
+    addAndMakeVisible(*codexPanel);
+    codexPanel->toFront(true);
+    codexPanel->grabKeyboardFocus();
+}
+
 void MainComponent::updateReverbModeVisuals()
 {
     const int mode       = rigState.reverbMode.load(std::memory_order_relaxed);
-    const bool isShimmer = (mode == static_cast<int>(ReverbMode::Shimmer));
-    reverbShimSlider.setAlpha(isShimmer ? 1.0f : 0.36f);
+    const bool isCodex = mode == static_cast<int>(ReverbMode::Codex);
+    codexButton.setVisible(isCodex && !chainEditorMode);
+    repaint(reverbCardBounds);
+    const bool usesShim  = isCodex || (mode == static_cast<int>(ReverbMode::Shimmer)
+                         || mode == static_cast<int>(ReverbMode::Supernova));
+    reverbShimSlider.setAlpha(usesShim ? 1.0f : 0.36f);
     reverbShimLabel.setColour(juce::Label::textColourId,
-                              isShimmer ? PixelPalette::reverbStar : PixelPalette::textMuted.withAlpha(0.55f));
+                              usesShim ? PixelPalette::reverbStar : PixelPalette::textMuted.withAlpha(0.55f));
     reverbModSlider.setAlpha(1.0f);
     reverbModLabel.setColour(juce::Label::textColourId, PixelPalette::reverbStar);
+    reverbMixSlider.updateText();
 }
 
 void MainComponent::timerCallback()
@@ -4999,39 +5029,23 @@ void MainComponent::drawCardFrame(juce::Graphics& g,
                                   bool engaged,
                                   const juce::Image* emblemSprite) const
 {
-    const auto fillCol = engaged ? PixelPalette::panelBody : PixelPalette::panelBodyOff;
-    const auto topHi   = engaged ? accent.interpolatedWith(PixelPalette::bevelLight, 0.55f) : PixelPalette::bevelLight.darker(0.35f);
-
-    // Crisp 2px chamfered pixel armor frame (ZERO rounded blur!)
-    PixelArtAssets::drawPixelFrame(g, area, fillCol, PixelPalette::outlineDark, topHi, PixelPalette::bevelShadow, true);
-
-    // 2x2 Bayer checkerboard dithered header accent bar
-    auto headerBar = juce::Rectangle<int>(snap2(area.getX()) + 4, snap2(area.getY()) + 4,
-                                          std::max(8, snap2(area.getWidth()) - 8), 34);
-    const auto ditherLeft  = engaged ? accent.darker(0.45f) : accent.darker(0.78f);
-    const auto ditherRight = engaged ? juce::Colour(0xFF0C1A15) : juce::Colour(0xFF08120E);
-    PixelArtAssets::drawBayerDitherBar(g, headerBar, ditherLeft, ditherRight, 2);
-
-    // Crisp pixel underline below header bar
-    g.setColour(engaged ? accent : accent.withAlpha(0.28f));
-    g.fillRect(headerBar.getX(), headerBar.getBottom(), headerBar.getWidth(), 2);
-
-    int titleX = headerBar.getX() + 6;
-    if (emblemSprite != nullptr && emblemSprite->isValid())
-    {
-        // Exact 2x integer nearest-neighbor blit (16x16 -> 32x32 razor-sharp pixel art!)
-        PixelArtAssets::drawPixelBlit(g, *emblemSprite, headerBar.getX() + 2, headerBar.getY() + 1, 2);
-        titleX += emblemSprite->getWidth() * 2 + 5;
-    }
-
-    // Crisp 1px drop-shadow HD-2D header title (16.5 pt Bold, Title Case, zero clipping!)
-    g.setFont(pixelAssets.makeFont(16.5f, true));
-    auto titleRect = juce::Rectangle<int>(titleX, headerBar.getY(),
-                                          std::max(24, headerBar.getRight() - titleX - 4), headerBar.getHeight());
-    g.setColour(PixelPalette::textShadow);
-    g.drawFittedText(title, titleRect.translated(1, 1), juce::Justification::centredLeft, 1, 0.72f);
-    g.setColour(engaged ? PixelPalette::textPrimary : PixelPalette::textSecondary);
-    g.drawFittedText(title, titleRect, juce::Justification::centredLeft, 1, 0.72f);
+    juce::ignoreUnused(emblemSprite,accent);
+    auto r=area.toFloat().reduced(0.55f);
+    g.setColour(engaged ? juce::Colour(0xff142729) : juce::Colour(0xff131e22));
+    g.fillRoundedRectangle(r,11);
+    g.setColour(engaged ? juce::Colour(0xff2c554a) : LanternUI::line);
+    g.drawRoundedRectangle(r,11,1);
+    auto titleBox = area.reduced(10,8).removeFromTop(34);
+    int reserve = 48;
+    if (area==ampCardBounds) reserve=154;
+    else if (area==reverbCardBounds || area==delayCardBounds) reserve=106;
+    else if (area==pogCardBounds || area==wahCardBounds) reserve=92;
+    else if (area==cabCardBounds) reserve=67;
+    else if (area==inputCardBounds || area==outputCardBounds) reserve=0;
+    titleBox.removeFromRight(reserve);
+    g.setFont(pixelAssets.makeFont(15,true));
+    g.setColour(engaged ? LanternUI::mint : PixelPalette::textSecondary);
+    g.drawFittedText(title,titleBox,juce::Justification::centredLeft,1,0.68f);
 }
 
 void MainComponent::drawFlowArrow(juce::Graphics& g, int x1, int y, int x2) const
@@ -5046,45 +5060,16 @@ void MainComponent::drawFlowArrow(juce::Graphics& g, int x1, int y, int x2) cons
 
 void MainComponent::paint(juce::Graphics& g)
 {
-    // 1. Tiled Midnight Watchtower Starfield + Circuit-Grid Canvas (cached offscreen Image, exact 2x blit!)
-    const auto& tile = pixelAssets.getCanvasTile();
-    const int tileW  = tile.getWidth() * 2;
-    const int tileH  = tile.getHeight() * 2;
-    for (int ty = 0; ty < getHeight(); ty += tileH)
-        for (int tx = 0; tx < getWidth(); tx += tileW)
-            PixelArtAssets::drawPixelBlit(g, tile, tx, ty, 2);
-
-    // 2. Clean 2-Bar Oa Command Header + Slim Stage Utility Strip (ZERO visual clutter!)
-    g.setColour(PixelPalette::bgHudBar);
+    g.fillAll(PixelPalette::bgCanvas);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff13392e),0,0,PixelPalette::bgHudBar,390,36,false));
     g.fillRect(topBarBounds);
     g.setColour(PixelPalette::bgSubBar);
     g.fillRect(subBarBounds);
-
-    g.setColour(PixelPalette::outlineDark);
-    g.fillRect(0, topBarBounds.getBottom() - 2, getWidth(), 2);
-    g.fillRect(0, subBarBounds.getBottom() - 2, getWidth(), 2);
-    g.setColour(PixelPalette::emeraldWill.withAlpha(0.35f));
-    g.fillRect(0, topBarBounds.getBottom() - 1, getWidth(), 1);
-    g.fillRect(0, subBarBounds.getBottom() - 1, getWidth(), 1);
-
-    // Embedded High-Bit Emerald Lantern Guitar Shield Emblem (40x40 razor-sharp nearest-neighbor blit!)
-    {
-        const auto& emblem = pixelAssets.getWorshipEmblem();
-        if (emblem.isValid())
-        {
-            g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
-            g.drawImage(emblem, 8, 7, 40, 40, 0, 0, emblem.getWidth(), emblem.getHeight(), false);
-        }
-    }
-
-    // Miniature 16x16 Assign Matrix pixel icon right beside the ASSIGN button
-    PixelArtAssets::drawPixelBlit(g, pixelAssets.getAssignMatrixIcon(),
-                                  assignMatrixButton.getX() - 20,
-                                  subBarBounds.getCentreY() - 8, 1);
-
-    // In CHAIN EDITOR mode, the child ChainEditorView owns the full board canvas!
-    if (chainEditorMode)
-        return;
+    LanternUI::mark(g,{14,11,36,36});
+    g.setColour(LanternUI::line);
+    g.fillRect(0,topBarBounds.getBottom()-1,getWidth(),1);
+    g.fillRect(0,subBarBounds.getBottom()-1,getWidth(),1);
+    if (chainEditorMode) return;
 
     // 3. Pedalboard Heroic Pixel Art Cards (HD-2D Title Case Headers)
     drawCardFrame(g, inputCardBounds,  "Input / Gate",  PixelPalette::inputCyan,     true,                                                      &pixelAssets.getInputShieldIcon());
@@ -5098,63 +5083,16 @@ void MainComponent::paint(juce::Graphics& g)
     drawCardFrame(g, cabCardBounds,    "Dual Cab",      PixelPalette::cabCopper,     rigState.cabEnabled.load(std::memory_order_relaxed),        &pixelAssets.getCabSpeakerFrame(lastCabFrame));
     drawCardFrame(g, modCardBounds,    "Stereo Mod",    PixelPalette::modMagenta,    rigState.modEnabled.load(std::memory_order_relaxed),        &pixelAssets.getModVortexIcon());
     drawCardFrame(g, delayCardBounds,  "Stereo Delay",  PixelPalette::delayTeal,     rigState.delayEnabled.load(std::memory_order_relaxed),      &pixelAssets.getDelayPortalIcon());
-    drawCardFrame(g, reverbCardBounds, "Reverb",        PixelPalette::reverbIndigo,  rigState.reverbEnabled.load(std::memory_order_relaxed),     &pixelAssets.getReverbCloudIcon());
+    drawCardFrame(g, reverbCardBounds, codexButton.isVisible() ? "" : "Reverb", PixelPalette::reverbIndigo,
+                  rigState.reverbEnabled.load(std::memory_order_relaxed),
+                  codexButton.isVisible() ? nullptr : &pixelAssets.getReverbCloudIcon());
     drawCardFrame(g, outputCardBounds, "Output",        PixelPalette::outputEmerald, true,                                                      &pixelAssets.getOutputCoreIcon());
 
-    // 4. Amp Command Deck — 3 Animated Glowing Pixel Vacuum Tubes (Emerald for Oa NAM Core, Amber for Vintage Amps!)
-    {
-        const bool isNamMode = (rigState.ampMode.load(std::memory_order_relaxed) == 0);
-        const int tubeY = snap2(ampCardBounds.getY() + 3);
-        const int startX = snap2(ampCardBounds.getX() + 104);
-        for (int t = 0; t < 3; ++t)
-        {
-            const int tx = startX + t * 24;
-            if (tx + 24 >= ampFaceplateBtn.getX())
-                break;
-            const int frame = std::clamp(lastTubeFrame - (t == 1 ? 0 : (animFrameCounter / 16 + t) % 2), 0, 3);
-            const int activeFrame = rigState.ampEnabled.load(std::memory_order_relaxed) ? frame : 0;
-            const auto& tubeImg = isNamMode ? pixelAssets.getEmeraldTubeFrame(activeFrame)
-                                            : pixelAssets.getVacuumTubeFrame(activeFrame);
-            PixelArtAssets::drawPixelBlit(g, tubeImg, tx, tubeY, 2);
-        }
-    }
-
-    // 5. Reverb Freeze / Pad — Animated Twinkling Pixel Stars in Reverb Header!
-    if (rigState.reverbFreeze.load(std::memory_order_relaxed))
-    {
-        static constexpr int kStarOffsets[4][2] = { { 112, 6 }, { 142, 20 }, { 170, 8 }, { 196, 18 } };
-        for (int s = 0; s < 4; ++s)
-        {
-            const int f = (animFrameCounter / 4 + s) % 3;
-            const int sx = reverbCardBounds.getX() + kStarOffsets[s][0];
-            const int sy = reverbCardBounds.getY() + kStarOffsets[s][1];
-            if (sx + 14 < reverbTrailsButton.getX())
-                PixelArtAssets::drawPixelBlit(g, pixelAssets.getStarTwinkleFrame(f), sx, sy, 2);
-        }
-    }
-
-    // 6. Crisp Pixel Signal-Flow Arrows
-    const int r1MidY = inputCardBounds.getCentreY();
-    drawFlowArrow(g, inputCardBounds.getRight(),  r1MidY, compCardBounds.getX());
-    drawFlowArrow(g, compCardBounds.getRight(),   r1MidY, pogCardBounds.getX());
-    drawFlowArrow(g, pogCardBounds.getRight(),    r1MidY, whammyCardBounds.getX());
-    drawFlowArrow(g, whammyCardBounds.getRight(), r1MidY, wahCardBounds.getX());
-
-    const auto& leftDrive  = (ts8CardBounds.getX() < bbCardBounds.getX()) ? ts8CardBounds : bbCardBounds;
-    const auto& rightDrive = (ts8CardBounds.getX() < bbCardBounds.getX()) ? bbCardBounds  : ts8CardBounds;
-    drawFlowArrow(g, wahCardBounds.getRight(),    leftDrive.getCentreY(), leftDrive.getX());
-    drawFlowArrow(g, leftDrive.getRight(),        leftDrive.getCentreY(), rightDrive.getX());
-
-    const int r2MidY = ampCardBounds.getCentreY();
-    drawFlowArrow(g, ampCardBounds.getRight(),    r2MidY, cabCardBounds.getX());
-    drawFlowArrow(g, cabCardBounds.getRight(),    r2MidY, modCardBounds.getX());
-    drawFlowArrow(g, modCardBounds.getRight(),    r2MidY, delayCardBounds.getX());
-    drawFlowArrow(g, delayCardBounds.getRight(),  r2MidY, reverbCardBounds.getX());
-    drawFlowArrow(g, reverbCardBounds.getRight(), r2MidY, outputCardBounds.getX());
 }
 
 void MainComponent::resized()
 {
+    if (codexPanel) codexPanel->setBounds(getLocalBounds());
     auto area = getLocalBounds();
 
     auto placeKnob = [](juce::Rectangle<int> cell, juce::Label& lbl, juce::Slider& sld)
@@ -5167,85 +5105,52 @@ void MainComponent::resized()
     // -------------------------------------------------------------------------
     // BAR 1 (54 px): Clean Oa Command Header (Brand | CHAIN/BOARD | Patch | Meters | CPU/LAT | Audio)
     // -------------------------------------------------------------------------
-    topBarBounds = area.removeFromTop(54);
-    auto bar = topBarBounds.reduced(10, 6);
-    bar.removeFromLeft(44); // space for 40x40 pixel Lantern shield
-    titleLabel.setBounds(bar.removeFromLeft(112));
-    bar.removeFromLeft(6);
-    viewChainButton.setBounds(bar.removeFromLeft(64).reduced(0, 3));
-    bar.removeFromLeft(3);
-    viewAllInOneButton.setBounds(bar.removeFromLeft(64).reduced(0, 3));
-    bar.removeFromLeft(14);
-
-    // Right System Cluster first so Center Patch Selector scales cleanly without clipping!
-    audioSettingsButton.setBounds(bar.removeFromRight(66).reduced(0, 3));
-    bar.removeFromRight(5);
-    latencyLabel.setBounds(bar.removeFromRight(82).reduced(0, 5));
-    bar.removeFromRight(4);
-    cpuTelemetryButton.setBounds(bar.removeFromRight(88).reduced(0, 3));
-    bar.removeFromRight(8);
-
-    limiterLedLabel.setBounds(bar.removeFromRight(32).reduced(0, 8));
-    bar.removeFromRight(4);
-    const int meterW = std::clamp((bar.getWidth() - 560) / 2, 54, 118);
-    outputMeter.setBounds(bar.removeFromRight(meterW).reduced(0, 7));
-    bar.removeFromRight(4);
-    clipLedButton.setBounds(bar.removeFromRight(42).reduced(0, 7));
-    bar.removeFromRight(4);
-    inputMeter.setBounds(bar.removeFromRight(meterW).reduced(0, 10));
-    bar.removeFromRight(14);
-
-    // Center Focused Bank & Patch Selector (generous width, ZERO truncation!)
-    const int bankW = std::clamp(bar.getWidth() / 4, 118, 152);
-    bankBox.setBounds(bar.removeFromLeft(bankW).reduced(0, 3));
-    bar.removeFromLeft(5);
-    presetPrevButton.setBounds(bar.removeFromLeft(26).reduced(0, 3));
-    bar.removeFromLeft(3);
-    const int patchW = std::clamp(bar.getWidth() - 146, 175, 290);
-    presetBox.setBounds(bar.removeFromLeft(patchW).reduced(0, 3));
-    bar.removeFromLeft(3);
-    presetNextButton.setBounds(bar.removeFromLeft(26).reduced(0, 3));
-    bar.removeFromLeft(6);
-    presetSaveButton.setBounds(bar.removeFromLeft(58).reduced(0, 3));
+    const bool narrow = getWidth() < 1270;
+    topBarBounds = area.removeFromTop(58);
+    auto bar = topBarBounds.reduced(14,12);
+    bar.removeFromLeft(42);
+    titleLabel.setBounds(bar.removeFromLeft(110));
+    viewChainButton.setBounds(bar.removeFromLeft(64));
     bar.removeFromLeft(4);
-    libraryManagerButton.setBounds(bar.removeFromLeft(48).reduced(0, 3));
+    viewAllInOneButton.setBounds(bar.removeFromLeft(66));
+    bar.removeFromLeft(narrow ? 12 : 28);
+    audioSettingsButton.setBounds(bar.removeFromRight(66));
+    bar.removeFromRight(6);
+    cpuTelemetryButton.setBounds(bar.removeFromRight(78));
+    bar.removeFromRight(8);
+    limiterLedLabel.setBounds(bar.removeFromRight(32).reduced(0,6));
+    const int meterW = std::clamp((getWidth()-1040)/4,48,110);
+    outputMeter.setBounds(bar.removeFromRight(meterW).reduced(4,6));
+    clipLedButton.setBounds(bar.removeFromRight(38).reduced(0,6));
+    inputMeter.setBounds(bar.removeFromRight(meterW).reduced(4,5));
+    bar.removeFromRight(12);
+    libraryManagerButton.setBounds(bar.removeFromRight(48));
+    bar.removeFromRight(4);
+    presetSaveButton.setBounds(bar.removeFromRight(60));
+    bar.removeFromRight(8);
+    bankBox.setBounds(bar.removeFromLeft(std::clamp(bar.getWidth()/3,105,192)));
+    bar.removeFromLeft(6);
+    presetPrevButton.setBounds(bar.removeFromLeft(27));
+    presetNextButton.setBounds(bar.removeFromRight(27));
+    presetBox.setBounds(bar.reduced(4,0));
 
-    // -------------------------------------------------------------------------
-    // BAR 2 (34 px): Spacious Stage Utility Strip (Driver | Capo | Pad | Studio | EQ | Assign | MIDI/+ | CALL)
-    // -------------------------------------------------------------------------
-    subBarBounds = area.removeFromTop(34);
-    auto pBar = subBarBounds.reduced(10, 4);
-
-    driverBadgeLabel.setBounds(pBar.removeFromLeft(148));
-    pBar.removeFromLeft(10);
-
-    // Virtual Capo Stepper (- / CAPO 0 / +)
-    capoMinusButton.setBounds(pBar.removeFromLeft(24));
-    pBar.removeFromLeft(2);
-    capoBadgeButton.setBounds(pBar.removeFromLeft(78));
-    pBar.removeFromLeft(2);
-    capoPlusButton.setBounds(pBar.removeFromLeft(24));
-    pBar.removeFromLeft(10);
-
-    padHudButton.setBounds(pBar.removeFromLeft(88));
-    pBar.removeFromLeft(8);
-    studioDeckButton.setBounds(pBar.removeFromLeft(112));
-    pBar.removeFromLeft(8);
-    outProfileButton.setBounds(pBar.removeFromLeft(74));
-    pBar.removeFromLeft(3);
-    globalEqButton.setBounds(pBar.removeFromLeft(38));
-    pBar.removeFromLeft(28); // space for 16x16 pixel matrix icon
-    assignMatrixButton.setBounds(pBar.removeFromLeft(78));
-    pBar.removeFromLeft(8);
-    stageMenuButton.setBounds(pBar.removeFromLeft(90));
-    pBar.removeFromLeft(8);
-    const int callBtnW = (rigState.textSizeMode.load(std::memory_order_relaxed) >= 2) ? 108 : 94;
-    callModeButton.setBounds(pBar.removeFromLeft(callBtnW));
-
-    // Right end of Stage Strip: Stage Zoom (A/A+/A++) + Solo Boost live badge
-    textSizeButton.setBounds(pBar.removeFromRight(44));
-    pBar.removeFromRight(6);
-    soloBoostBadge.setBounds(pBar.removeFromRight(112));
+    subBarBounds = area.removeFromTop(42);
+    auto pBar = subBarBounds.reduced(14,7);
+    auto place = [&](juce::Component& component, int w, int gapAfter)
+    {
+        component.setBounds(pBar.removeFromLeft(narrow ? w*90/100 : w));
+        pBar.removeFromLeft(gapAfter);
+    };
+    place(capoMinusButton,26,3); place(capoBadgeButton,76,3); place(capoPlusButton,26,14);
+    place(padHudButton,87,5); place(studioDeckButton,108,14);
+    place(outProfileButton,74,4); place(globalEqButton,38,14);
+    place(assignMatrixButton,75,5); place(stageMenuButton,86,5); place(callModeButton,88,8);
+    textSizeButton.setBounds(pBar.removeFromRight(40));
+    pBar.removeFromRight(8);
+    latencyLabel.setBounds(pBar.removeFromRight(78));
+    pBar.removeFromRight(4);
+    driverBadgeLabel.setBounds(pBar.removeFromRight(std::min(170,pBar.getWidth()-92)));
+    soloBoostBadge.setBounds(pBar.removeFromRight(std::min(112,pBar.getWidth())));
 
     // Legacy Scene & CTRL bars removed — unified into Bottom Footswitch Dock!
     sceneBarBounds = {};
@@ -5254,19 +5159,19 @@ void MainComponent::resized()
     // -------------------------------------------------------------------------
     // UNIFIED BOTTOM FOOTSWITCH DOCK (96 px — Shared permanently across CHAIN & BOARD!)
     // -------------------------------------------------------------------------
-    dockAreaBounds = area.removeFromBottom(96);
+    dockAreaBounds = area.removeFromBottom(getHeight()<780 ? 80 : 94);
     if (footswitchDock != nullptr)
         footswitchDock->setBounds(dockAreaBounds);
 
     // -------------------------------------------------------------------------
     // Main Pedalboard Area (Shared between ALL-IN-ONE View & CHAIN EDITOR View)
     // -------------------------------------------------------------------------
-    boardAreaBounds = area.reduced(8, 6);
+    boardAreaBounds = area.reduced(12, 8);
     if (chainEditorView != nullptr)
         chainEditorView->setBounds(boardAreaBounds);
 
     auto board = boardAreaBounds;
-    const int gap = 8;
+    const int gap = narrow ? 5 : 9;
     const int rowHeight = (board.getHeight() - gap) / 2;
 
     auto row1 = board.removeFromTop(rowHeight);
@@ -5328,11 +5233,12 @@ void MainComponent::resized()
     auto inArea = inputCardBounds.reduced(7, 8);
     inArea.removeFromTop(36);
     auto inTop = inArea.removeFromTop(21);
-    ch1Button.setBounds(inTop.removeFromLeft(36));
+    const int channelW = juce::jmin(36, (inTop.getWidth()-4)/5);
+    ch1Button.setBounds(inTop.removeFromLeft(channelW));
     inTop.removeFromLeft(2);
-    ch2Button.setBounds(inTop.removeFromLeft(36));
-    inTop.removeFromLeft(3);
-    hpf80Button.setBounds(inTop.removeFromLeft(58));
+    ch2Button.setBounds(inTop.removeFromLeft(channelW));
+    inTop.removeFromLeft(2);
+    hpf80Button.setBounds(inTop.removeFromLeft(inTop.getWidth()/2));
     gateEnableButton.setBounds(inTop);
 
     inArea.removeFromTop(3);
@@ -5412,7 +5318,7 @@ void MainComponent::resized()
     whammyModeBox.setBounds(whArea.removeFromTop(22));
     whArea.removeFromTop(4);
 
-    auto whLeft = whArea.removeFromLeft(static_cast<int>(whArea.getWidth() * 0.44f));
+    auto whLeft = whArea.removeFromLeft(static_cast<int>(whArea.getWidth() * 0.36f));
     whammyTreadleLabel.setBounds(whLeft.removeFromTop(12));
     whammyTreadleSlider.setBounds(whLeft);
 
@@ -5421,7 +5327,7 @@ void MainComponent::resized()
     whArea.removeFromTop(3);
 
     auto midiRow2 = whArea.removeFromBottom(21);
-    whammyMidiClearButton.setBounds(midiRow2.removeFromRight(34));
+    whammyMidiClearButton.setBounds(midiRow2.removeFromRight(29));
     midiRow2.removeFromRight(3);
     whammyMidiLearnButton.setBounds(midiRow2);
     whArea.removeFromBottom(3);
@@ -5561,11 +5467,12 @@ void MainComponent::resized()
     cabArea.removeFromTop(3);
 
     auto cabTabRow = cabArea.removeFromTop(19);
-    cabTabAButton.setBounds(cabTabRow.removeFromLeft(46));
+    const int cabTabWidth = juce::jmin(46, (cabTabRow.getWidth()-8)*21/100);
+    cabTabAButton.setBounds(cabTabRow.removeFromLeft(cabTabWidth));
     cabTabRow.removeFromLeft(2);
-    cabTabBButton.setBounds(cabTabRow.removeFromLeft(46));
+    cabTabBButton.setBounds(cabTabRow.removeFromLeft(cabTabWidth));
     cabTabRow.removeFromLeft(4);
-    cabSpreadButton.setBounds(cabTabRow.removeFromRight(54));
+    cabSpreadButton.setBounds(cabTabRow.removeFromRight(cabTabRow.getWidth()/2));
     cabTabRow.removeFromRight(2);
     cabPhaseBButton.setBounds(cabTabRow);
     cabArea.removeFromTop(3);
@@ -5665,6 +5572,7 @@ void MainComponent::resized()
     auto revHeader = revArea.removeFromTop(34);
     reverbEnableButton.setBounds(revHeader.removeFromRight(42).reduced(0, 6));
     reverbTrailsButton.setBounds(revHeader.removeFromRight(62).reduced(0, 6));
+    codexButton.setBounds(revHeader.removeFromLeft(std::min(100, revHeader.getWidth())).reduced(1, 4));
     revArea.removeFromTop(3);
 
     auto revSelectors = revArea.removeFromTop(22);

@@ -88,79 +88,11 @@ void PixelHeroLookAndFeel::drawRotarySlider(juce::Graphics& g,
                                             float rotaryEndAngle,
                                             juce::Slider& slider)
 {
-    const auto accent = slider.findColour(juce::Slider::rotarySliderFillColourId);
-    const int cx = snap2(x + width / 2);
-    const int cy = snap2(y + height / 2);
-
-    const auto& sprite = assets.getKnobSprite(); // 18x18
-    const int minDim   = std::min(width, height);
-    const int scale    = (minDim >= 44) ? 2 : 1; // Exact integer scaling — ZERO blur!
-    const int dialW    = sprite.getWidth() * scale;
-    const int dialH    = sprite.getHeight() * scale;
-    const int dialX    = snap2(cx - dialW / 2);
-    const int dialY    = snap2(cy - dialH / 2);
-
-    // 1. Segmented Pixel-LED Arc around the knob (13 crisp square pixel LEDs)
-    constexpr int kNumLeds = 13;
-    const float ledRadius  = static_cast<float>(dialW) * 0.5f + 5.0f;
-    const int   litCount   = static_cast<int>(std::round(sliderPosProportional * static_cast<float>(kNumLeds)));
-
-    for (int i = 0; i < kNumLeds; ++i)
-    {
-        const float frac  = static_cast<float>(i) / static_cast<float>(kNumLeds - 1);
-        const float angle = rotaryStartAngle + frac * (rotaryEndAngle - rotaryStartAngle);
-        const int lx = snap2(cx + static_cast<int>(std::round(std::sin(angle) * ledRadius)) - 2);
-        const int ly = snap2(cy - static_cast<int>(std::round(std::cos(angle) * ledRadius)) - 2);
-
-        const bool isLit = (i < litCount) || (sliderPosProportional > 0.005f && i == 0);
-        // Dark 1-pixel frame behind each LED
-        g.setColour(PixelPalette::outlineDark);
-        g.fillRect(lx - 1, ly - 1, 6, 6);
-
-        if (isLit)
-        {
-            g.setColour(accent);
-            g.fillRect(lx, ly, 4, 4);
-            g.setColour(accent.brighter(0.65f));
-            g.fillRect(lx, ly, 2, 2);
-        }
-        else
-        {
-            g.setColour(juce::Colour(0xFF13261F));
-            g.fillRect(lx, ly, 4, 4);
-        }
-    }
-
-    // 2. Hard 2px pixel shadow beneath knob body
-    g.setColour(juce::Colour(0xFF040907));
-    g.fillRect(dialX + 4, dialY + dialH - 2, dialW - 6, 4);
-
-    // 3. Nearest-neighbor blit of pre-rendered 16-bit metallic knob sprite
-    PixelArtAssets::drawPixelBlit(g, sprite, dialX, dialY, scale);
-
-    // 4. Crisp snapped pixel pointer along current angle
-    const float angle = rotaryStartAngle + sliderPosProportional * (rotaryEndAngle - rotaryStartAngle);
-    const float sinA  = std::sin(angle);
-    const float cosA  = std::cos(angle);
-    const float maxR  = static_cast<float>(dialW) * 0.34f;
-
-    const int steps = std::max(3, static_cast<int>(maxR / 2.0f));
-    for (int s = 1; s <= steps; ++s)
-    {
-        const float r = (static_cast<float>(s) / static_cast<float>(steps)) * maxR;
-        const int px  = snap2(cx + static_cast<int>(std::round(sinA * r)) - 1);
-        const int py  = snap2(cy - static_cast<int>(std::round(cosA * r)) - 1);
-
-        // Tip lights up in white/gold, stem lights up in module accent
-        g.setColour((s == steps) ? juce::Colours::white : accent.brighter(0.25f));
-        g.fillRect(px, py, 2, 2);
-    }
-
-    // Center axle rivet pixel
-    g.setColour(PixelPalette::outlineDark);
-    g.fillRect(cx - 2, cy - 2, 4, 4);
-    g.setColour(accent.brighter(0.3f));
-    g.fillRect(cx - 1, cy - 1, 2, 2);
+    juce::ignoreUnused(rotaryStartAngle, rotaryEndAngle);
+    const auto colour = slider.findColour(juce::Slider::rotarySliderFillColourId);
+    const auto tone = colour.getRed() > colour.getGreen() + 25 ? LanternUI::gold : LanternUI::mint;
+    LanternUI::dial(g, juce::Rectangle<int>(x,y,width,height).toFloat(), sliderPosProportional,
+                    tone.withMultipliedAlpha(slider.isEnabled() ? 1.0f : 0.36f), slider.isMouseOverOrDragging());
 }
 
 void PixelHeroLookAndFeel::drawLinearSlider(juce::Graphics& g,
@@ -171,79 +103,17 @@ void PixelHeroLookAndFeel::drawLinearSlider(juce::Graphics& g,
                                             juce::Slider::SliderStyle style,
                                             juce::Slider& slider)
 {
-    const auto accent = slider.findColour(juce::Slider::trackColourId);
-    const auto& cap   = assets.getFaderCapSprite(); // 16x10
-
-    if (style == juce::Slider::LinearVertical)
-    {
-        const int cx     = snap2(x + width / 2);
-        const int trackW = 10;
-        const int trackX = snap2(cx - trackW / 2);
-        const int trackY = snap2(y + 4);
-        const int trackH = std::max(16, snap2(height - 8));
-
-        // Recessed pixel track slot
-        g.setColour(PixelPalette::outlineDark);
-        g.fillRect(trackX - 2, trackY - 2, trackW + 4, trackH + 4);
-        g.setColour(PixelPalette::panelWell);
-        g.fillRect(trackX, trackY, trackW, trackH);
-
-        // Segmented pixel energy bars from bottom up to sliderPos
-        const int posY = std::clamp(snap2(static_cast<int>(std::round(sliderPos))), trackY, trackY + trackH);
-        for (int segY = trackY + trackH - 4; segY >= posY; segY -= 4)
-        {
-            g.setColour(accent);
-            g.fillRect(trackX + 2, segY, trackW - 4, 2);
-            g.setColour(accent.brighter(0.55f));
-            g.fillRect(trackX + 2, segY, 2, 2);
-        }
-
-        // Chunky arcade/RPG fader cap blitted at exact integer scale
-        const int scale = (width >= 34) ? 2 : 1;
-        const int capW  = cap.getWidth() * scale;
-        const int capH  = cap.getHeight() * scale;
-        const int capX  = snap2(cx - capW / 2);
-        const int capY  = std::clamp(snap2(static_cast<int>(std::round(sliderPos)) - capH / 2),
-                                     y, y + height - capH);
-
-        // Hard drop shadow under cap
-        g.setColour(juce::Colour(0xFF040806));
-        g.fillRect(capX + 2, capY + capH, capW - 2, 2);
-
-        PixelArtAssets::drawPixelBlit(g, cap, capX, capY, scale);
-
-        // Glowing center line accent on cap
-        g.setColour(accent);
-        g.fillRect(capX + 2 * scale, capY + (capH / 2) - 1, capW - 4 * scale, 2);
-    }
-    else
-    {
-        const int cy     = snap2(y + height / 2);
-        const int trackH = 10;
-        const int trackY = snap2(cy - trackH / 2);
-        const int trackX = snap2(x + 4);
-        const int trackW = std::max(16, snap2(width - 8));
-
-        g.setColour(PixelPalette::outlineDark);
-        g.fillRect(trackX - 2, trackY - 2, trackW + 4, trackH + 4);
-        g.setColour(PixelPalette::panelWell);
-        g.fillRect(trackX, trackY, trackW, trackH);
-
-        const int posX = std::clamp(snap2(static_cast<int>(std::round(sliderPos))), trackX, trackX + trackW);
-        for (int segX = trackX + 2; segX < posX; segX += 4)
-        {
-            g.setColour(accent);
-            g.fillRect(segX, trackY + 2, 2, trackH - 4);
-        }
-
-        const int thumbW = 12;
-        const int thumbH = 18;
-        const int tx = std::clamp(snap2(posX - thumbW / 2), x, x + width - thumbW);
-        const int ty = snap2(cy - thumbH / 2);
-        PixelArtAssets::drawPixelFrame(g, { tx, ty, thumbW, thumbH },
-                                       juce::Colour(0xFF1F4738), PixelPalette::outlineDark,
-                                       juce::Colour(0xFF86EFAC), juce::Colour(0xFF0A1712), true);
-    }
+    const bool vertical = style == juce::Slider::LinearVertical;
+    const auto b = juce::Rectangle<int>(x,y,width,height).toFloat();
+    const float cx = vertical ? b.getCentreX() : sliderPos;
+    const float cy = vertical ? sliderPos : b.getCentreY();
+    auto track = b.withSizeKeepingCentre(vertical ? 4.0f : b.getWidth(), vertical ? b.getHeight() : 4.0f);
+    g.setColour(juce::Colour(0xff34494d));
+    g.fillRoundedRectangle(track, 2);
+    g.setColour(LanternUI::mint.withAlpha(slider.isEnabled() ? 0.86f : 0.35f));
+    g.fillRoundedRectangle(vertical ? track.withTop(cy) : track.withRight(cx), 2);
+    g.setColour(PixelPalette::textPrimary);
+    g.fillEllipse(cx-5,cy-5,10,10);
 }
 
 void PixelHeroLookAndFeel::drawToggleButton(juce::Graphics& g,
@@ -252,22 +122,15 @@ void PixelHeroLookAndFeel::drawToggleButton(juce::Graphics& g,
                                             bool /*shouldDrawButtonAsDown*/)
 {
     const bool on = button.getToggleState();
-    const auto accent = button.findColour(juce::ToggleButton::tickColourId);
-    auto b = button.getLocalBounds();
-
-    const int ledY = snap2(b.getCentreY() - 7);
-    drawFacetedGemLed(g, b.getX() + 2, ledY, accent, on);
-
-    const auto textCol = on
-        ? PixelPalette::textPrimary
-        : (shouldDrawButtonAsHighlighted ? PixelPalette::textPrimary : PixelPalette::textSecondary);
-
-    auto textArea = b.withTrimmedLeft(18);
-    g.setFont(assets.makeFont(13.5f, true));
-    g.setColour(PixelPalette::textShadow);
-    g.drawFittedText(button.getButtonText(), textArea.translated(1, 1), juce::Justification::centredLeft, 1, 0.78f);
-    g.setColour(textCol);
-    g.drawFittedText(button.getButtonText(), textArea, juce::Justification::centredLeft, 1, 0.78f);
+    auto r = button.getLocalBounds().reduced(1);
+    g.setColour(on ? juce::Colour(0xff1e473d) : juce::Colour(0xff1b2a2e));
+    g.fillRoundedRectangle(r.toFloat(),5);
+    if (shouldDrawButtonAsHighlighted) { g.setColour(LanternUI::mint); g.drawRoundedRectangle(r.toFloat().reduced(0.5f),5,1); }
+    g.setColour(on ? LanternUI::mint : LanternUI::muted);
+    g.fillEllipse(float(r.getX()+5),float(r.getCentreY()-3),6,6);
+    g.setFont(assets.makeFont(12.3f,true));
+    const auto caption = !on && button.getButtonText() == "ON" ? juce::String("OFF") : button.getButtonText();
+    g.drawFittedText(caption,r.withTrimmedLeft(12).withTrimmedRight(2),juce::Justification::centred,1,0.55f);
 }
 
 void PixelHeroLookAndFeel::drawButtonBackground(juce::Graphics& g,
@@ -276,15 +139,15 @@ void PixelHeroLookAndFeel::drawButtonBackground(juce::Graphics& g,
                                                 bool shouldDrawButtonAsHighlighted,
                                                 bool shouldDrawButtonAsDown)
 {
-    const bool isOn = button.getToggleState();
-    const auto accentBorder = isOn ? backgroundColour.brighter(0.45f) : PixelPalette::bevelLight;
-    PixelArtAssets::drawPixelButton(g,
-                                    button.getLocalBounds().reduced(1),
-                                    backgroundColour,
-                                    accentBorder,
-                                    shouldDrawButtonAsHighlighted,
-                                    shouldDrawButtonAsDown,
-                                    isOn);
+    const auto r = button.getLocalBounds().toFloat().reduced(0.65f);
+    const bool on = button.getToggleState() || backgroundColour.getPerceivedBrightness() > 0.56f;
+    auto base = on ? LanternUI::mint : juce::Colour(0xff1a292e);
+    if (backgroundColour.getRed() > backgroundColour.getGreen() + 50)
+        base = on ? LanternUI::gold : juce::Colour(0xff442828);
+    g.setColour(shouldDrawButtonAsDown ? base.darker(0.15f) : shouldDrawButtonAsHighlighted ? base.brighter(0.12f) : base);
+    g.fillRoundedRectangle(r,6);
+    g.setColour(shouldDrawButtonAsHighlighted || button.hasKeyboardFocus(true) ? LanternUI::mint : on ? base : LanternUI::line);
+    g.drawRoundedRectangle(r,6,1);
 }
 
 void PixelHeroLookAndFeel::drawButtonText(juce::Graphics& g,
@@ -292,34 +155,14 @@ void PixelHeroLookAndFeel::drawButtonText(juce::Graphics& g,
                                           bool /*shouldDrawButtonAsHighlighted*/,
                                           bool shouldDrawButtonAsDown)
 {
-    const bool isOn = button.getToggleState();
-    const auto bgCol = button.findColour(isOn ? juce::TextButton::buttonOnColourId
-                                              : juce::TextButton::buttonColourId);
-    auto textCol = button.findColour(isOn ? juce::TextButton::textColourOnId
-                                          : juce::TextButton::textColourOffId);
-
-    // Guarantee WCAG AAA contrast (>= 7:1) without harsh pure-white halation
-    const bool brightBg = (bgCol.getPerceivedBrightness() > 0.62f);
-    if (brightBg)
-        textCol = PixelPalette::textDarkInk;
-    else if (textCol == juce::Colours::white)
-        textCol = PixelPalette::textPrimary;
-
-    auto font = getTextButtonFont(button, button.getHeight());
-    g.setFont(font);
-
-    auto textArea = button.getLocalBounds().reduced(4, 1);
-    if (shouldDrawButtonAsDown)
-        textArea.translate(0, 1);
-
-    const float alpha = button.isEnabled() ? 1.0f : 0.45f;
-    if (!brightBg)
-    {
-        g.setColour(PixelPalette::textShadow.withMultipliedAlpha(alpha));
-        g.drawFittedText(button.getButtonText(), textArea.translated(1, 1), juce::Justification::centred, 1, 0.75f);
-    }
-    g.setColour(textCol.withMultipliedAlpha(alpha));
-    g.drawFittedText(button.getButtonText(), textArea, juce::Justification::centred, 1, 0.75f);
+    const auto bg = button.findColour(button.getToggleState() ? juce::TextButton::buttonOnColourId : juce::TextButton::buttonColourId);
+    const bool active = button.getToggleState() || bg.getPerceivedBrightness() > 0.56f;
+    const auto fg = button.findColour(juce::TextButton::textColourOffId);
+    auto colour = active ? PixelPalette::textDarkInk : fg.getRed() > fg.getGreen()+36 ? LanternUI::gold :
+                  fg.getGreen() > fg.getRed()+50 ? LanternUI::mint : PixelPalette::textPrimary;
+    g.setColour(colour.withMultipliedAlpha(button.isEnabled()?1.0f:0.4f));
+    g.setFont(getTextButtonFont(button,button.getHeight()));
+    g.drawFittedText(button.getButtonText(),button.getLocalBounds().reduced(4,0).translated(0,shouldDrawButtonAsDown?1:0),juce::Justification::centred,1,0.64f);
 }
 
 void PixelHeroLookAndFeel::drawComboBox(juce::Graphics& g,
@@ -328,21 +171,14 @@ void PixelHeroLookAndFeel::drawComboBox(juce::Graphics& g,
                                         int buttonX, int buttonY, int buttonW, int buttonH,
                                         juce::ComboBox& box)
 {
-    const auto bgCol = box.findColour(juce::ComboBox::backgroundColourId);
-    PixelArtAssets::drawPixelFrame(g, { 0, 0, width, height },
-                                   bgCol,
-                                   PixelPalette::outlineDark,
-                                   isButtonDown ? PixelPalette::bevelShadow : PixelPalette::bevelLight,
-                                   PixelPalette::bevelShadow,
-                                   false);
-
-    // Crisp pixel dropdown arrow (▼) snapped to 2px grid
-    const int cx = snap2(buttonX + buttonW / 2);
-    const int cy = snap2(buttonY + buttonH / 2);
-    g.setColour(PixelPalette::emeraldMint);
-    g.fillRect(cx - 4, cy - 2, 10, 2);
-    g.fillRect(cx - 2, cy,      6, 2);
-    g.fillRect(cx,     cy + 2,  2, 2);
+    juce::ignoreUnused(buttonX,buttonY,buttonW,buttonH);
+    auto r = juce::Rectangle<float>(0,0,float(width),float(height)).reduced(0.6f);
+    g.setColour(PixelPalette::panelWell); g.fillRoundedRectangle(r,6);
+    g.setColour(box.isMouseOver() || isButtonDown ? LanternUI::mint : LanternUI::line);
+    g.drawRoundedRectangle(r,6,1);
+    const float x=float(width)-(width < 90 ? 8 : 13), y=float(height)*0.5f;
+    g.setColour(LanternUI::mint);
+    g.drawLine(x-4,y-2,x,y+2,1.5f); g.drawLine(x,y+2,x+4,y-2,1.5f);
 }
 
 void PixelHeroLookAndFeel::drawPopupMenuBackground(juce::Graphics& g, int width, int height)
@@ -458,15 +294,20 @@ void PixelHeroLookAndFeel::drawLabel(juce::Graphics& g, juce::Label& label)
         const auto font = getLabelFont(label);
         g.setFont(font);
 
+        if (auto* combo = dynamic_cast<juce::ComboBox*>(label.getParentComponent()))
+        {
+            const int width = combo->getWidth();
+            auto area = label.getLocalBounds();
+            g.setFont(assets.makeFont(width < 95 ? 11.8f : 13.0f,true));
+            g.setColour(txtCol.withMultipliedAlpha(alpha));
+            g.drawFittedText(label.getText(),area,juce::Justification::centredLeft,1,0.63f);
+            return;
+        }
         const auto textArea = getLabelBorderSize(label).subtractedFrom(b);
         const int maxLines = std::max(1, static_cast<int>(static_cast<float>(textArea.getHeight()) / std::max(12.0f, font.getHeight())));
         const float minScale = std::min(label.getMinimumHorizontalScale(), 0.72f);
 
-        if (!brightBg)
-        {
-            g.setColour(PixelPalette::textShadow.withMultipliedAlpha(alpha * 0.85f));
-            g.drawFittedText(label.getText(), textArea.translated(1, 1), label.getJustificationType(), maxLines, minScale);
-        }
+
         g.setColour(txtCol.withMultipliedAlpha(alpha));
         g.drawFittedText(label.getText(), textArea, label.getJustificationType(), maxLines, minScale);
     }
@@ -474,13 +315,13 @@ void PixelHeroLookAndFeel::drawLabel(juce::Graphics& g, juce::Label& label)
 
 juce::Font PixelHeroLookAndFeel::getComboBoxFont(juce::ComboBox& box)
 {
-    const float base = (box.getHeight() >= 28) ? 15.5f : 14.0f;
+    const float base = (box.getHeight() >= 28) ? 14.5f : 13.0f;
     return assets.makeFont(base, true);
 }
 
 juce::Font PixelHeroLookAndFeel::getTextButtonFont(juce::TextButton&, int buttonHeight)
 {
-    const float target = std::clamp(static_cast<float>(buttonHeight) * 0.58f, 13.5f, 16.5f);
+    const float target = std::clamp(static_cast<float>(buttonHeight) * 0.51f, 12.5f, 14.5f);
     return assets.makeFont(target, true);
 }
 

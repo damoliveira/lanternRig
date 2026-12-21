@@ -6,6 +6,7 @@
 
 #include "Audio/RigState.h"
 #include "DSP/DspUtils.h"
+#include "DSP/CodexTank.h"
 
 #if defined(_MSC_VER)
     #pragma warning(push)
@@ -60,9 +61,11 @@ public:
     }
 
 private:
-    static constexpr int kNumFdnLines    = 8;
-    static constexpr int kNumDiffusers   = 4;
-    static constexpr int kSpringDispStages = 6;
+    static constexpr int kNumFdnLines       = 8;
+    static constexpr int kNumSupernovaFdn   = 16;
+    static constexpr int kNumDiffusers      = 4;
+    static constexpr int kSpringDispStages  = 6;
+    static constexpr int kNumSupernovaGrains = 4;
 
     struct AllpassLine
     {
@@ -142,11 +145,101 @@ private:
             return buf[static_cast<size_t>(i0)] + frac * (buf[static_cast<size_t>(i1)] - buf[static_cast<size_t>(i0)]);
         }
 
+        // 4-point Catmull-Rom Cubic Hermite interpolation for silky modulated reads (SUPERNOVA)
+        inline float readHermite(float delaySamples) const noexcept
+        {
+            const float d = std::clamp(delaySamples, 3.0f, static_cast<float>(mask - 4));
+            const int   id = static_cast<int>(d);
+            const float t  = d - static_cast<float>(id);
+            const float ym1 = buf[static_cast<size_t>((writePos - id + 1) & mask)];
+            const float y0  = buf[static_cast<size_t>((writePos - id)     & mask)];
+            const float y1  = buf[static_cast<size_t>((writePos - id - 1) & mask)];
+            const float y2  = buf[static_cast<size_t>((writePos - id - 2) & mask)];
+            const float c1  = 0.5f * (y1 - ym1);
+            const float c2  = ym1 - 2.5f * y0 + 2.0f * y1 - 0.5f * y2;
+            const float c3  = 0.5f * (y2 - ym1) + 1.5f * (y0 - y1);
+            return ((c3 * t + c2) * t + c1) * t + y0;
+        }
+
         inline void write(float x) noexcept
         {
             buf[static_cast<size_t>(writePos)] = x;
             writePos = (writePos + 1) & mask;
         }
+    };
+
+    // Fast branch-light C1 sine/cosine for normalized phase in [0, 1) (max error < 0.001, exact 0/1/-1 at quadrants)
+    static inline float fastSin01(float p) noexcept
+    {
+        const float x = p * 2.0f - 1.0f;
+        const float y = -4.0f * x * (1.0f - std::abs(x));
+        return y * (0.775f + 0.225f * std::abs(y));
+    }
+
+    static inline float fastCos01(float p) noexcept
+    {
+        const float q = (p >= 0.75f) ? (p - 0.75f) : (p + 0.25f);
+        return fastSin01(q);
+    }
+
+    // Modulated fractional allpass diffuser (used exclusively by SUPERNOVA!)
+    struct ModAllpassLine
+    {
+        std::vector<float> buf;
+        int   mask      { 0 };
+        int   writePos  { 0 };
+        float baseDelay { 200.0f };
+        float modDepth  { 10.0f };
+        float lfoPhase  { 0.0f }; // normalized [0, 1)
+        float lfoInc    { 0.0f };
+
+        void allocate(int minLen)
+        {
+            int p2 = 1;
+            while (p2 < minLen + 64) p2 <<= 1;
+            buf.assign(static_cast<size_t>(p2), 0.0f);
+            mask = p2 - 1;
+            writePos = 0;
+        }
+
+        void clear() noexcept
+        {
+            std::fill(buf.begin(), buf.end(), 0.0f);
+            writePos = 0;
+        }
+
+        inline float process(float x, float g, float modScale) noexcept
+        {
+            const float d = std::clamp(baseDelay + fastSin01(lfoPhase) * (modDepth * modScale),
+                                       4.0f, static_cast<float>(mask - 4));
+            lfoPhase += lfoInc;
+            if (lfoPhase >= 1.0f)
+                lfoPhase -= 1.0f;
+
+            const int   i0   = (writePos - static_cast<int>(d)) & mask;
+            const int   i1   = (i0 - 1) & mask;
+            const float frac = d - std::floor(d);
+            const float delayed = buf[static_cast<size_t>(i0)] + frac * (buf[static_cast<size_t>(i1)] - buf[static_cast<size_t>(i0)]);
+
+            const float v = flushDenormal(x + g * delayed);
+            buf[static_cast<size_t>(writePos)] = v;
+            writePos = (writePos + 1) & mask;
+            return delayed - g * v;
+        }
+    };
+
+    // Pre-allocated overlapping stereo micro-grain reader (used exclusively by SUPERNOVA!)
+    struct SupernovaMicroGrain
+    {
+        float phase      { 0.0f };
+        float phaseInc   { 0.0003f };
+        float lenSamples { 3000.0f };
+        float startDelay { 4000.0f };
+        float pitchRatio { 2.0f };
+        float panPhase   { 0.0f };
+        float panInc     { 0.0f };
+        float gainWeight { 0.35f };
+        bool  useRightCh { false };
     };
 
     void configureModeGeometry(ReverbMode mode, bool crossfadeFromCurrent) noexcept;
@@ -194,12 +287,78 @@ private:
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> crossSinSmooth    { 0.22f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> modeXfadeSmooth   { 1.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> springBlendSmooth { 0.0f };
+    CodexTank codexTank;
+    juce::SmoothedValue<float> codexBlend { 0.0f };
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> supernovaBlendSmooth { 0.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> modSmooth         { 0.35f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> dripSmooth        { 0.48f };
 
-    // 8-voice uncorrelated FDN tank modulation LFOs (0% MOD = static tank, >0% = lush BigSky/Lexicon bloom)
+    // 8-voice uncorrelated FDN tank modulation LFOs (existing modes)
     std::array<float, kNumFdnLines> lfoPhase {};
     std::array<float, kNumFdnLines> lfoInc   {};
+
+    // =========================================================================
+    // EXCLUSIVE SUPERNOVA ENGINE (Strictly pre-allocated, 0% CPU when inactive!)
+    // =========================================================================
+    // A1. Warm Upper-Mid Exciter (1.5-4.5 kHz) + 3D MicroPitch Halo Early Reflections (0-42 ms)
+    BiquadFilter       snExciterHpL, snExciterHpR;
+    BiquadFilter       snExciterLpL, snExciterLpR;
+    std::vector<float> snHaloBufL, snHaloBufR;
+    int                snHaloMask    { 0 };
+    int                snHaloWrite   { 0 };
+    float              snMpPhaseL    { 0.0f };
+    float              snMpPhaseR    { 0.0f };
+    float              snMpWinSmp    { 1344.0f };
+    float              snMpBaseSmp   { 192.0f };
+    float              snMpIncL      { 0.0f };
+    float              snMpIncR      { 0.0f };
+    std::array<float, 5> snErTapL    {};
+    std::array<float, 5> snErTapR    {};
+
+    // A2. Ultra-Dense 4-Stage Modulated Input Diffusion
+    std::array<ModAllpassLine, kNumDiffusers> snDiffL;
+    std::array<ModAllpassLine, kNumDiffusers> snDiffR;
+
+    // B1. Deeply Modulated 16-Channel Orthonormal Hadamard FDN Tank
+    std::array<FdnLine, kNumSupernovaFdn> snFdn;
+    std::array<float,   kNumSupernovaFdn> snLfoSlowPhase {};
+    std::array<float,   kNumSupernovaFdn> snLfoSlowInc   {};
+    std::array<float,   kNumSupernovaFdn> snLfoFastPhase {};
+    std::array<float,   kNumSupernovaFdn> snLfoFastInc   {};
+    float                                 snMeanLineSec  { 0.093f };
+    float                                 snTankOutL     { 0.0f };
+    float                                 snTankOutR     { 0.0f };
+
+    // B2. Imposing Tri-Harmonic Shimmer Core (+1 Oct, +5th, -1 Oct Sub-Foundation)
+    std::vector<float> snShimBuf;
+    int                snShimMask     { 0 };
+    int                snShimWrite    { 0 };
+    BiquadFilter       snShimPreHpf, snShimPreLpf; // 120 Hz - 6.5 kHz band-limited feedback send
+    BiquadFilter       snOctUpHpfL, snOctUpHpfR;   // 260 Hz HPF on +1 Oct
+    BiquadFilter       snOctUpLpfL, snOctUpLpfR;   // Tone-tracked warmth LPF on +1 Oct
+    BiquadFilter       snFifthLpf;                 // Warm 4.5 kHz LPF on +5th choir voice
+    BiquadFilter       snSubHpf, snSubLpf;         // Strict 90 Hz - 380 Hz sub-foundation pocket
+    float              snOctPhase     { 0.0f };
+    float              snFifthPhase   { 0.0f };
+    float              snSubPhase     { 0.0f };
+    float              snOctWinSmp    { 2784.0f };
+    float              snFifthWinSmp  { 3264.0f };
+    float              snSubWinSmp    { 3936.0f };
+    float              snCachedToneHz { -1.0f };
+
+    // B3. Evolving Micro-Granular Sparkle Artifacts (4 staggered overlapping Hann grains)
+    std::vector<float> snGrainBufL, snGrainBufR;
+    int                snGrainMask    { 0 };
+    int                snGrainWrite   { 0 };
+    std::array<SupernovaMicroGrain, kNumSupernovaGrains> snGrains;
+    float              snGrainCursor  { 0.137f };
+    BiquadFilter       snGrainHpfL, snGrainHpfR;
+    BiquadFilter       snAirShelfL, snAirShelfR;   // Airy 5.5 kHz studio sparkle shelf
+    float              snCachedAirDb  { -99.0f };
+    float              snGrainRetL    { 0.0f };
+    float              snGrainRetR    { 0.0f };
+    float              snShimRetL     { 0.0f };
+    float              snShimRetR     { 0.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> mixSmooth         { 0.34f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> shimmerSmooth     { 0.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> duckAmtSmooth     { 0.0f };

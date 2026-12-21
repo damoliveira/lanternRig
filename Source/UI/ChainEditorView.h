@@ -39,6 +39,7 @@ public:
     };
 
     std::function<void()>               onRigEdited;
+    std::function<void(bool)>           onOpenCodex;
     std::function<void()>               onAssetChanged;
     std::function<void(const juce::String&, bool)> onAssetStatus;
     std::function<void(int)>            onSelectScene;
@@ -378,6 +379,9 @@ public:
 
     void syncInspectorValues()
     {
+        if (selectionKind == SelectionKind::Node &&
+            (selectedNode == ChainNodeType::Reverb || selectedNode == ChainNodeType::Reverb2))
+            rebuildInspectorControls();
         if (realisticAmpView != nullptr && realisticAmpView->isVisible())
             realisticAmpView->syncFromState();
         syncInspectorHeader();
@@ -466,9 +470,14 @@ public:
     // =========================================================================
     void paint(juce::Graphics& g) override
     {
-        // ZONE 1: Spacious Deep Obsidian-Emerald Signal Chain Canvas
-        g.setColour(juce::Colour(0xFF0C1311));
-        g.fillRect(canvasBounds);
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff112923),0,0,juce::Colour(0xff101a20),0,float(canvasBounds.getBottom()),false));
+        g.fillRoundedRectangle(canvasBounds.toFloat(),12);
+        g.setFont(assets.makeFont(14,true));
+        g.setColour(LanternUI::mint);
+        g.drawText("SIGNAL CHAIN",18,7,126,23,juce::Justification::centredLeft);
+        g.setColour(LanternUI::muted);
+        g.setFont(assets.makeFont(13,false));
+        g.drawText("Select to edit     /     Drag to reorder     /     Right-click to bypass",145,7,470,23,juce::Justification::centredLeft);
         g.setColour(juce::Colour(0xFF1A2D26));
         g.drawHorizontalLine(canvasBounds.getBottom() - 1, static_cast<float>(canvasBounds.getX()), static_cast<float>(canvasBounds.getRight()));
 
@@ -1204,7 +1213,7 @@ private:
 
         // Compute natural total width in unscaled units
         constexpr float kJackW    = 30.0f;
-        constexpr float kWireGap  = 44.0f;
+        constexpr float kWireGap  = 30.0f;
         constexpr float kSplitPad = 36.0f;
         constexpr float kInLaneGap= 28.0f;
 
@@ -1231,7 +1240,7 @@ private:
         const float availH = static_cast<float>(area.getHeight());
         const float fitScaleW = (naturalTotalW > 1.0f) ? (availW / naturalTotalW) : 1.0f;
         const float maxScaleH = anyPar ? (availH / 238.0f) : (availH / 128.0f);
-        uiScale = std::clamp(std::min(fitScaleW, maxScaleH), 0.78f, 1.08f);
+        uiScale = std::clamp(std::min(fitScaleW, maxScaleH), 0.68f, 1.08f);
 
         const float scaledTotalW = naturalTotalW * uiScale;
         maxScrollX = std::max(0.0f, scaledTotalW - availW);
@@ -1362,7 +1371,7 @@ private:
     {
         const float cy = inJackPos.y;
         const float strokeW = std::max(2.2f, 2.8f * uiScale);
-        const juce::Colour wireCol(0xFF4F706A);
+        const juce::Colour wireCol(0xFF44695E);
 
         auto drawStraight = [&](float x1, float y1, float x2, float y2, juce::Colour col)
         {
@@ -1479,151 +1488,80 @@ private:
         const bool engaged  = isNodeEngaged(nb.node);
         const bool selected = (selectionKind == SelectionKind::Node && selectedNode == nb.node);
         const bool hovered  = (hoveredNode == nb.node);
-        const float alpha   = alphaOverride * (engaged ? 1.0f : 0.48f);
-
-        auto r = nb.bodyBounds.toFloat();
-
-        // Selected Lantern Emerald glow outline
-        if (selected)
+        const auto r = nb.bodyBounds.toFloat();
+        const auto tone = selected ? LanternUI::gold : engaged ? LanternUI::mint : LanternUI::muted;
+        g.setColour((selected ? juce::Colour(0xff33332b) : engaged ? juce::Colour(0xff183932) : juce::Colour(0xff162329)).withAlpha(alphaOverride));
+        g.fillRoundedRectangle(r,9);
+        g.setColour(tone.withAlpha((selected || hovered ? 1.0f : engaged ? 0.55f : 0.24f)*alphaOverride));
+        g.drawRoundedRectangle(r,9,selected?2.0f:1.0f);
+        const float cx=r.getCentreX(), cy=r.getY()+r.getHeight()*(nb.hasFootswitch?0.33f:0.5f);
+        g.setColour(tone.withAlpha(alphaOverride));
+        if (isCabNode(nb.node))
         {
-            g.setColour(PixelPalette::emeraldWill.withAlpha(0.26f));
-            g.fillRoundedRectangle(r.expanded(5.0f), 10.0f);
-            g.setColour(PixelPalette::emeraldMint);
-            g.drawRoundedRectangle(r.expanded(3.0f), 9.0f, 2.2f);
+            for(float radius : {6.0f,12.0f}) g.drawEllipse(cx-radius,cy-radius,2*radius,2*radius,1.6f);
         }
-        else if (hovered)
+        else if (isAmpNode(nb.node))
         {
-            g.setColour(juce::Colour(0xFF6EE7B7).withAlpha(0.55f));
-            g.drawRoundedRectangle(r.expanded(2.0f), 8.0f, 1.5f);
-        }
-
-        // Drop shadow
-        g.setColour(juce::Colours::black.withAlpha(0.32f * alpha));
-        g.fillRoundedRectangle(r.translated(0.0f, 3.0f), 7.0f);
-
-        float knobVals[5] {};
-        const int numKnobs = getLiveKnobValues(nb.node, knobVals);
-
-        if (isAmpNode(nb.node))
-        {
-            // Clean Horizontal Amp Head (Faceplate Strip + 5 Live Knobs + Slatted Grille)
-            const int modeInt = (nb.node == ChainNodeType::AmpB)
-                ? rigState.ampBMode.load(std::memory_order_relaxed)
-                : rigState.ampMode.load(std::memory_order_relaxed);
-            juce::Colour plateCol(0xFFD99B38); // Classic brass/gold (Marshall / Reference)
-            if (modeInt == static_cast<int>(AmpMode::NAM))         plateCol = juce::Colour(0xFF10B981);
-            else if (modeInt == static_cast<int>(AmpMode::AC30))   plateCol = juce::Colour(0xFFC84B31);
-            else if (modeInt == static_cast<int>(AmpMode::Fender)) plateCol = juce::Colour(0xFF94A3B8);
-            else if (modeInt == static_cast<int>(AmpMode::Fusion)) plateCol = juce::Colour(0xFFD4A373);
-
-            g.setColour(juce::Colour(0xFF2B2219).withAlpha(alpha));
-            g.fillRoundedRectangle(r, 6.0f);
-
-            auto faceplate = r.reduced(5.0f, 5.0f).removeFromTop(r.getHeight() * 0.34f);
-            g.setColour(plateCol.withAlpha(alpha));
-            g.fillRoundedRectangle(faceplate, 3.0f);
-
-            // 5 Miniature Live Knobs across faceplate
-            const float kr = std::max(3.2f, faceplate.getHeight() * 0.28f);
-            for (int k = 0; k < 5; ++k)
-            {
-                const float kx = faceplate.getX() + faceplate.getWidth() * (0.12f + 0.19f * static_cast<float>(k));
-                drawMiniKnob(g, kx, faceplate.getCentreY(), kr, knobVals[k]);
-            }
-
-            // Slatted dark grille cloth below faceplate
-            auto grille = r.reduced(6.0f, 5.0f);
-            grille.removeFromTop(r.getHeight() * 0.40f);
-            g.setColour(juce::Colour(0xFF191511).withAlpha(alpha));
-            g.fillRoundedRectangle(grille, 2.0f);
-            g.setColour(juce::Colour(0xFF3A3127).withAlpha(0.75f * alpha));
-            for (float gy = grille.getY() + 3.0f; gy < grille.getBottom() - 2.0f; gy += 4.5f)
-                g.drawHorizontalLine(juce::roundToInt(gy), grille.getX() + 2.0f, grille.getRight() - 2.0f);
-        }
-        else if (isCabNode(nb.node))
-        {
-            // Clean Speaker Cabinet with Two Stacked Bronze Cones (exact reference silhouette!)
-            g.setColour(juce::Colour(0xFF2C1B12).withAlpha(alpha));
-            g.fillRoundedRectangle(r, 6.0f);
-
-            const float cx = r.getCentreX();
-            const float topR = r.getWidth() * 0.28f;
-            const float botR = r.getWidth() * 0.19f;
-            const float topY = r.getY() + r.getHeight() * 0.35f;
-            const float botY = r.getY() + r.getHeight() * 0.74f;
-
-            auto drawCone = [&](float y, float rad)
-            {
-                g.setColour(juce::Colour(0xFFC87838).withAlpha(alpha));
-                g.fillEllipse(cx - rad, y - rad, rad * 2.0f, rad * 2.0f);
-                g.setColour(juce::Colour(0xFF24160E).withAlpha(alpha));
-                const float cap = rad * 0.38f;
-                g.fillEllipse(cx - cap, y - cap, cap * 2.0f, cap * 2.0f);
-            };
-            drawCone(topY, topR);
-            drawCone(botY, botR);
+            auto rect=r.reduced(r.getWidth()*0.18f,r.getHeight()*0.25f);
+            g.drawRoundedRectangle(rect,4,1.6f);
+            for(int j=-2;j<=2;j++) g.fillEllipse(cx+j*6-1.5f,cy-6,3,3);
+            g.drawLine(rect.getX()+5,cy+4,rect.getRight()-5,cy+4,2);
         }
         else
         {
-            // Clean Stylized Stompbox Pedal (Vivid Body + Live Knobs + LED + Recessed Stripe + Metallic Footswitch)
-            const auto bodyCol = getPedalBodyColour(nb.node);
-            g.setColour(bodyCol.withAlpha(alpha));
-            g.fillRoundedRectangle(r, 7.0f);
-
-            // Subtle top highlight bevel
-            g.setColour(juce::Colours::white.withAlpha(0.14f * alpha));
-            g.fillRoundedRectangle(r.withHeight(4.0f), 4.0f);
-
-            // 2..4 Miniature Live Knobs across the top
-            if (numKnobs > 0)
+            juce::Path p;
+            // Distinct silhouettes stay recognisable when the chain is zoomed out.
+            const auto line = [&](float x,float y,float a,float b) { p.startNewSubPath(x,y); p.lineTo(a,b); };
+            using Node = ChainNodeType;
+            switch (nb.node)
             {
-                const float ky = r.getY() + r.getHeight() * 0.20f;
-                const float kr = std::max(3.6f, (numKnobs >= 4 ? 4.8f : 5.6f) * uiScale);
-                for (int k = 0; k < numKnobs; ++k)
-                {
-                    const float frac = (static_cast<float>(k) + 0.5f) / static_cast<float>(numKnobs);
-                    const float kx = r.getX() + 5.0f + frac * (r.getWidth() - 10.0f);
-                    drawMiniKnob(g, kx, ky, kr, knobVals[k]);
-                }
+                case Node::Gate:
+                    line(-13,0,-7,0); line(-6,-9,-6,9); line(6,-9,6,9); line(7,0,13,0);
+                    break;
+                case Node::Transpose:
+                    line(-6,9,-6,-9); line(-11,-4,-6,-9); p.lineTo(-1,-4);
+                    line(6,-9,6,9); line(1,4,6,9); p.lineTo(11,4);
+                    break;
+                case Node::Pog:
+                    for (int i=-1;i<=1;++i) { line(-11,i*6+2,0,i*6-2); p.lineTo(11,i*6+2); }
+                    break;
+                case Node::Whammy:
+                    line(-12,8,-5,8); p.lineTo(10,-8); line(1,-8,10,-8); p.lineTo(10,1);
+                    break;
+                case Node::Wah:
+                    p.startNewSubPath(-14,8); p.cubicTo(-2,8,-7,-9,0,-9); p.cubicTo(7,-9,2,8,14,8);
+                    break;
+                case Node::Bb: case Node::Ts8:
+                    line(-14,0,-10,-8); p.lineTo(-4,-8); p.lineTo(4,8); p.lineTo(10,8); p.lineTo(14,0);
+                    break;
+                case Node::SoloBoost:
+                    for(int i : {-4,4}) { line(-9,i+3,0,i-4); p.lineTo(9,i+3); }
+                    break;
+                case Node::Delay: case Node::Delay2:
+                    for(int i=0;i<5;++i) line(i*6-12,2*i-10,i*6-12,10-2*i);
+                    break;
+                case Node::Reverb: case Node::Reverb2:
+                    for(int i=0;i<3;++i) {
+                        float x=i*8.0f-11;
+                        p.startNewSubPath(x,-4-i*3); p.quadraticTo(x+5+i*2,0,x,4+i*3);
+                    }
+                    break;
+                default:
+                    for(int i : {-3,3}) { p.startNewSubPath(-13,i); p.cubicTo(-4,i-18,4,i+18,13,i); }
+                    break;
             }
-
-            // Centered Status LED (bright crimson when ON like reference, dark when bypassed)
-            const float ledR = std::max(2.2f, 2.8f * uiScale);
-            const float ledY = r.getY() + r.getHeight() * 0.45f;
-            if (engaged)
-            {
-                g.setColour(juce::Colour(0xFFFF3B30).withAlpha(0.35f));
-                g.fillEllipse(r.getCentreX() - ledR * 2.0f, ledY - ledR * 2.0f, ledR * 4.0f, ledR * 4.0f);
-                g.setColour(juce::Colour(0xFFFF3B30));
-            }
-            else
-            {
-                g.setColour(juce::Colour(0xFF1F2937));
-            }
-            g.fillEllipse(r.getCentreX() - ledR, ledY - ledR, ledR * 2.0f, ledR * 2.0f);
-
-            // Subtle recessed horizontal bar
-            auto stripe = juce::Rectangle<float>(r.getX() + r.getWidth() * 0.16f,
-                                                 r.getY() + r.getHeight() * 0.56f,
-                                                 r.getWidth() * 0.68f,
-                                                 std::max(4.0f, 5.5f * uiScale));
-            g.setColour(bodyCol.darker(0.30f).withAlpha(alpha));
-            g.fillRoundedRectangle(stripe, 2.0f);
-
-            // Metallic circular Footswitch at bottom
-            auto fs = nb.footswitchBounds.toFloat();
-            g.setColour(juce::Colour(0xFF9CA3AF).withAlpha(alpha));
-            g.fillEllipse(fs);
-            g.setColour(juce::Colour(0xFFE5E7EB).withAlpha(alpha));
-            g.fillEllipse(fs.reduced(fs.getWidth() * 0.22f));
+            const float scale=juce::jmin(1.2f,r.getWidth()/37.0f,r.getHeight()/52.0f);
+            g.strokePath(p,juce::PathStrokeType(1.8f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded),
+                         juce::AffineTransform::scale(scale).translated(cx,cy));
+            const auto fs=nb.footswitchBounds.toFloat().reduced(1);
+            g.drawEllipse(fs,1.3f);
+            if (engaged) g.fillEllipse(fs.reduced(3));
         }
-
-        // Crisp Uppercase Label Centered Below Unit (Atkinson Hyperlegible Bold, 14-15 pt!)
-        auto lblRect = juce::Rectangle<int>(nb.bodyBounds.getCentreX() - 48, nb.bodyBounds.getBottom() + 3, 96, 19);
+        auto lblRect = juce::Rectangle<int>(nb.bodyBounds.getCentreX()-40,nb.bodyBounds.getBottom()+2,80,19);
         g.setFont(assets.makeFont(std::clamp(14.5f * uiScale, 13.0f, 15.0f), true));
         g.setColour(selected ? PixelPalette::emeraldMint
                              : (engaged ? PixelPalette::textPrimary : PixelPalette::textMuted));
-        g.drawText(getDynamicLabelForNode(nb.node), lblRect, juce::Justification::centred, false);
+        g.drawFittedText(getDynamicLabelForNode(nb.node),lblRect.withSizeKeepingCentre(nb.bodyBounds.getWidth()+18,19),juce::Justification::centred,1,0.62f);
 
         // Floating Hover Corner Controls: [⑂] (Parallel Split) & [×] (Remove -> 0% CPU)
         if (hovered && !isDraggingNode)
@@ -2328,8 +2266,9 @@ private:
                 auto& trA   = s2 ? rigState.reverb2Trails     : rigState.reverbTrails;
                 auto& frzA  = s2 ? rigState.reverb2Freeze     : rigState.reverbFreeze;
 
-                // Display in hero order: Spring, Cloud, Shimmer, Plate, Hall, Room (mapped cleanly to ReverbMode enum!)
-                static constexpr int kUiToEnum[6] = {
+                static constexpr int kUiToEnum[] = {
+                    static_cast<int>(ReverbMode::Codex),
+                    static_cast<int>(ReverbMode::Supernova),
                     static_cast<int>(ReverbMode::Spring),
                     static_cast<int>(ReverbMode::Cloud),
                     static_cast<int>(ReverbMode::Shimmer),
@@ -2337,19 +2276,30 @@ private:
                     static_cast<int>(ReverbMode::Hall),
                     static_cast<int>(ReverbMode::TightRoom)
                 };
-                const int curEnum = std::clamp(modeA.load(), 0, 5);
-                int curUiIdx = 4;
-                for (int k = 0; k < 6; ++k)
+                const int curEnum = std::clamp(modeA.load(), 0, lastReverbMode);
+                int curUiIdx = 6;
+                for (int k = 0; k <= lastReverbMode; ++k)
                     if (kUiToEnum[k] == curEnum) { curUiIdx = k; break; }
 
-                addModeRow({ "Spring", "Cloud", "Shimmer", "Plate", "Hall", "Room" }, curUiIdx,
-                           [&modeA](int uiIdx)
+                addModeRow({ "Codex", "Supernova", "Spring", "Cloud", "Shimmer", "Plate", "Hall", "Room" }, curUiIdx,
+                           [&modeA, &shimA](int uiIdx)
                            {
-                               static constexpr int kMap[6] = { 5, 2, 3, 1, 0, 4 };
-                               modeA.store(kMap[std::clamp(uiIdx, 0, 5)], std::memory_order_relaxed);
+                               const int nextMode = kUiToEnum[std::clamp(uiIdx, 0, lastReverbMode)];
+                               modeA.store(nextMode, std::memory_order_relaxed);
+                               if (nextMode == static_cast<int>(ReverbMode::Supernova) && shimA.load(std::memory_order_relaxed) < 0.50f)
+                                   shimA.store(0.60f, std::memory_order_relaxed);
                            });
                 addToggleBtn("Trails", trA.load(), [&trA](bool on) { trA.store(on, std::memory_order_relaxed); });
                 addToggleBtn("FREEZE", frzA.load(), [&frzA](bool on) { frzA.store(on, std::memory_order_relaxed); });
+                if (curEnum == static_cast<int>(ReverbMode::Codex))
+                {
+                    auto edit = std::make_unique<juce::TextButton>("CODEX +");
+                    edit->setColour(juce::TextButton::buttonColourId, juce::Colour(0xff203750));
+                    edit->setColour(juce::TextButton::textColourOffId, juce::Colour(0xffffce89));
+                    edit->onClick = [this, s2] { if (onOpenCodex) onOpenCodex(s2); };
+                    addAndMakeVisible(*edit);
+                    genericButtons.push_back(std::move(edit));
+                }
 
                 addKnob("PRE-DLY", 0.0, 250.0, preA.load(), 28.0, " ms", 0, acc,
                         [&preA](float v) { preA.store(v, std::memory_order_relaxed); });
@@ -2362,13 +2312,24 @@ private:
                 if (curEnum == static_cast<int>(ReverbMode::Spring))
                     addKnob("DRIP", 0.0, 100.0, dripA.load() * 100.0, 48.0, "%", 0, acc,
                             [&dripA](float v) { dripA.store(v * 0.01f, std::memory_order_relaxed); });
-                if (curEnum == static_cast<int>(ReverbMode::Shimmer))
-                    addKnob("SHIM", 0.0, 100.0, shimA.load() * 100.0, 35.0, "%", 0, acc,
+                if (curEnum == static_cast<int>(ReverbMode::Shimmer) || curEnum == static_cast<int>(ReverbMode::Supernova)
+                    || curEnum == static_cast<int>(ReverbMode::Codex))
+                    addKnob("SHIM", 0.0, 100.0, shimA.load() * 100.0,
+                            curEnum == static_cast<int>(ReverbMode::Supernova) ? 60.0 : 35.0, "%", 0, acc,
                             [&shimA](float v) { shimA.store(v * 0.01f, std::memory_order_relaxed); });
                 addKnob("DUCK", 0.0, 100.0, dckA.load() * 100.0, 0.0, "%", 0, acc,
                         [&dckA](float v) { dckA.store(v * 0.01f, std::memory_order_relaxed); });
-                addKnob("MIX", 0.0, 100.0, mixA.load() * 100.0, 34.0, "%", 0, acc,
+                addKnob("MIX", 0.0, 100.0, mixA.load() * 100.0,
+                        curEnum == static_cast<int>(ReverbMode::Supernova) ? 50.0 : 34.0, "%", 0, acc,
                         [&mixA](float v) { mixA.store(v * 0.01f, std::memory_order_relaxed); });
+                if (curEnum == static_cast<int>(ReverbMode::Supernova) && !genericKnobs.empty())
+                {
+                    genericKnobs.back()->setCustomTextFormatter([](double knobPct) -> juce::String
+                    {
+                        const float eff = computeSupernovaEffectiveMix(static_cast<float>(knobPct * 0.01)) * 100.0f;
+                        return juce::String(juce::roundToInt(eff)) + "%";
+                    });
+                }
                 break;
             }
 
@@ -2387,8 +2348,8 @@ private:
         const bool isCab = (selectionKind == SelectionKind::Node && isCabNode(selectedNode));
         const int numK = static_cast<int>(genericKnobs.size());
         const int minW = isCab ? 640 : 440;
-        const int maxW = std::min(inspectorContentBounds.getWidth() - 48, isCab ? 780 : 740);
-        const int boxW = std::clamp(std::max(minW, numK * 114 + 60), minW, std::max(minW, maxW));
+        const int maxW = std::min(inspectorContentBounds.getWidth() - 48, isCab ? 920 : 1060);
+        const int boxW = std::clamp(std::max(minW, numK * 140 + 110), minW, std::max(minW, maxW));
         const int boxH = std::clamp(inspectorContentBounds.getHeight() - 24, 190, isCab ? 304 : 276);
         heroEnclosureBounds = inspectorContentBounds.withSizeKeepingCentre(boxW, boxH);
 
@@ -2413,7 +2374,23 @@ private:
             area.removeFromTop(8);
         }
 
-        if (!genericButtons.empty())
+        if (selectionKind == SelectionKind::Node
+            && (selectedNode == ChainNodeType::Reverb || selectedNode == ChainNodeType::Reverb2)
+            && genericButtons.size() >= 10)
+        {
+            auto row = area.removeFromTop(28);
+            const int count = static_cast<int>(ReverbMode::Count);
+            const int cell = row.getWidth() / count;
+            for (int i = 0; i < count; ++i)
+                genericButtons[static_cast<size_t>(i)]->setBounds(row.removeFromLeft(cell).reduced(2, 0));
+            area.removeFromTop(4);
+            const int actions = static_cast<int>(genericButtons.size()) - count;
+            auto actionRow = area.removeFromTop(26).withSizeKeepingCentre(actions * 106, 26);
+            for (int i = 0; i < actions; ++i)
+                genericButtons[static_cast<size_t>(i + count)]->setBounds(actionRow.removeFromLeft(106).reduced(3, 0));
+            area.removeFromTop(4);
+        }
+        else if (!genericButtons.empty())
         {
             auto btnRow = area.removeFromTop(30);
             const int n = static_cast<int>(genericButtons.size());
@@ -2446,10 +2423,10 @@ private:
 
         if (numK > 0)
         {
-            const int colW = std::min(118, area.getWidth() / numK);
+            const int colW = std::min(144, area.getWidth() / numK);
             const int totalW = colW * numK;
             int x = area.getCentreX() - totalW / 2;
-            const int knobSide = std::clamp(std::min(colW - 10, area.getHeight() - 28), 64, 96);
+            const int knobSide = std::clamp(std::min(colW - 10, area.getHeight() - 24), 46, 120);
             const int y = area.getCentreY() - (knobSide + 20) / 2;
             for (int i = 0; i < numK; ++i)
             {
@@ -2464,55 +2441,10 @@ private:
     {
         if (heroEnclosureBounds.isEmpty()) return;
         auto r = heroEnclosureBounds.toFloat();
-
-        // Soft studio ground shadow
-        g.setColour(juce::Colours::black.withAlpha(0.52f));
-        g.fillRoundedRectangle(r.translated(0.0f, 10.0f).expanded(8.0f, 3.0f), 14.0f);
-
-        const bool isCab = (selectionKind == SelectionKind::Node && isCabNode(selectedNode));
-        const bool isMrg = (selectionKind == SelectionKind::Merge);
-        const auto acc = isMrg ? PixelPalette::inputCyan : getPedalBodyColour(selectedNode);
-
-        // Brushed metallic / boutique enclosure body
-        const juce::Colour topC = isCab ? juce::Colour(0xFF2D1C13) : acc.darker(0.58f);
-        const juce::Colour botC = isCab ? juce::Colour(0xFF160E09) : acc.darker(0.80f);
-        juce::ColourGradient bodyGrad(topC, r.getX(), r.getY(), botC, r.getX(), r.getBottom(), false);
-        g.setGradientFill(bodyGrad);
-        g.fillRoundedRectangle(r, 12.0f);
-
-        // Subtle metallic rim + accent top bevel
-        g.setColour(acc.withAlpha(0.65f));
-        g.drawRoundedRectangle(r, 12.0f, 1.8f);
-        g.setColour(juce::Colours::white.withAlpha(0.14f));
-        g.drawRoundedRectangle(r.reduced(1.5f), 10.5f, 1.0f);
-
-        // Subtle dual speaker cones silhouette behind knobs when Cab IR is selected!
-        if (isCab)
-        {
-            const float rad = std::min(r.getHeight() * 0.34f, 68.0f);
-            for (float side : { -1.0f, 1.0f })
-            {
-                const float cx = r.getCentreX() + side * (r.getWidth() * 0.25f);
-                const float cy = r.getCentreY() + 10.0f;
-                g.setColour(juce::Colour(0xFFC87838).withAlpha(0.14f));
-                g.fillEllipse(cx - rad, cy - rad, rad * 2.0f, rad * 2.0f);
-                g.setColour(juce::Colour(0xFFC87838).withAlpha(0.24f));
-                g.drawEllipse(cx - rad, cy - rad, rad * 2.0f, rad * 2.0f, 2.0f);
-            }
-        }
-        else if (!isMrg)
-        {
-            // Glowing status LED at top-right of boutique pedal enclosure
-            const bool on = isNodeEngaged(selectedNode);
-            const float lx = r.getRight() - 22.0f, ly = r.getY() + 18.0f;
-            if (on)
-            {
-                g.setColour(PixelPalette::emeraldMint.withAlpha(0.32f));
-                g.fillEllipse(lx - 8.0f, ly - 8.0f, 16.0f, 16.0f);
-            }
-            g.setColour(on ? PixelPalette::emeraldMint : juce::Colour(0xFF1F2B27));
-            g.fillEllipse(lx - 4.0f, ly - 4.0f, 8.0f, 8.0f);
-        }
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff19352f),r.getX(),r.getY(),juce::Colour(0xff111c23),r.getRight(),r.getBottom(),false));
+        g.fillRoundedRectangle(r,14);
+        g.setColour(LanternUI::line);
+        g.drawRoundedRectangle(r,14,1);
     }
 
     // =========================================================================

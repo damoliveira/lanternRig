@@ -119,27 +119,23 @@ struct ChainTopology
     static bool          isRemovable(ChainNodeType node) noexcept;
 };
 
-/**
- * 4-Slot Lock-Free Double-Buffered Multi-Split Signal Chain Graph Manager.
- *
- * - UI thread edits a ChainTopology copy and calls publishTopology(topo).
- * - Audio thread calls fetchForAudioThread(outTopo, lastSeenGen) once per block (O(1) atomic load,
- *   ZERO locks, ZERO heap allocations) and triggers a 15 ms clickless crossfade on change.
- */
+// Single producer (message thread), single consumer (audio callback).
+// The producer can replace a pending update, never the slot owned by the reader.
 class SignalChainGraph
 {
 public:
-    SignalChainGraph();
-
     void publishTopology(const ChainTopology& newTopology) noexcept;
-    ChainTopology getCurrentTopology() const noexcept;
-    bool fetchForAudioThread(ChainTopology& outTopology, uint32_t& lastSeenGen) const noexcept;
-    uint32_t getGeneration() const noexcept { return publishedGen.load(std::memory_order_acquire); }
+    ChainTopology getCurrentTopology() const noexcept { return uiTopology; }
+    bool fetchForAudioThread(ChainTopology& outTopology) noexcept;
 
 private:
-    static constexpr size_t kNumSlots = 4;
-    std::array<ChainTopology, kNumSlots> slots {};
-    std::atomic<uint32_t>                publishedGen { 1u };
+    static_assert(std::atomic<unsigned>::is_always_lock_free);
+    static constexpr unsigned pending = 4u;
+    std::array<ChainTopology, 3> slots {};
+    ChainTopology uiTopology { ChainTopology::makeDefaultSeries(true) };
+    unsigned writer = 0;
+    unsigned reader = 1;
+    std::atomic<unsigned> middle { 2u };
 };
 
 } // namespace worship

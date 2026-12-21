@@ -134,8 +134,8 @@ else()
     FetchContent_Declare(
         asio_sdk
         GIT_REPOSITORY https://github.com/audiosdk/asio.git
-        GIT_TAG        main
-        GIT_SHALLOW    TRUE
+        GIT_TAG        496a0765b8bb9c26f764f22f9a9712a937177db2 # ASIO SDK 2.3.4
+        GIT_SHALLOW    FALSE
         GIT_SUBMODULES ""
     )
     FetchContent_GetProperties(asio_sdk)
@@ -229,6 +229,7 @@ target_sources(WorshipRig PRIVATE
     Source/DSP/StereoModulation.cpp
     Source/DSP/StereoDelay.h
     Source/DSP/StereoDelay.cpp
+    Source/DSP/CodexTank.h
     Source/DSP/StereoReverb.h
     Source/DSP/StereoReverb.cpp
     Source/DSP/WorshipPadSynth.h
@@ -246,6 +247,7 @@ target_sources(WorshipRig PRIVATE
     Source/UI/AssignMatrixDialog.h
     Source/UI/CallModeDialog.h
     Source/UI/ChainEditorView.h
+    Source/UI/CodexPanel.h
     Source/UI/GlobalEqDialog.h
     Source/UI/LibraryManagerDialog.h
     Source/UI/MidiMapDialog.h
@@ -313,4 +315,31 @@ target_link_libraries(WorshipRig PRIVATE
 
 if(WIN32)
     target_link_libraries(WorshipRig PRIVATE avrt ws2_32 iphlpapi psapi)
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+    juce_add_console_app(LanternRigTests PRODUCT_NAME "LanternRigTests")
+    juce_generate_juce_header(LanternRigTests)
+    target_sources(LanternRigTests PRIVATE
+        Tests/Regression.cpp
+        Source/DSP/StereoReverb.cpp
+        Source/Audio/SignalChainGraph.cpp
+        Source/Audio/PresetManager.cpp
+        Source/Audio/AssetLibraryManager.cpp
+        Source/Audio/AssignManager.cpp
+        Source/DSP/TransposeSection.cpp
+    )
+    target_include_directories(LanternRigTests PRIVATE Source)
+    target_compile_definitions(LanternRigTests PRIVATE
+        JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0 JUCE_STRICT_REFCOUNTEDPOINTER=1 NOMINMAX WIN32_LEAN_AND_MEAN)
+    if(MSVC)
+        target_compile_options(LanternRigTests PRIVATE /utf-8 /fp:precise)
+    endif()
+    target_link_libraries(LanternRigTests PRIVATE
+        signalsmith-stretch juce::juce_audio_formats juce::juce_gui_basics juce::juce_recommended_config_flags)
+    foreach(suite IN ITEMS presets topology dsp transitions reverb codex codex-controls)
+        add_test(NAME LanternRig.${suite} COMMAND LanternRigTests ${suite})
+        set_tests_properties(LanternRig.${suite} PROPERTIES TIMEOUT 30)
+    endforeach()
 endif()

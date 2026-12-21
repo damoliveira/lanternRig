@@ -11,6 +11,7 @@
 #include "Network/WebRemoteServer.h"
 #include "UI/AmpFaceplateComponent.h"
 #include "UI/ChainEditorView.h"
+#include "UI/CodexPanel.h"
 #include "UI/LibraryManagerDialog.h"
 #include "UI/PixelArtAssets.h"
 #include "UI/PixelHeroLookAndFeel.h"
@@ -313,6 +314,7 @@ private:
     void updateAmpModeVisibility();
     void updateDelayModeVisuals();
     void updateReverbModeVisuals();
+    void openCodex(bool second);
     void updatePresetPcBadge();
     void refreshCtrlDeckVisuals();
     void pushPresetListToRemote();
@@ -555,6 +557,8 @@ private:
     juce::ToggleButton reverbEnableButton { "ON" };
     juce::ToggleButton reverbTrailsButton { "TRAILS" };
     juce::ComboBox     reverbModeBox;
+    juce::TextButton   codexButton { "CODEX +" };
+    std::unique_ptr<CodexPanel> codexPanel;
     FreezePadButton    reverbFreezeButton     { "FREEZE / PAD" };
     juce::TextButton   reverbFreezeModeButton { "LATCH" };
     juce::Label        reverbDuckLabel;

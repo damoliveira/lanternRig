@@ -7,7 +7,8 @@ namespace worship
 
 namespace
 {
-constexpr float kHadamardScale = 0.35355339059f; // 1 / sqrt(8)
+constexpr float kHadamardScale   = 0.35355339059f; // 1 / sqrt(8)
+constexpr float kHadamard16Scale = 0.25f;          // 1 / sqrt(16)
 
 // In-place orthonormal 8x8 Walsh-Hadamard mixing transform (zero allocations, maximally diffuse!)
 inline void hadamard8(float v[8]) noexcept
@@ -34,6 +35,55 @@ inline void hadamard8(float v[8]) noexcept
         v[j + 4] = (a - b) * kHadamardScale;
     }
 }
+
+// In-place orthonormal 16x16 Walsh-Hadamard mixing transform (exclusively for SUPERNOVA 16-ch FDN!)
+inline void hadamard16(float v[16]) noexcept
+{
+    for (int i = 0; i < 16; i += 2)
+    {
+        const float a = v[i], b = v[i + 1];
+        v[i] = a + b; v[i + 1] = a - b;
+    }
+    for (int i = 0; i < 16; i += 4)
+    {
+        for (int j = 0; j < 2; ++j)
+        {
+            const float a = v[i + j], b = v[i + j + 2];
+            v[i + j] = a + b; v[i + j + 2] = a - b;
+        }
+    }
+    for (int i = 0; i < 16; i += 8)
+    {
+        for (int j = 0; j < 4; ++j)
+        {
+            const float a = v[i + j], b = v[i + j + 4];
+            v[i + j] = a + b; v[i + j + 4] = a - b;
+        }
+    }
+    for (int j = 0; j < 8; ++j)
+    {
+        const float a = v[j], b = v[j + 8];
+        v[j]     = (a + b) * kHadamard16Scale;
+        v[j + 8] = (a - b) * kHadamard16Scale;
+    }
+}
+
+// Hermite 4-point circular ring read (used by SUPERNOVA MicroPitch, Tri-Harmonic Shimmer & Micro-Grains)
+inline float readRingHermite(const float* buf, int mask, int writePos, float delaySamples) noexcept
+{
+    const float d  = std::clamp(delaySamples, 3.0f, static_cast<float>(mask - 4));
+    const int   id = static_cast<int>(d);
+    const float t  = d - static_cast<float>(id);
+    const float ym1 = buf[(writePos - id + 1) & mask];
+    const float y0  = buf[(writePos - id)     & mask];
+    const float y1  = buf[(writePos - id - 1) & mask];
+    const float y2  = buf[(writePos - id - 2) & mask];
+    const float c1  = 0.5f * (y1 - ym1);
+    const float c2  = ym1 - 2.5f * y0 + 2.0f * y1 - 0.5f * y2;
+    const float c3  = 0.5f * (y2 - ym1) + 1.5f * (y0 - y1);
+    return ((c3 * t + c2) * t + c1) * t + y0;
+}
+
 } // namespace
 
 void StereoReverb::prepare(double sampleRate, int maxBlockSize)
@@ -116,6 +166,10 @@ void StereoReverb::prepare(double sampleRate, int maxBlockSize)
     crossSinSmooth.reset(fs, 0.040);
     modeXfadeSmooth.reset(fs, 0.045);
     springBlendSmooth.reset(fs, 0.045);
+    supernovaBlendSmooth.reset(fs, 0.045);
+    codexTank.prepare(fs);
+    codexBlend.reset(fs, 0.060);
+    codexBlend.setCurrentAndTargetValue(0.0f);
     modSmooth.reset(fs, 0.025);
     dripSmooth.reset(fs, 0.020);
     mixSmooth.reset(fs, 0.015);
@@ -133,6 +187,7 @@ void StereoReverb::prepare(double sampleRate, int maxBlockSize)
     crossSinSmooth.setCurrentAndTargetValue(0.22f);
     modeXfadeSmooth.setCurrentAndTargetValue(1.0f);
     springBlendSmooth.setCurrentAndTargetValue(0.0f);
+    supernovaBlendSmooth.setCurrentAndTargetValue(0.0f);
     modSmooth.setCurrentAndTargetValue(0.35f);
     dripSmooth.setCurrentAndTargetValue(0.48f);
 
@@ -143,6 +198,138 @@ void StereoReverb::prepare(double sampleRate, int maxBlockSize)
         lfoPhase[static_cast<size_t>(k)] = juce::MathConstants<float>::twoPi * (static_cast<float>(k) / static_cast<float>(kNumFdnLines));
         lfoInc[static_cast<size_t>(k)]   = juce::MathConstants<float>::twoPi * kLfoRates[k] / static_cast<float>(fs);
     }
+
+    // =========================================================================
+    // EXCLUSIVE SUPERNOVA ENGINE PRE-ALLOCATION (ZERO RT ALLOCATIONS!)
+    // =========================================================================
+    // A1. Warm Upper-Mid Exciter (1.5-4.5 kHz) + 3D MicroPitch Halo (0-42 ms, +7c L / -7c R)
+    snExciterHpL.setHighPass(fs, 1500.0, 0.7071);
+    snExciterHpR.setHighPass(fs, 1500.0, 0.7071);
+    snExciterLpL.setLowPass(fs,  4500.0, 0.7071);
+    snExciterLpR.setLowPass(fs,  4500.0, 0.7071);
+
+    const int minHalo = static_cast<int>(std::ceil(fs * 0.085));
+    int haloPow2 = 1;
+    while (haloPow2 < minHalo) haloPow2 <<= 1;
+    snHaloMask = haloPow2 - 1;
+    snHaloBufL.assign(static_cast<size_t>(haloPow2), 0.0f);
+    snHaloBufR.assign(static_cast<size_t>(haloPow2), 0.0f);
+    snHaloWrite = 0;
+
+    snMpWinSmp  = static_cast<float>(fs * 0.028); // 28 ms Hann window
+    snMpBaseSmp = static_cast<float>(fs * 0.004); // 4 ms base -> spans 4..32 ms (< 42 ms)
+    snMpIncL    = 0.0040516f / std::max(64.0f, snMpWinSmp); // +7 cents = 2^(+7/1200) - 1
+    snMpIncR    = 0.0040353f / std::max(64.0f, snMpWinSmp); // -7 cents = 1 - 2^(-7/1200)
+    snMpPhaseL  = 0.0f;
+    snMpPhaseR  = 0.25f;
+
+    // 4-tap 3D Early Reflection constellation + cross-tap (8..41 ms)
+    static constexpr float kErMsL[5] = { 8.3f, 16.7f, 27.1f, 39.4f, 13.5f };
+    static constexpr float kErMsR[5] = { 11.1f, 21.3f, 31.9f, 41.2f, 15.9f };
+    for (int t = 0; t < 5; ++t)
+    {
+        snErTapL[static_cast<size_t>(t)] = static_cast<float>(kErMsL[t] * 0.001 * fs);
+        snErTapR[static_cast<size_t>(t)] = static_cast<float>(kErMsR[t] * 0.001 * fs);
+    }
+
+    // A2. Ultra-Dense 4-Stage Modulated Input Diffusion (0.35-0.75 Hz out-of-phase LFOs)
+    static constexpr float kSnDiffBaseL[kNumDiffusers] = { 199.0f, 347.0f, 571.0f, 883.0f };
+    static constexpr float kSnDiffBaseR[kNumDiffusers] = { 223.0f, 389.0f, 613.0f, 941.0f };
+    static constexpr float kSnDiffRate[kNumDiffusers]  = { 0.37f,  0.49f,  0.61f,  0.73f  };
+    static constexpr float kSnDiffDepth[kNumDiffusers] = { 8.0f,   10.5f,  13.0f,  15.5f  };
+    for (int d = 0; d < kNumDiffusers; ++d)
+    {
+        const float lenL = static_cast<float>(kSnDiffBaseL[d] * srScale);
+        const float lenR = static_cast<float>(kSnDiffBaseR[d] * srScale);
+        const float dep  = static_cast<float>(kSnDiffDepth[d] * srScale);
+        snDiffL[static_cast<size_t>(d)].allocate(static_cast<int>(std::ceil(lenL + dep * 2.0f + 16.0f)));
+        snDiffR[static_cast<size_t>(d)].allocate(static_cast<int>(std::ceil(lenR + dep * 2.0f + 16.0f)));
+        snDiffL[static_cast<size_t>(d)].baseDelay = lenL;
+        snDiffR[static_cast<size_t>(d)].baseDelay = lenR;
+        snDiffL[static_cast<size_t>(d)].modDepth  = dep;
+        snDiffR[static_cast<size_t>(d)].modDepth  = dep;
+        snDiffL[static_cast<size_t>(d)].lfoPhase  = static_cast<float>(d) * 0.17f;
+        snDiffR[static_cast<size_t>(d)].lfoPhase  = static_cast<float>(d) * 0.17f + 0.25f;
+        snDiffL[static_cast<size_t>(d)].lfoInc    = kSnDiffRate[d] / static_cast<float>(fs);
+        snDiffR[static_cast<size_t>(d)].lfoInc    = (kSnDiffRate[d] * 1.04f) / static_cast<float>(fs);
+    }
+
+    // B1. Deeply Modulated 16-Channel Orthonormal Hadamard FDN Tank
+    static constexpr float kSnPrimes[kNumSupernovaFdn] = {
+        1637, 1907, 2203, 2521, 2857, 3209, 3583, 3989,
+        4421, 4877, 5351, 5861, 6397, 6961, 7547, 8161
+    };
+    const int maxSnFdn = static_cast<int>(std::ceil(fs * 0.21));
+    double snSumSec = 0.0;
+    for (int k = 0; k < kNumSupernovaFdn; ++k)
+    {
+        auto& line = snFdn[static_cast<size_t>(k)];
+        line.allocate(maxSnFdn);
+        line.baseDelaySamples = line.oldBaseDelaySamples = static_cast<float>(kSnPrimes[k] * srScale);
+        snSumSec += static_cast<double>(line.baseDelaySamples) / fs;
+
+        // Layer 1: Slow lush chorale drift (0.18 - 0.38 Hz)
+        const float slowHz = 0.18f + 0.20f * (static_cast<float>(k) / 15.0f);
+        // Layer 2: Swirling shimmer-chorus (0.65 - 1.15 Hz, decorrelated prime order)
+        const float fastHz = 0.65f + 0.50f * (static_cast<float>((k * 7 + 3) % 16) / 15.0f);
+        snLfoSlowPhase[static_cast<size_t>(k)] = static_cast<float>(k) / 16.0f;
+        snLfoFastPhase[static_cast<size_t>(k)] = static_cast<float>((k * 5 + 1) % 16) / 16.0f;
+        snLfoSlowInc[static_cast<size_t>(k)]   = slowHz / static_cast<float>(fs);
+        snLfoFastInc[static_cast<size_t>(k)]   = fastHz / static_cast<float>(fs);
+    }
+    snMeanLineSec = static_cast<float>(snSumSec / static_cast<double>(kNumSupernovaFdn));
+
+    // B2. Imposing Tri-Harmonic Shimmer Core (+1 Oct, +5th, -1 Oct Sub-Foundation)
+    const int minShim = static_cast<int>(std::ceil(fs * 0.18));
+    int shimPow2 = 1;
+    while (shimPow2 < minShim) shimPow2 <<= 1;
+    snShimMask = shimPow2 - 1;
+    snShimBuf.assign(static_cast<size_t>(shimPow2), 0.0f);
+    snShimWrite = 0;
+
+    snShimPreHpf.setHighPass(fs, 120.0, 0.7071);
+    snShimPreLpf.setLowPass(fs, 6500.0, 0.7071);
+    snOctUpHpfL.setHighPass(fs, 260.0, 0.7071);
+    snOctUpHpfR.setHighPass(fs, 260.0, 0.7071);
+    snFifthLpf.setLowPass(fs, 4600.0, 0.7071);
+    snSubHpf.setHighPass(fs, 90.0, 0.7071);
+    snSubLpf.setLowPass(fs, 380.0, 0.7071);
+    snOctWinSmp    = static_cast<float>(fs * 0.058); // 58 ms
+    snFifthWinSmp  = static_cast<float>(fs * 0.068); // 68 ms
+    snSubWinSmp    = static_cast<float>(fs * 0.082); // 82 ms
+    snCachedToneHz = -1.0f;
+
+    // B3. Evolving Micro-Granular Sparkle Artifacts (4 staggered 45-110 ms Hann grains)
+    const int minGrain = static_cast<int>(std::ceil(fs * 0.36));
+    int grainPow2 = 1;
+    while (grainPow2 < minGrain) grainPow2 <<= 1;
+    snGrainMask = grainPow2 - 1;
+    snGrainBufL.assign(static_cast<size_t>(grainPow2), 0.0f);
+    snGrainBufR.assign(static_cast<size_t>(grainPow2), 0.0f);
+    snGrainWrite = 0;
+
+    static constexpr float kGrainMs[kNumSupernovaGrains]    = { 53.0f, 71.0f, 89.0f, 107.0f };
+    static constexpr float kGrainRatio[kNumSupernovaGrains] = { 2.0000f, 2.0069f, 1.0046f, 0.9954f };
+    static constexpr float kGrainPanHz[kNumSupernovaGrains] = { 0.19f, 0.27f, 0.34f, 0.43f };
+    static constexpr float kGrainWt[kNumSupernovaGrains]    = { 0.40f, 0.38f, 0.28f, 0.28f };
+    for (int g = 0; g < kNumSupernovaGrains; ++g)
+    {
+        auto& gr = snGrains[static_cast<size_t>(g)];
+        gr.lenSamples = std::max(256.0f, static_cast<float>(kGrainMs[g] * 0.001 * fs));
+        gr.phase      = static_cast<float>(g) * 0.25f;
+        gr.phaseInc   = 1.0f / gr.lenSamples;
+        gr.pitchRatio = kGrainRatio[g];
+        gr.startDelay = std::max(gr.lenSamples * std::max(0.0f, gr.pitchRatio - 1.0f) + 32.0f,
+                                 static_cast<float>((0.045 + 0.032 * g) * fs));
+        gr.panPhase   = static_cast<float>(g) * 0.25f;
+        gr.panInc     = kGrainPanHz[g] / static_cast<float>(fs);
+        gr.gainWeight = kGrainWt[g];
+        gr.useRightCh = (g & 1) != 0;
+    }
+
+    snGrainHpfL.setHighPass(fs, 420.0, 0.7071);
+    snGrainHpfR.setHighPass(fs, 420.0, 0.7071);
+    snCachedAirDb = -99.0f;
 
     freezeEngageStep  = 1.0f / std::max(1.0f, static_cast<float>(fs * 0.025));
     freezeReleaseStep = 1.0f / std::max(1.0f, static_cast<float>(fs * 0.040));
@@ -156,6 +343,7 @@ void StereoReverb::prepare(double sampleRate, int maxBlockSize)
 
 void StereoReverb::reset() noexcept
 {
+    codexTank.reset();
     std::fill(preDelayL.begin(), preDelayL.end(), 0.0f);
     std::fill(preDelayR.begin(), preDelayR.end(), 0.0f);
     preDelayWrite = 0;
@@ -178,6 +366,31 @@ void StereoReverb::reset() noexcept
     shimmerLpf.reset();
     wetOutHpfL.reset();
     wetOutHpfR.reset();
+
+    // Clear SUPERNOVA buffers & filter states cleanly
+    snExciterHpL.reset(); snExciterHpR.reset();
+    snExciterLpL.reset(); snExciterLpR.reset();
+    std::fill(snHaloBufL.begin(), snHaloBufL.end(), 0.0f);
+    std::fill(snHaloBufR.begin(), snHaloBufR.end(), 0.0f);
+    snHaloWrite = 0;
+    for (auto& d : snDiffL) d.clear();
+    for (auto& d : snDiffR) d.clear();
+    for (auto& l : snFdn)   l.clear();
+    std::fill(snShimBuf.begin(), snShimBuf.end(), 0.0f);
+    snShimWrite = 0;
+    snShimPreHpf.reset(); snShimPreLpf.reset();
+    snOctUpHpfL.reset();  snOctUpHpfR.reset();
+    snOctUpLpfL.reset();  snOctUpLpfR.reset();
+    snFifthLpf.reset();
+    snSubHpf.reset();     snSubLpf.reset();
+    std::fill(snGrainBufL.begin(), snGrainBufL.end(), 0.0f);
+    std::fill(snGrainBufR.begin(), snGrainBufR.end(), 0.0f);
+    snGrainWrite = 0;
+    snGrainHpfL.reset();  snGrainHpfR.reset();
+    snAirShelfL.reset();  snAirShelfR.reset();
+    snTankOutL = snTankOutR = 0.0f;
+    snGrainRetL = snGrainRetR = 0.0f;
+    snShimRetL = snShimRetR = 0.0f;
 
     shimmerWasActive   = false;
     tailEnergy         = 0.0f;
@@ -295,15 +508,23 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
     clearedOnHardBypass = false;
     currentlyActive = true;
 
-    const int  modeInt = std::clamp((secondarySlot ? state.reverb2Mode : state.reverbMode).load(std::memory_order_relaxed), 0, 5);
+    const int  modeInt = std::clamp((secondarySlot ? state.reverb2Mode : state.reverbMode).load(std::memory_order_relaxed), 0, lastReverbMode);
     const auto mode    = static_cast<ReverbMode>(modeInt);
+    const bool firstCodexBlock = activeModeInt < 0 && mode == ReverbMode::Codex;
     if (modeInt != activeModeInt)
     {
         const bool wasInitialized = (activeModeInt >= 0);
         activeModeInt = modeInt;
-        configureModeGeometry(mode, wasInitialized);
+        if (mode == ReverbMode::Codex && codexBlend.getCurrentValue() == 0.0f)
+            codexTank.reset();
+        if (mode != ReverbMode::Supernova && mode != ReverbMode::Codex)
+            configureModeGeometry(mode, wasInitialized);
         if (!wasInitialized)
+        {
             springBlendSmooth.setCurrentAndTargetValue(mode == ReverbMode::Spring ? 1.0f : 0.0f);
+            codexBlend.setCurrentAndTargetValue(mode == ReverbMode::Codex ? 1.0f : 0.0f);
+            supernovaBlendSmooth.setCurrentAndTargetValue(mode == ReverbMode::Supernova ? 1.0f : 0.0f);
+        }
     }
 
     const float preMs     = std::clamp((secondarySlot ? state.reverb2PreDelayMs : state.reverbPreDelayMs).load(std::memory_order_relaxed), 0.0f, 250.0f);
@@ -317,12 +538,23 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
     const float duckRelMs = std::clamp((secondarySlot ? state.reverb2DuckReleaseMs : state.reverbDuckReleaseMs).load(std::memory_order_relaxed), 50.0f, 400.0f);
     const float duckRelCoeff = static_cast<float>(std::exp(-1.0 / ((duckRelMs * 0.001) * fs)));
 
+    if (firstCodexBlock)
+    {
+        preDelaySmooth.setCurrentAndTargetValue(preMs * 0.001f * static_cast<float>(fs));
+        mixSmooth.setCurrentAndTargetValue(mixN);
+        modSmooth.setCurrentAndTargetValue(modN);
+        shimmerSmooth.setCurrentAndTargetValue(shimN);
+    }
     preDelaySmooth.setTargetValue(preMs * 0.001f * static_cast<float>(fs));
     mixSmooth.setTargetValue(mixN);
     modSmooth.setTargetValue(modN);
     dripSmooth.setTargetValue(dripN);
     springBlendSmooth.setTargetValue((mode == ReverbMode::Spring) ? 1.0f : 0.0f);
-    shimmerSmooth.setTargetValue((mode == ReverbMode::Shimmer) ? shimN : 0.0f);
+    supernovaBlendSmooth.setTargetValue((mode == ReverbMode::Supernova) ? 1.0f : 0.0f);
+    codexBlend.setTargetValue(mode == ReverbMode::Codex ? 1.0f : 0.0f);
+    const bool autoProtected = state.autoProtectTripped.load(std::memory_order_relaxed);
+    const bool pitched = mode == ReverbMode::Shimmer || mode == ReverbMode::Supernova || mode == ReverbMode::Codex;
+    shimmerSmooth.setTargetValue(pitched && !autoProtected ? shimN : 0.0f);
     duckAmtSmooth.setTargetValue(duckN);
 
     if (frozen && !wasFrozen)
@@ -343,14 +575,19 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
         case ReverbMode::Shimmer:   minRt60 = 0.75f; maxRt60 = 20.0f; break;
         case ReverbMode::TightRoom: minRt60 = 0.22f; maxRt60 =  1.8f; break;
         case ReverbMode::Spring:    minRt60 = 0.45f; maxRt60 =  4.8f; break;
+        case ReverbMode::Supernova: minRt60 = 1.20f; maxRt60 = 24.0f; break;
         default: break;
     }
     const float rt60Sec = minRt60 * std::pow(maxRt60 / minRt60, decayN);
 
-    const float activeMeanSec = (mode == ReverbMode::Spring) ? springMeanSec : meanLineSeconds;
+    const float activeMeanSec = (mode == ReverbMode::Supernova) ? snMeanLineSec
+                              : (mode == ReverbMode::Spring)    ? springMeanSec
+                                                                : meanLineSeconds;
     const float maxSafeFb = (mode == ReverbMode::Shimmer)
         ? (0.9945f - 0.010f * shimN)
-        : ((mode == ReverbMode::Spring) ? 0.975f : 0.9965f);
+        : (mode == ReverbMode::Supernova)
+            ? (0.9960f - 0.012f * shimN)
+            : ((mode == ReverbMode::Spring) ? 0.975f : 0.9965f);
     const float targetFb = (!enabled && !trails)
         ? 0.0f
         : std::clamp(std::pow(10.0f, (-3.0f * activeMeanSec) / std::max(0.20f, rt60Sec)), 0.0f, maxSafeFb);
@@ -394,9 +631,6 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
 
     // Block-wise +1 Octave Shimmer generation ONLY when Mode == Shimmer AND Shimmer > 0.5% AND not Auto-Protected
     const int n = std::min(numSamples, maxBlock);
-    const bool autoProtected = state.autoProtectTripped.load(std::memory_order_relaxed);
-    if (autoProtected)
-        shimmerSmooth.setTargetValue(0.0f);
     const bool runShimmer = !autoProtected && (mode == ReverbMode::Shimmer)
         && (shimN > 0.005f || shimmerSmooth.getCurrentValue() > 0.005f);
 
@@ -436,10 +670,48 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
     }
     shimmerWasActive = runShimmer;
 
-    const bool needSpring = (mode == ReverbMode::Spring || springBlendSmooth.getCurrentValue() > 0.001f);
-    const bool needFdn    = (mode != ReverbMode::Spring || springBlendSmooth.getCurrentValue() < 0.999f);
+    const bool needSupernova = (mode == ReverbMode::Supernova || supernovaBlendSmooth.getCurrentValue() > 0.001f);
+    const bool needSpring    = (mode == ReverbMode::Spring || springBlendSmooth.getCurrentValue() > 0.001f);
+    const bool needCodex = mode == ReverbMode::Codex || codexBlend.getCurrentValue() > 0.0f;
+    const bool needFdn = (mode != ReverbMode::Spring && mode != ReverbMode::Supernova && mode != ReverbMode::Codex)
+                      || (springBlendSmooth.getCurrentValue() < 0.999f && supernovaBlendSmooth.getCurrentValue() < 0.999f
+                          && codexBlend.getCurrentValue() < 0.999f);
+    if (needCodex)
+    {
+        const auto c = (secondarySlot ? state.codex2 : state.codex).read();
+        codexTank.setTargets(c, decayN, toneN, autoProtected);
+        if (mode == ReverbMode::Codex && !autoProtected && (shimN + c.fifth + c.sub) > 0.005f)
+            shimmerWasActive = true;
+    }
+
+    if (needSupernova)
+    {
+        // Update SUPERNOVA shimmer warmth LPF & airy 5.5 kHz studio shelf only when Tone moves!
+        const float octCutHz = 3800.0f + 2600.0f * toneN;
+        if (std::abs(octCutHz - snCachedToneHz) > 15.0f)
+        {
+            snOctUpLpfL.setLowPass(fs, static_cast<double>(octCutHz), 0.7071);
+            snOctUpLpfR.setLowPass(fs, static_cast<double>(octCutHz), 0.7071);
+            snCachedToneHz = octCutHz;
+        }
+        const float airDb = 0.8f + 2.2f * toneN;
+        if (std::abs(airDb - snCachedAirDb) > 0.05f)
+        {
+            snAirShelfL.setHighShelf(fs, 5500.0, static_cast<double>(airDb), 0.7071);
+            snAirShelfR.setHighShelf(fs, 5500.0, static_cast<double>(airDb), 0.7071);
+            snCachedAirDb = airDb;
+        }
+        if (mode == ReverbMode::Supernova && !autoProtected && shimN > 0.005f)
+            shimmerWasActive = true;
+    }
 
     float fdnRead[kNumFdnLines];
+    float snFdnRead[kNumSupernovaFdn];
+    const float snOctInc   = 1.0f       / std::max(64.0f, snOctWinSmp);
+    const float snFifthInc = 0.498307f  / std::max(64.0f, snFifthWinSmp);
+    const float snSubInc   = 0.500000f  / std::max(64.0f, snSubWinSmp);
+    const float snGrainMinStart = static_cast<float>(0.022 * fs);
+    const float snGrainSpan     = static_cast<float>(0.165 * fs);
     double wetSumSq     = 0.0;
     float  blockWetPeak = 0.0f;
     float  worstDuckGrDb = 0.0f;
@@ -462,7 +734,8 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             freezeLevel = std::max(0.0f, freezeLevel - freezeReleaseStep);
 
         const float frzBlend = freezeLevel;
-        const float sendG    = inputSendSmooth.getNextValue() * (1.0f - frzBlend);
+        const float enabledGain = inputSendSmooth.getNextValue();
+        const float sendG    = enabledGain * (1.0f - frzBlend);
         const float wetGateG = wetOutGateSmooth.getNextValue();
         const float fbVal    = decayFbSmooth.getNextValue();
         const float dampVal  = dampSmooth.getNextValue();
@@ -471,6 +744,7 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
         const float crossCos = std::sqrt(std::max(0.0f, 1.0f - crossSin * crossSin));
         const float modeXf   = modeXfadeSmooth.getNextValue();
         const float sprB     = springBlendSmooth.getNextValue();
+        const float snB      = supernovaBlendSmooth.getNextValue();
         const float modVal   = modSmooth.getNextValue();
         const float dripVal  = dripSmooth.getNextValue();
         const float mixVal   = mixSmooth.getNextValue();
@@ -495,6 +769,7 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
 
         float fdnWetL = 0.0f, fdnWetR = 0.0f;
         float sprWetL = 0.0f, sprWetR = 0.0f;
+        float snWetL  = 0.0f, snWetR  = 0.0f;
 
         // ---------------------------------------------------------------------
         // 2A. 8-Channel Zero-Modulation FDN Tank (CLOUD / SHIMMER / PLATE / HALL / ROOM)
@@ -629,8 +904,230 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             sprWetR = (0.78f * tapB + 0.22f * dispB) * 0.88f;
         }
 
-        float wetL = fdnWetL + sprB * (sprWetL - fdnWetL);
-        float wetR = fdnWetR + sprB * (sprWetR - fdnWetR);
+        // ---------------------------------------------------------------------
+        // 2C. EXCLUSIVE SUPERNOVA ENGINE (First-Strum 3D MicroPitch Halo +
+        //     4-Stage Modulated Diffusers + 16-Ch Multi-Phase Hadamard FDN +
+        //     Tri-Harmonic [-1 Oct / +5th / +1 Oct] Shimmer + 4-Grain Sparkle)
+        // ---------------------------------------------------------------------
+        if (needSupernova)
+        {
+            const float snModScale = 0.65f + 0.55f * modVal; // Signature lush modulation floor + user MOD boost
+            const float snShimG    = autoProtected ? 0.0f : shimAmt;
+
+            // --- A1: Instant "First-Strum Impact" Input Stage ---
+            // Warm upper-mid harmonic exciter (1.5 - 4.5 kHz)
+            const float midL = snExciterLpL.processSample(snExciterHpL.processSample(preL));
+            const float midR = snExciterLpR.processSample(snExciterHpR.processSample(preR));
+            const float excL = preL + fastTanh(midL * 2.4f) * 0.20f;
+            const float excR = preR + fastTanh(midR * 2.4f) * 0.20f;
+
+            snHaloBufL[static_cast<size_t>(snHaloWrite)] = excL;
+            snHaloBufR[static_cast<size_t>(snHaloWrite)] = excR;
+
+            // Opposing +7c (L) / -7c (R) dual-head Hann-windowed MicroPitch Halo (4..32 ms)
+            const float pLA  = snMpPhaseL;
+            const float pLB  = (pLA + 0.5f >= 1.0f) ? (pLA - 0.5f) : (pLA + 0.5f);
+            const float wLA  = 0.5f - 0.5f * fastCos01(pLA);
+            const float mpL  = readRingHermite(snHaloBufL.data(), snHaloMask, snHaloWrite, snMpBaseSmp + (1.0f - pLA) * snMpWinSmp) * wLA
+                             + readRingHermite(snHaloBufL.data(), snHaloMask, snHaloWrite, snMpBaseSmp + (1.0f - pLB) * snMpWinSmp) * (1.0f - wLA);
+            snMpPhaseL += snMpIncL;
+            if (snMpPhaseL >= 1.0f) snMpPhaseL -= 1.0f;
+
+            const float pRA  = snMpPhaseR;
+            const float pRB  = (pRA + 0.5f >= 1.0f) ? (pRA - 0.5f) : (pRA + 0.5f);
+            const float wRA  = 0.5f - 0.5f * fastCos01(pRA);
+            const float mpR  = readRingHermite(snHaloBufR.data(), snHaloMask, snHaloWrite, snMpBaseSmp + pRA * snMpWinSmp) * wRA
+                             + readRingHermite(snHaloBufR.data(), snHaloMask, snHaloWrite, snMpBaseSmp + pRB * snMpWinSmp) * (1.0f - wRA);
+            snMpPhaseR += snMpIncR;
+            if (snMpPhaseR >= 1.0f) snMpPhaseR -= 1.0f;
+
+            // 3D Early Reflection Constellation (8..41 ms)
+            auto readHaloTap = [](const float* b, int m, int wp, float d) noexcept -> float
+            {
+                const int idx = (wp - static_cast<int>(d)) & m;
+                return b[static_cast<size_t>(idx)];
+            };
+            const float erL = 0.42f * readHaloTap(snHaloBufL.data(), snHaloMask, snHaloWrite, snErTapL[0])
+                            - 0.34f * readHaloTap(snHaloBufL.data(), snHaloMask, snHaloWrite, snErTapL[1])
+                            + 0.28f * readHaloTap(snHaloBufL.data(), snHaloMask, snHaloWrite, snErTapL[2])
+                            - 0.22f * readHaloTap(snHaloBufL.data(), snHaloMask, snHaloWrite, snErTapL[3])
+                            + 0.18f * readHaloTap(snHaloBufR.data(), snHaloMask, snHaloWrite, snErTapL[4]);
+            const float erR = 0.42f * readHaloTap(snHaloBufR.data(), snHaloMask, snHaloWrite, snErTapR[0])
+                            - 0.34f * readHaloTap(snHaloBufR.data(), snHaloMask, snHaloWrite, snErTapR[1])
+                            + 0.28f * readHaloTap(snHaloBufR.data(), snHaloMask, snHaloWrite, snErTapR[2])
+                            - 0.22f * readHaloTap(snHaloBufR.data(), snHaloMask, snHaloWrite, snErTapR[3])
+                            + 0.18f * readHaloTap(snHaloBufL.data(), snHaloMask, snHaloWrite, snErTapR[4]);
+            snHaloWrite = (snHaloWrite + 1) & snHaloMask;
+
+            const float haloL = 0.58f * mpL + 0.42f * erL;
+            const float haloR = 0.58f * mpR + 0.42f * erR;
+
+            // --- A2: Ultra-Dense 4-Stage Modulated Input Diffusion ---
+            const float fbAttn = (1.0f - 0.74f * frzBlend);
+            float dL = 0.62f * excL + 0.38f * haloL + (snShimRetL * 0.28f + snGrainRetL * 0.11f) * snShimG * fbAttn;
+            float dR = 0.62f * excR + 0.38f * haloR + (snShimRetR * 0.28f + snGrainRetR * 0.11f) * snShimG * fbAttn;
+
+            dL = snDiffL[0].process(dL, 0.72f, snModScale);
+            dR = snDiffR[0].process(dR, 0.72f, snModScale);
+            dL = snDiffL[1].process(dL, 0.72f, snModScale);
+            dR = snDiffR[1].process(dR, 0.72f, snModScale);
+
+            const float rotL = 0.933f * dL + 0.360f * dR;
+            const float rotR = 0.933f * dR - 0.360f * dL;
+            dL = snDiffL[2].process(rotL, 0.72f, snModScale);
+            dR = snDiffR[2].process(rotR, 0.72f, snModScale);
+            dL = snDiffL[3].process(dL,   0.72f, snModScale);
+            dR = snDiffR[3].process(dR,   0.72f, snModScale);
+
+            // --- B1: Deeply Modulated 16-Channel Orthonormal Hadamard FDN Tank ---
+            const float slowDepth = 20.0f * srRatio * snModScale;
+            const float fastDepth =  7.5f * srRatio * snModScale;
+            for (int k = 0; k < kNumSupernovaFdn; ++k)
+            {
+                auto& line = snFdn[static_cast<size_t>(k)];
+                const float mOff = fastSin01(snLfoSlowPhase[static_cast<size_t>(k)]) * slowDepth
+                                 + fastSin01(snLfoFastPhase[static_cast<size_t>(k)]) * fastDepth;
+                snLfoSlowPhase[static_cast<size_t>(k)] += snLfoSlowInc[static_cast<size_t>(k)];
+                if (snLfoSlowPhase[static_cast<size_t>(k)] >= 1.0f)
+                    snLfoSlowPhase[static_cast<size_t>(k)] -= 1.0f;
+                snLfoFastPhase[static_cast<size_t>(k)] += snLfoFastInc[static_cast<size_t>(k)];
+                if (snLfoFastPhase[static_cast<size_t>(k)] >= 1.0f)
+                    snLfoFastPhase[static_cast<size_t>(k)] -= 1.0f;
+
+                float tap = line.readHermite(line.baseDelaySamples + mOff);
+                line.dampState = flushDenormal((1.0f - effDamp) * tap + effDamp * line.dampState);
+                tap = line.dampState;
+
+                const float hpOut = flushDenormal(tap - line.hpPrevIn + tankHpCoeff * line.hpState);
+                line.hpPrevIn = tap;
+                line.hpState  = hpOut;
+                snFdnRead[k]  = hpOut + frzBlend * (tap - hpOut);
+            }
+
+            snTankOutL = (snFdnRead[0] + snFdnRead[2] - snFdnRead[4] + snFdnRead[6]
+                        + snFdnRead[8] - snFdnRead[10] + snFdnRead[12] - snFdnRead[14]) * 0.30f;
+            snTankOutR = (snFdnRead[1] - snFdnRead[3] + snFdnRead[5] + snFdnRead[7]
+                        - snFdnRead[9] + snFdnRead[11] - snFdnRead[13] + snFdnRead[15]) * 0.30f;
+
+            hadamard16(snFdnRead);
+
+            const float snInScale = 0.28f;
+            for (int k = 0; k < kNumSupernovaFdn; ++k)
+            {
+                const float inj = ((k & 1) == 0 ? dL : dR) * snInScale;
+                // Warm tape-like in-loop soft saturation keeps 16-ch cloud lush & runaway-proof
+                const float wr = flushDenormal(fastTanh((snFdnRead[k] * effFb + inj) * 0.48f) * (1.0f / 0.48f));
+                snFdn[static_cast<size_t>(k)].write(wr);
+            }
+
+            // --- B2: Imposing Tri-Harmonic Shimmer Core (+1 Oct, +5th, -1 Oct Sub-Foundation) ---
+            const float shimMonoIn = snShimPreLpf.processSample(snShimPreHpf.processSample((snTankOutL + snTankOutR) * 0.5f));
+            snShimBuf[static_cast<size_t>(snShimWrite)] = shimMonoIn;
+
+            float triL = 0.0f, triR = 0.0f;
+            if (snShimG > 0.002f)
+            {
+                // +1 Octave (+12 ST, dual stereo-offset Hann grain phases for wide sparkle)
+                const float poA = snOctPhase;
+                const float poB = (poA + 0.5f >= 1.0f) ? (poA - 0.5f) : (poA + 0.5f);
+                const float woA = 0.5f - 0.5f * fastCos01(poA);
+                float octL = readRingHermite(snShimBuf.data(), snShimMask, snShimWrite, 4.0f + (1.0f - poA) * snOctWinSmp) * woA
+                           + readRingHermite(snShimBuf.data(), snShimMask, snShimWrite, 4.0f + (1.0f - poB) * snOctWinSmp) * (1.0f - woA);
+
+                const float poRA = (poA + 0.25f >= 1.0f) ? (poA - 0.75f) : (poA + 0.25f);
+                const float poRB = (poRA + 0.5f >= 1.0f) ? (poRA - 0.5f) : (poRA + 0.5f);
+                const float woRA = 0.5f - 0.5f * fastCos01(poRA);
+                float octR = readRingHermite(snShimBuf.data(), snShimMask, snShimWrite, 4.0f + (1.0f - poRA) * snOctWinSmp) * woRA
+                           + readRingHermite(snShimBuf.data(), snShimMask, snShimWrite, 4.0f + (1.0f - poRB) * snOctWinSmp) * (1.0f - woRA);
+
+                octL = snOctUpLpfL.processSample(snOctUpHpfL.processSample(octL));
+                octR = snOctUpLpfR.processSample(snOctUpHpfR.processSample(octR));
+
+                // +5th (+7 ST, lush cathedral choir harmonic ~35% blend)
+                const float pfA = snFifthPhase;
+                const float pfB = (pfA + 0.5f >= 1.0f) ? (pfA - 0.5f) : (pfA + 0.5f);
+                const float wfA = 0.5f - 0.5f * fastCos01(pfA);
+                float fifthV = readRingHermite(snShimBuf.data(), snShimMask, snShimWrite, 4.0f + (1.0f - pfA) * snFifthWinSmp) * wfA
+                             + readRingHermite(snShimBuf.data(), snShimMask, snShimWrite, 4.0f + (1.0f - pfB) * snFifthWinSmp) * (1.0f - wfA);
+                fifthV = snFifthLpf.processSample(fifthV);
+
+                // -1 Octave (-12 ST, colossal sub-foundation strictly band-passed 90-380 Hz ~26% blend)
+                const float psA = snSubPhase;
+                const float psB = (psA + 0.5f >= 1.0f) ? (psA - 0.5f) : (psA + 0.5f);
+                const float wsA = 0.5f - 0.5f * fastCos01(psA);
+                float subV = readRingHermite(snShimBuf.data(), snShimMask, snShimWrite, 4.0f + psA * snSubWinSmp) * wsA
+                           + readRingHermite(snShimBuf.data(), snShimMask, snShimWrite, 4.0f + psB * snSubWinSmp) * (1.0f - wsA);
+                subV = snSubLpf.processSample(snSubHpf.processSample(subV));
+
+                triL = flushDenormal(fastTanh((octL * 0.62f + fifthV * 0.36f + subV * 0.28f) * 0.92f));
+                triR = flushDenormal(fastTanh((octR * 0.62f - fifthV * 0.36f + subV * 0.28f) * 0.92f));
+            }
+            snOctPhase   += snOctInc;   if (snOctPhase   >= 1.0f) snOctPhase   -= 1.0f;
+            snFifthPhase += snFifthInc; if (snFifthPhase >= 1.0f) snFifthPhase -= 1.0f;
+            snSubPhase   += snSubInc;   if (snSubPhase   >= 1.0f) snSubPhase   -= 1.0f;
+            snShimWrite = (snShimWrite + 1) & snShimMask;
+            snShimRetL = triL;
+            snShimRetR = triR;
+
+            // --- B3: Evolving Micro-Granular Sparkle Artifacts (4 staggered Hann grains) ---
+            snGrainBufL[static_cast<size_t>(snGrainWrite)] = snTankOutL;
+            snGrainBufR[static_cast<size_t>(snGrainWrite)] = snTankOutR;
+
+            float gSumL = 0.0f, gSumR = 0.0f;
+            for (int g = 0; g < kNumSupernovaGrains; ++g)
+            {
+                auto& gr = snGrains[static_cast<size_t>(g)];
+                const float win = 0.5f - 0.5f * fastCos01(gr.phase);
+                const float dRead = gr.startDelay - (gr.pitchRatio - 1.0f) * gr.phase * gr.lenSamples;
+                const float* srcBuf = gr.useRightCh ? snGrainBufR.data() : snGrainBufL.data();
+                const float sample  = readRingHermite(srcBuf, snGrainMask, snGrainWrite, dRead) * win * gr.gainWeight;
+
+                const float pan01 = 0.125f + 0.105f * fastSin01(gr.panPhase); // maps [0.02..0.23] -> 7..83 deg stereo drift
+                gSumL += sample * fastCos01(pan01);
+                gSumR += sample * fastSin01(pan01);
+
+                gr.panPhase += gr.panInc;
+                if (gr.panPhase >= 1.0f)
+                    gr.panPhase -= 1.0f;
+
+                gr.phase += gr.phaseInc;
+                if (gr.phase >= 1.0f)
+                {
+                    gr.phase -= 1.0f;
+                    // Deterministic golden-ratio start-offset stepping (zero rand(), click-free at Hann=0!)
+                    snGrainCursor += 0.61803398875f;
+                    if (snGrainCursor >= 1.0f) snGrainCursor -= 1.0f;
+                    const float minSafe = std::max(snGrainMinStart,
+                                                   std::max(0.0f, gr.pitchRatio - 1.0f) * gr.lenSamples + 24.0f);
+                    gr.startDelay = minSafe + snGrainCursor * snGrainSpan;
+                }
+            }
+            snGrainWrite = (snGrainWrite + 1) & snGrainMask;
+
+            const float grL = flushDenormal(fastTanh(snGrainHpfL.processSample(gSumL) * 0.90f));
+            const float grR = flushDenormal(fastTanh(snGrainHpfR.processSample(gSumR) * 0.90f));
+            snGrainRetL = grL;
+            snGrainRetR = grR;
+
+            // Sum First-Strum MicroPitch Halo + 16-ch Cloud Tank + Tri-Harmonic Shimmer + Micro-Grain Sparkles
+            const float grainOutScale = 0.10f + 0.34f * snShimG;
+            snWetL = snAirShelfL.processSample(snTankOutL * 0.95f + haloL * 0.30f + triL * (0.34f * snShimG) + grL * grainOutScale);
+            snWetR = snAirShelfR.processSample(snTankOutR * 0.95f + haloR * 0.30f + triR * (0.34f * snShimG) + grR * grainOutScale);
+        }
+
+        float baseWetL = fdnWetL + sprB * (sprWetL - fdnWetL);
+        float baseWetR = fdnWetR + sprB * (sprWetR - fdnWetR);
+        float wetL = baseWetL + snB * (snWetL - baseWetL);
+        float wetR = baseWetR + snB * (snWetR - baseWetR);
+
+        if (needCodex)
+        {
+            float cl = preL, cr = preR;
+            codexTank.process(cl, cr, modVal, shimAmt, frzBlend);
+            const float blend = codexBlend.getNextValue();
+            wetL += blend * (cl - wetL);
+            wetR += blend * (cr - wetR);
+        }
 
         // 3. Clean-DI Dynamic Ducking on WET reverb only
         float duckGain = 1.0f;
@@ -656,12 +1153,30 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
         blockWetPeak = std::max(blockWetPeak, std::max(std::abs(wetL), std::abs(wetR)));
         wetSumSq += static_cast<double>(wetL * wetL + wetR * wetR) * 0.5;
 
-        // Dry-preserving stereo balance
-        const float dryGain = (mixVal <= 0.5f) ? 1.0f : (1.0f - (mixVal - 0.5f) * 2.0f);
-        const float wetGain = (mixVal <= 0.5f) ? (mixVal * 2.0f) : 1.0f;
+        // Preserve floating-point headroom through the chain. The amp/cab may
+        // exceed unity here; AudioEngine limits the output after master gain.
+        const float dryMix = (mode == ReverbMode::Codex || mode == ReverbMode::Supernova)
+                           ? enabledGain : 1.0f;
+        const float normDry = 1.0f - dryMix * std::max(0.0f, (mixVal - 0.5f) * 2.0f);
+        const float normWet = (mixVal <= 0.5f) ? (mixVal * 2.0f) : 1.0f;
 
-        left[i]  = inL * dryGain + wetL * wetGain;
-        right[i] = inR * dryGain + wetR * wetGain;
+        if (snB > 0.0001f)
+        {
+            const float effMix = computeSupernovaEffectiveMix(mixVal);
+            const float snDry  = 1.0f - enabledGain * std::clamp((effMix - 0.80f) / 0.20f, 0.0f, 1.0f);
+            const float snWet  = ((effMix <= 0.80f) ? (effMix / 0.80f) : 1.0f) * 1.18f;
+
+            const float dryGain = normDry + snB * (snDry - normDry);
+            const float wetGain = normWet + snB * (snWet - normWet);
+
+            left[i]  = inL * dryGain + wetL * wetGain;
+            right[i] = inR * dryGain + wetR * wetGain;
+        }
+        else
+        {
+            left[i]  = inL * normDry + wetL * normWet;
+            right[i] = inR * normDry + wetR * normWet;
+        }
     }
 
     const float blockRms = static_cast<float>(std::sqrt(wetSumSq / static_cast<double>(std::max(1, n))));

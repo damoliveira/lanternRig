@@ -7,6 +7,39 @@ namespace worship
 
 namespace
 {
+juce::var encodeCodex(CodexSettings c)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty("bloom", c.bloom);
+    o->setProperty("width", c.width);
+    o->setProperty("lowCutHz", c.lowCutHz);
+    o->setProperty("fifth", c.fifth);
+    o->setProperty("sub", c.sub);
+    o->setProperty("drift", c.drift);
+    return juce::var(o);
+}
+
+CodexSettings decodeCodex(const juce::var& v)
+{
+    CodexSettings c;
+    if (auto* o = v.getDynamicObject())
+    {
+        auto read = [o](const char* key, float fallback, float lo = 0.0f, float hi = 1.0f)
+        {
+            if (!o->hasProperty(key)) return fallback;
+            const float x = static_cast<float>(o->getProperty(key));
+            return std::isfinite(x) ? std::clamp(x, lo, hi) : fallback;
+        };
+        c.bloom = read("bloom", c.bloom);
+        c.width = read("width", c.width, 0.0f, 1.5f);
+        c.lowCutHz = read("lowCutHz", c.lowCutHz, 60.0f, 480.0f);
+        c.fifth = read("fifth", c.fifth);
+        c.sub = read("sub", c.sub);
+        c.drift = read("drift", c.drift);
+    }
+    return c;
+}
+
 constexpr float kLockedMasterVolumeDb = -18.0f;
 constexpr float kDefaultCabOutputDb   = 12.0f;
 
@@ -60,6 +93,7 @@ SceneSnapshot SceneSnapshot::captureFromState(const RigState& s, const juce::Str
     sc.reverbEnabled  = s.reverbEnabled.load(std::memory_order_relaxed);
     sc.reverb2Enabled = s.reverb2Enabled.load(std::memory_order_relaxed);
     sc.reverbFreeze   = s.reverbFreeze.load(std::memory_order_relaxed);
+    sc.reverb2Freeze  = s.reverb2Freeze.load(std::memory_order_relaxed);
 
     sc.transposeSemitones = s.transposeSemitones.load(std::memory_order_relaxed);
     sc.compSustain        = s.compSustain.load(std::memory_order_relaxed);
@@ -135,6 +169,8 @@ SceneSnapshot SceneSnapshot::captureFromState(const RigState& s, const juce::Str
     sc.delay2Feedback     = s.delay2Feedback.load(std::memory_order_relaxed);
     sc.delay2Mix          = s.delay2Mix.load(std::memory_order_relaxed);
     sc.reverbMode         = s.reverbMode.load(std::memory_order_relaxed);
+    sc.codex = s.codex.read();
+    sc.codex2 = s.codex2.read();
     sc.reverbDecay        = s.reverbDecay.load(std::memory_order_relaxed);
     sc.reverbTone         = s.reverbTone.load(std::memory_order_relaxed);
     sc.reverbShimmer      = s.reverbShimmer.load(std::memory_order_relaxed);
@@ -143,6 +179,17 @@ SceneSnapshot SceneSnapshot::captureFromState(const RigState& s, const juce::Str
     sc.reverb2Mode        = s.reverb2Mode.load(std::memory_order_relaxed);
     sc.reverb2Decay       = s.reverb2Decay.load(std::memory_order_relaxed);
     sc.reverb2Mix         = s.reverb2Mix.load(std::memory_order_relaxed);
+    sc.reverb2Shimmer = s.reverb2Shimmer.load(std::memory_order_relaxed);
+    sc.reverbPreDelayMs = s.reverbPreDelayMs.load(std::memory_order_relaxed);
+    sc.reverbMod = s.reverbMod.load(std::memory_order_relaxed);
+    sc.reverbDuckReleaseMs = s.reverbDuckReleaseMs.load(std::memory_order_relaxed);
+    sc.reverbTrails = s.reverbTrails.load(std::memory_order_relaxed);
+    sc.reverb2PreDelayMs = s.reverb2PreDelayMs.load(std::memory_order_relaxed);
+    sc.reverb2Tone = s.reverb2Tone.load(std::memory_order_relaxed);
+    sc.reverb2Mod = s.reverb2Mod.load(std::memory_order_relaxed);
+    sc.reverb2Ducking = s.reverb2Ducking.load(std::memory_order_relaxed);
+    sc.reverb2DuckReleaseMs = s.reverb2DuckReleaseMs.load(std::memory_order_relaxed);
+    sc.reverb2Trails = s.reverb2Trails.load(std::memory_order_relaxed);
 
     return sc;
 }
@@ -168,6 +215,7 @@ void SceneSnapshot::applyToStateGapless(const SceneSnapshot& sc, RigState& s) no
     s.reverbEnabled.store(sc.reverbEnabled, std::memory_order_relaxed);
     s.reverb2Enabled.store(sc.reverb2Enabled, std::memory_order_relaxed);
     s.reverbFreeze.store(sc.reverbFreeze, std::memory_order_relaxed);
+    s.reverb2Freeze.store(sc.reverb2Freeze, std::memory_order_relaxed);
 
     s.transposeSemitones.store(std::clamp(sc.transposeSemitones, -12, 12), std::memory_order_relaxed);
     s.compSustain.store(sc.compSustain, std::memory_order_relaxed);
@@ -243,6 +291,8 @@ void SceneSnapshot::applyToStateGapless(const SceneSnapshot& sc, RigState& s) no
     s.delay2Feedback.store(sc.delay2Feedback, std::memory_order_relaxed);
     s.delay2Mix.store(sc.delay2Mix, std::memory_order_relaxed);
     s.reverbMode.store(sc.reverbMode, std::memory_order_relaxed);
+    s.codex.set(sc.codex);
+    s.codex2.set(sc.codex2);
     s.reverbDecay.store(sc.reverbDecay, std::memory_order_relaxed);
     s.reverbTone.store(sc.reverbTone, std::memory_order_relaxed);
     s.reverbShimmer.store(sc.reverbShimmer, std::memory_order_relaxed);
@@ -251,6 +301,17 @@ void SceneSnapshot::applyToStateGapless(const SceneSnapshot& sc, RigState& s) no
     s.reverb2Mode.store(sc.reverb2Mode, std::memory_order_relaxed);
     s.reverb2Decay.store(sc.reverb2Decay, std::memory_order_relaxed);
     s.reverb2Mix.store(sc.reverb2Mix, std::memory_order_relaxed);
+    s.reverb2Shimmer.store(sc.reverb2Shimmer, std::memory_order_relaxed);
+    s.reverbPreDelayMs.store(sc.reverbPreDelayMs, std::memory_order_relaxed);
+    s.reverbMod.store(sc.reverbMod, std::memory_order_relaxed);
+    s.reverbDuckReleaseMs.store(sc.reverbDuckReleaseMs, std::memory_order_relaxed);
+    s.reverbTrails.store(sc.reverbTrails, std::memory_order_relaxed);
+    s.reverb2PreDelayMs.store(sc.reverb2PreDelayMs, std::memory_order_relaxed);
+    s.reverb2Tone.store(sc.reverb2Tone, std::memory_order_relaxed);
+    s.reverb2Mod.store(sc.reverb2Mod, std::memory_order_relaxed);
+    s.reverb2Ducking.store(sc.reverb2Ducking, std::memory_order_relaxed);
+    s.reverb2DuckReleaseMs.store(sc.reverb2DuckReleaseMs, std::memory_order_relaxed);
+    s.reverb2Trails.store(sc.reverb2Trails, std::memory_order_relaxed);
 }
 
 juce::var SceneSnapshot::toJsonVar() const
@@ -278,6 +339,7 @@ juce::var SceneSnapshot::toJsonVar() const
     o->setProperty("reverbEnabled", reverbEnabled);
     o->setProperty("reverb2Enabled", reverb2Enabled);
     o->setProperty("reverbFreeze", reverbFreeze);
+    o->setProperty("reverb2Freeze", reverb2Freeze);
 
     o->setProperty("transposeSemitones", transposeSemitones);
     o->setProperty("compSustain", compSustain);
@@ -361,6 +423,19 @@ juce::var SceneSnapshot::toJsonVar() const
     o->setProperty("reverb2Mode", reverb2Mode);
     o->setProperty("reverb2Decay", reverb2Decay);
     o->setProperty("reverb2Mix", reverb2Mix);
+    o->setProperty("reverb2Shimmer", reverb2Shimmer);
+    o->setProperty("reverbPreDelayMs", reverbPreDelayMs);
+    o->setProperty("reverbMod", reverbMod);
+    o->setProperty("reverbDuckReleaseMs", reverbDuckReleaseMs);
+    o->setProperty("reverbTrails", reverbTrails);
+    o->setProperty("reverb2PreDelayMs", reverb2PreDelayMs);
+    o->setProperty("reverb2Tone", reverb2Tone);
+    o->setProperty("reverb2Mod", reverb2Mod);
+    o->setProperty("reverb2Ducking", reverb2Ducking);
+    o->setProperty("reverb2DuckReleaseMs", reverb2DuckReleaseMs);
+    o->setProperty("reverb2Trails", reverb2Trails);
+    o->setProperty("codex", encodeCodex(codex));
+    o->setProperty("codex2", encodeCodex(codex2));
 
     return juce::var(o);
 }
@@ -397,6 +472,7 @@ bool SceneSnapshot::fromJsonVar(const juce::var& v, SceneSnapshot& out)
     out.reverbEnabled  = gB("reverbEnabled", true);
     out.reverb2Enabled = gB("reverb2Enabled", false);
     out.reverbFreeze   = gB("reverbFreeze", false);
+    out.reverb2Freeze  = gB("reverb2Freeze", false);
 
     out.transposeSemitones = std::clamp(gI("transposeSemitones", 0), -12, 12);
     out.compSustain        = gF("compSustain", 0.45f);
@@ -463,7 +539,23 @@ bool SceneSnapshot::fromJsonVar(const juce::var& v, SceneSnapshot& out)
     out.delayFeedback      = gF("delayFeedback", 0.42f);
     out.delayMix           = gF("delayMix", 0.30f);
     out.delayDucking       = gF("delayDucking", 0.0f);
-    out.reverbMode         = gI("reverbMode", static_cast<int>(ReverbMode::Hall));
+    out.reverbMode = std::clamp(gI("reverbMode", static_cast<int>(ReverbMode::Hall)), 0, lastReverbMode);
+    out.reverb2Mode = std::clamp(gI("reverb2Mode", static_cast<int>(ReverbMode::Cloud)), 0, lastReverbMode);
+    out.reverb2Decay = gF("reverb2Decay", 0.75f);
+    out.reverb2Mix = gF("reverb2Mix", 0.38f);
+    out.reverb2Shimmer = gF("reverb2Shimmer", 0.30f);
+    out.reverbPreDelayMs = std::clamp(gF("reverbPreDelayMs", 28.0f), 0.0f, 250.0f);
+    out.reverbMod = std::clamp(gF("reverbMod", 0.35f), 0.0f, 1.0f);
+    out.reverbDuckReleaseMs = std::clamp(gF("reverbDuckReleaseMs", 180.0f), 50.0f, 400.0f);
+    out.reverbTrails = gB("reverbTrails", true);
+    out.reverb2PreDelayMs = std::clamp(gF("reverb2PreDelayMs", 35.0f), 0.0f, 250.0f);
+    out.reverb2Tone = std::clamp(gF("reverb2Tone", 0.58f), 0.0f, 1.0f);
+    out.reverb2Mod = std::clamp(gF("reverb2Mod", 0.40f), 0.0f, 1.0f);
+    out.reverb2Ducking = std::clamp(gF("reverb2Ducking", 0.0f), 0.0f, 1.0f);
+    out.reverb2DuckReleaseMs = std::clamp(gF("reverb2DuckReleaseMs", 180.0f), 50.0f, 400.0f);
+    out.reverb2Trails = gB("reverb2Trails", true);
+    out.codex = decodeCodex(o->getProperty("codex"));
+    out.codex2 = decodeCodex(o->getProperty("codex2"));
     out.reverbDecay        = gF("reverbDecay", 0.58f);
     out.reverbTone         = gF("reverbTone", 0.55f);
     out.reverbShimmer      = gF("reverbShimmer", 0.35f);
@@ -515,6 +607,19 @@ void PresetData::ensureDefaultScenesPopulated()
         sc.modMode = modMode; sc.modDepth = modDepth; sc.modMix = modMix;
         sc.delayMode = delayMode; sc.delaySubdiv = delaySubdiv; sc.delayFeedback = delayFeedback;
         sc.delayMix = delayMix; sc.delayDucking = delayDucking;
+        sc.codex = codex; sc.codex2 = codex2;
+        sc.reverbPreDelayMs = reverbPreDelayMs;
+        sc.reverbMod = reverbMod;
+        sc.reverbDuckReleaseMs = reverbDuckReleaseMs;
+        sc.reverbTrails = reverbTrails;
+        sc.reverb2PreDelayMs = reverb2PreDelayMs;
+        sc.reverb2Tone = reverb2Tone;
+        sc.reverb2Mod = reverb2Mod;
+        sc.reverb2Ducking = reverb2Ducking;
+        sc.reverb2DuckReleaseMs = reverb2DuckReleaseMs;
+        sc.reverb2Trails = reverb2Trails;
+        sc.reverb2Enabled = reverb2Enabled; sc.reverb2Mode = reverb2Mode;
+        sc.reverb2Decay = reverb2Decay; sc.reverb2Mix = reverb2Mix; sc.reverb2Shimmer = reverb2Shimmer;
         sc.reverbMode = reverbMode; sc.reverbDecay = reverbDecay; sc.reverbTone = reverbTone;
         sc.reverbShimmer = reverbShimmer; sc.reverbMix = reverbMix; sc.reverbDucking = reverbDucking;
         return sc;
@@ -1308,7 +1413,8 @@ int PresetManager::importBankFromFile(const juce::File& srcJsonFile)
                     if (r.exists) p.cabIrBPath = r.portablePath;
                 }
                 p.isFactory = false;
-                savePatchObject(newIdx, p);
+                if (!savePatchObject(newIdx, p))
+                    return -1;
             }
         }
     }
@@ -1357,7 +1463,7 @@ bool PresetManager::savePreset(const juce::String& name,
                                const ChainTopology* topology,
                                const juce::File& currentNamFileB,
                                const std::array<SceneSnapshot, SceneSnapshot::kNumScenes>* scenesOverride,
-                               int activeSceneIdx)
+                               int activeSceneIdx, const juce::File& overwriteFile)
 {
     auto cleanName = name.trim();
     if (cleanName.isEmpty())
@@ -1372,7 +1478,7 @@ bool PresetManager::savePreset(const juce::String& name,
     else
         preset.ensureDefaultScenesPopulated();
 
-    return savePatchObject(activeBankIndex, preset);
+    return savePatchObject(activeBankIndex, preset, overwriteFile);
 }
 
 bool PresetManager::savePatchObject(int bankIdx, const PresetData& patch, const juce::File& overwriteFile)
@@ -1385,6 +1491,9 @@ bool PresetManager::savePatchObject(int bankIdx, const PresetData& patch, const 
     const auto targetFile = (overwriteFile != juce::File())
         ? overwriteFile
         : dir.getChildFile(sanitizeFileName(patch.name) + ".json");
+    // Only an explicit Save Over may replace a patch in the selected bank.
+    if (targetFile.getParentDirectory() != dir || (overwriteFile == juce::File() && targetFile.exists()))
+        return false;
     const bool ok = targetFile.replaceWithText(juce::JSON::toString(toJsonVar(patch), false));
     scanLibrary();
     return ok;
@@ -1398,18 +1507,22 @@ bool PresetManager::createBlankPatch(int bankIdx, const juce::String& name)
 
 bool PresetManager::renamePatch(int bankIdx, int patchIdx, const juce::String& newName)
 {
-    auto* p = getPatchMutable(bankIdx, patchIdx);
-    if (p == nullptr || newName.trim().isEmpty())
+    const auto* p = getPatch(bankIdx, patchIdx);
+    if (p == nullptr || newName.trim().isEmpty() || !p->file.existsAsFile())
         return false;
 
     const auto oldFile = p->file;
-    p->name      = newName.trim();
-    p->isFactory = false;
+    const auto newFile = oldFile.getSiblingFile(sanitizeFileName(newName) + ".json");
+    if (newFile != oldFile && newFile.exists())
+        return false;
 
-    const auto newFile = banks[static_cast<size_t>(bankIdx)].folder.getChildFile(sanitizeFileName(p->name) + ".json");
-    const bool ok = newFile.replaceWithText(juce::JSON::toString(toJsonVar(*p), false));
-    if (ok && oldFile.existsAsFile() && oldFile != newFile)
-        oldFile.deleteFile();
+    auto renamed = *p;
+    renamed.name = newName.trim();
+    renamed.isFactory = false;
+    if (!newFile.replaceWithText(juce::JSON::toString(toJsonVar(renamed), false)))
+        return false;
+
+    const bool ok = oldFile == newFile || oldFile.deleteFile();
     scanLibrary();
     return ok;
 }
@@ -1419,8 +1532,8 @@ bool PresetManager::deletePatch(int bankIdx, int patchIdx)
     const auto* p = getPatch(bankIdx, patchIdx);
     if (p == nullptr)
         return false;
-    if (p->file.existsAsFile())
-        p->file.deleteFile();
+    if (!p->file.existsAsFile() || !p->file.deleteFile())
+        return false;
     scanLibrary();
     return true;
 }
@@ -1696,6 +1809,8 @@ PresetData PresetManager::captureFromState(const juce::String& name,
 
     p.reverbEnabled       = s.reverbEnabled.load(std::memory_order_relaxed);
     p.reverbMode          = s.reverbMode.load(std::memory_order_relaxed);
+    p.codex = s.codex.read();
+    p.codex2 = s.codex2.read();
     p.reverbPreDelayMs    = s.reverbPreDelayMs.load(std::memory_order_relaxed);
     p.reverbDecay         = s.reverbDecay.load(std::memory_order_relaxed);
     p.reverbTone          = s.reverbTone.load(std::memory_order_relaxed);
@@ -1912,6 +2027,8 @@ void PresetManager::applyToState(const PresetData& p,
 
     s.reverbEnabled.store(p.reverbEnabled, std::memory_order_relaxed);
     s.reverbMode.store(p.reverbMode, std::memory_order_relaxed);
+    s.codex.set(p.codex);
+    s.codex2.set(p.codex2);
     s.reverbPreDelayMs.store(p.reverbPreDelayMs, std::memory_order_relaxed);
     s.reverbDecay.store(p.reverbDecay, std::memory_order_relaxed);
     s.reverbTone.store(p.reverbTone, std::memory_order_relaxed);
@@ -2130,6 +2247,8 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
 
     obj->setProperty("reverbEnabled",       p.reverbEnabled);
     obj->setProperty("reverbMode",          p.reverbMode);
+    obj->setProperty("codex", encodeCodex(p.codex));
+    obj->setProperty("codex2", encodeCodex(p.codex2));
     obj->setProperty("reverbPreDelayMs",    p.reverbPreDelayMs);
     obj->setProperty("reverbDecay",         p.reverbDecay);
     obj->setProperty("reverbTone",          p.reverbTone);
@@ -2360,7 +2479,9 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.delay2Trails        = getB("delay2Trails", true);
 
     out.reverbEnabled       = getB("reverbEnabled", true);
-    out.reverbMode          = std::clamp(getI("reverbMode", static_cast<int>(ReverbMode::Hall)), 0, 5);
+    out.codex = decodeCodex(obj->getProperty("codex"));
+    out.codex2 = decodeCodex(obj->getProperty("codex2"));
+    out.reverbMode          = std::clamp(getI("reverbMode", static_cast<int>(ReverbMode::Hall)), 0, lastReverbMode);
     out.reverbPreDelayMs    = std::clamp(getF("reverbPreDelayMs", 28.0f), 0.0f, 250.0f);
     out.reverbDecay         = getF("reverbDecay", 0.58f);
     out.reverbTone          = getF("reverbTone", 0.55f);
@@ -2373,7 +2494,7 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.reverbTrails        = getB("reverbTrails", true);
 
     out.reverb2Enabled       = getB("reverb2Enabled", false);
-    out.reverb2Mode          = std::clamp(getI("reverb2Mode", static_cast<int>(ReverbMode::Cloud)), 0, 5);
+    out.reverb2Mode          = std::clamp(getI("reverb2Mode", static_cast<int>(ReverbMode::Cloud)), 0, lastReverbMode);
     out.reverb2PreDelayMs    = std::clamp(getF("reverb2PreDelayMs", 35.0f), 0.0f, 250.0f);
     out.reverb2Decay         = getF("reverb2Decay", 0.75f);
     out.reverb2Tone          = getF("reverb2Tone", 0.58f);
@@ -2415,7 +2536,25 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
         {
             const int cnt = std::min(static_cast<int>(arr->size()), SceneSnapshot::kNumScenes);
             for (int i = 0; i < cnt; ++i)
-                SceneSnapshot::fromJsonVar((*arr)[i], out.scenes[static_cast<size_t>(i)]);
+            {
+                auto& sc = out.scenes[static_cast<size_t>(i)];
+                if (SceneSnapshot::fromJsonVar((*arr)[i], sc))
+                {
+                    if (!(*arr)[i].hasProperty("codex")) sc.codex = out.codex;
+                    if (!(*arr)[i].hasProperty("codex2")) sc.codex2 = out.codex2;
+                    if (!(*arr)[i].hasProperty("reverb2Shimmer")) sc.reverb2Shimmer = out.reverb2Shimmer;
+                    if (!(*arr)[i].hasProperty("reverbPreDelayMs")) sc.reverbPreDelayMs = out.reverbPreDelayMs;
+                    if (!(*arr)[i].hasProperty("reverbMod")) sc.reverbMod = out.reverbMod;
+                    if (!(*arr)[i].hasProperty("reverbDuckReleaseMs")) sc.reverbDuckReleaseMs = out.reverbDuckReleaseMs;
+                    if (!(*arr)[i].hasProperty("reverbTrails")) sc.reverbTrails = out.reverbTrails;
+                    if (!(*arr)[i].hasProperty("reverb2PreDelayMs")) sc.reverb2PreDelayMs = out.reverb2PreDelayMs;
+                    if (!(*arr)[i].hasProperty("reverb2Tone")) sc.reverb2Tone = out.reverb2Tone;
+                    if (!(*arr)[i].hasProperty("reverb2Mod")) sc.reverb2Mod = out.reverb2Mod;
+                    if (!(*arr)[i].hasProperty("reverb2Ducking")) sc.reverb2Ducking = out.reverb2Ducking;
+                    if (!(*arr)[i].hasProperty("reverb2DuckReleaseMs")) sc.reverb2DuckReleaseMs = out.reverb2DuckReleaseMs;
+                    if (!(*arr)[i].hasProperty("reverb2Trails")) sc.reverb2Trails = out.reverb2Trails;
+                }
+            }
         }
     }
     out.ensureDefaultScenesPopulated();

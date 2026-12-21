@@ -686,37 +686,25 @@ bool ChainTopology::fromJsonVar(const juce::var& v, ChainTopology& out)
 }
 
 // =============================================================================
-// SignalChainGraph (Lock-Free 4-Slot Ring)
+// SignalChainGraph
 // =============================================================================
-SignalChainGraph::SignalChainGraph()
-{
-    const auto def = ChainTopology::makeDefaultSeries(true);
-    for (auto& s : slots)
-        s = def;
-    publishedGen.store(1u, std::memory_order_release);
-}
-
 void SignalChainGraph::publishTopology(const ChainTopology& newTopology) noexcept
 {
-    const uint32_t nextGen = publishedGen.load(std::memory_order_relaxed) + 1u;
-    slots[nextGen % kNumSlots] = newTopology;
-    publishedGen.store(nextGen, std::memory_order_release);
+    uiTopology = newTopology;
+    slots[writer] = newTopology;
+    // Release the finished write and acquire a slot no longer in use.
+    writer = middle.exchange(writer | pending, std::memory_order_acq_rel) & ~pending;
 }
 
-ChainTopology SignalChainGraph::getCurrentTopology() const noexcept
+bool SignalChainGraph::fetchForAudioThread(ChainTopology& outTopology) noexcept
 {
-    const uint32_t gen = publishedGen.load(std::memory_order_acquire);
-    return slots[gen % kNumSlots];
-}
-
-bool SignalChainGraph::fetchForAudioThread(ChainTopology& outTopology, uint32_t& lastSeenGen) const noexcept
-{
-    const uint32_t gen = publishedGen.load(std::memory_order_acquire);
-    if (gen == lastSeenGen)
+    if ((middle.load(std::memory_order_acquire) & pending) == 0)
         return false;
 
-    outTopology = slots[gen % kNumSlots];
-    lastSeenGen = gen;
+    // Only this thread clears pending. A newer publication before the exchange
+    // simply replaces the pending update. Hold reader until the next exchange.
+    reader = middle.exchange(reader, std::memory_order_acq_rel) & ~pending;
+    outTopology = slots[reader];
     return true;
 }
 

@@ -14,56 +14,56 @@ namespace worship
 namespace PixelPalette
 {
     // Deep Oa Cosmic Space & Dark Emerald Armor Surfaces
-    inline const juce::Colour bgCanvas      { 0xFF08110E }; // Deep Cosmic Oa Obsidian
-    inline const juce::Colour bgHudBar      { 0xFF0C1814 }; // Oa Sector 2814 Command Deck HUD
-    inline const juce::Colour bgSubBar      { 0xFF0A1511 }; // Bank / Patch RPG Bar
-    inline const juce::Colour panelBody     { 0xFF101E19 }; // Dark Emerald Slate Armor
-    inline const juce::Colour panelBodyOff  { 0xFF0C1713 }; // Dimmed Bypassed Emerald Armor
-    inline const juce::Colour panelWell     { 0xFF09130F }; // Recessed Emerald Well (never pure #000)
-    inline const juce::Colour outlineDark   { 0xFF050A08 }; // Crisp 2px Obsidian Pixel Outline
-    inline const juce::Colour bevelLight    { 0xFF1F5A45 }; // Emerald Willpower Inner Bevel
+    inline const juce::Colour bgCanvas      { 0xFF090F12 }; // Deep Cosmic Oa Obsidian
+    inline const juce::Colour bgHudBar      { 0xFF101C20 }; // Oa Sector 2814 Command Deck HUD
+    inline const juce::Colour bgSubBar      { 0xFF10191D }; // Bank / Patch RPG Bar
+    inline const juce::Colour panelBody     { 0xFF162427 }; // Dark Emerald Slate Armor
+    inline const juce::Colour panelBodyOff  { 0xFF121D21 }; // Dimmed Bypassed Emerald Armor
+    inline const juce::Colour panelWell     { 0xFF0E171B }; // Recessed Emerald Well (never pure #000)
+    inline const juce::Colour outlineDark   { 0xFF293B3F }; // Crisp 2px Obsidian Pixel Outline
+    inline const juce::Colour bevelLight    { 0xFF34514D }; // Emerald Willpower Inner Bevel
     inline const juce::Colour bevelShadow   { 0xFF060E0B }; // Bottom/Right Inner Shadow
 
     // Astigmatism-Friendly Anti-Halation Text Palette (Zero neon glare, >= 7:1 contrast!)
     inline const juce::Colour textPrimary   { 0xFFEAF5EF }; // Soft Mint-Alabaster (Titles, Active Values)
     inline const juce::Colour textSecondary { 0xFFBCD4C8 }; // Cool Sage Mist (Knob Labels, Inactive Tabs)
-    inline const juce::Colour textMuted     { 0xFF739183 }; // Slate Pine (Muted/Disabled — still legible!)
+    inline const juce::Colour textMuted     { 0xFF91A9AA }; // Slate Pine (Muted/Disabled — still legible!)
     inline const juce::Colour textDarkInk   { 0xFF07120E }; // Dark Obsidian ink on bright emerald/gold buttons
-    inline const juce::Colour textShadow    { 0xFF050A08 }; // Crisp 1px drop shadow behind light text
-    inline const juce::Colour textGold      { 0xFFFACC15 }; // Solar Gold / RPG Highlight
-    inline const juce::Colour learnGold     { 0xFFFDE047 }; // MIDI Learn Pulsing Solar Gold
+    inline const juce::Colour textShadow    { 0xFF293B3F }; // Crisp 1px drop shadow behind light text
+    inline const juce::Colour textGold      { 0xFFF6CB88 }; // Solar Gold / RPG Highlight
+    inline const juce::Colour learnGold     { 0xFFFFCF8B }; // MIDI Learn Pulsing Solar Gold
 
     // Lantern Emotional Spectrum Accents per Module (Instant 1-Meter Recognition)
-    inline const juce::Colour emeraldWill   { 0xFF22C55E }; // Willpower Emerald Primary
-    inline const juce::Colour emeraldRing   { 0xFF34D399 }; // Power Ring Radiant Emerald
+    inline const juce::Colour emeraldWill   { 0xFF3FD99C }; // Willpower Emerald Primary
+    inline const juce::Colour emeraldRing   { 0xFF66E0B1 }; // Power Ring Radiant Emerald
     inline const juce::Colour emeraldMint   { 0xFF4ADE80 }; // Active Power Ring Aura
-    inline const juce::Colour hopeBlue      { 0xFF38BDF8 }; // Hope Blue (Reverb / Comp)
+    inline const juce::Colour hopeBlue      { 0xFF77DDCB }; // Hope Blue (Reverb / Comp)
 
-    inline const juce::Colour inputCyan     { 0xFF34D399 }; // Willpower Emerald-Mint (Gate / Core HUD)
-    inline const juce::Colour compSkyBlue   { 0xFF38BDF8 }; // Hope Blue (Parallel Comp)
-    inline const juce::Colour pogViolet     { 0xFFA855F7 }; // Compassion Indigo / Violet (POG)
+    inline const juce::Colour inputCyan     { 0xFF66E0B1 }; // Willpower Emerald-Mint (Gate / Core HUD)
+    inline const juce::Colour compSkyBlue   { 0xFF77DDCB }; // Hope Blue (Parallel Comp)
+    inline const juce::Colour pogViolet     { 0xFF8FCAC9 }; // Compassion Indigo / Violet (POG)
     inline const juce::Colour pogPink       { 0xFFE879F9 };
     inline const juce::Colour whammyRed     { 0xFFEF4444 }; // Rage Crimson (Whammy / Clip / REC)
-    inline const juce::Colour whammyGold    { 0xFFFACC15 };
+    inline const juce::Colour whammyGold    { 0xFFF6CB88 };
     inline const juce::Colour wahLime       { 0xFFEC4899 }; // Star Sapphire Magenta (Wah / Auto-Wah)
     inline const juce::Colour wahMagenta    { 0xFFF472B6 };
-    inline const juce::Colour fusionRoyal   { 0xFFA855F7 }; // Compassion Violet (Fusion ODS)
-    inline const juce::Colour ts8Emerald    { 0xFF22C55E }; // Willpower Emerald Ring (TS8)
+    inline const juce::Colour fusionRoyal   { 0xFF8FCAC9 }; // Compassion Violet (Fusion ODS)
+    inline const juce::Colour ts8Emerald    { 0xFF3FD99C }; // Willpower Emerald Ring (TS8)
     inline const juce::Colour ts8Glow       { 0xFF4ADE80 }; // Power Ring Mint Glow
-    inline const juce::Colour bbGold        { 0xFFF59E0B }; // Solar Gold (BB Preamp / Solo Boost)
-    inline const juce::Colour bbRoyalBlue   { 0xFFFACC15 };
-    inline const juce::Colour ampCrimson    { 0xFF10B981 }; // Oa Emerald Amp Command Deck
-    inline const juce::Colour ampTubeAmber  { 0xFFFB923C }; // Classic Warm Tube Filament
-    inline const juce::Colour cabCopper     { 0xFFF97316 }; // Warm Amber / Orange (Dual Cab IR)
+    inline const juce::Colour bbGold        { 0xFFECB977 }; // Solar Gold (BB Preamp / Solo Boost)
+    inline const juce::Colour bbRoyalBlue   { 0xFFF6CB88 };
+    inline const juce::Colour ampCrimson    { 0xFF49D8A1 }; // Oa Emerald Amp Command Deck
+    inline const juce::Colour ampTubeAmber  { 0xFFF4C18B }; // Classic Warm Tube Filament
+    inline const juce::Colour cabCopper     { 0xFFEABD8B }; // Warm Amber / Orange (Dual Cab IR)
     inline const juce::Colour cabSilver     { 0xFFCBD5E1 };
-    inline const juce::Colour modMagenta    { 0xFFA855F7 }; // Compassion Violet (Stereo Mod / MicroPitch)
-    inline const juce::Colour modCyan       { 0xFF38BDF8 };
-    inline const juce::Colour delayTeal     { 0xFF14B8A6 }; // Hope Teal (Stereo Delay)
-    inline const juce::Colour delayNeon     { 0xFF2DD4BF };
-    inline const juce::Colour reverbIndigo  { 0xFF38BDF8 }; // Hope Blue (Stereo Reverb / Cloud / Freeze)
-    inline const juce::Colour reverbStar    { 0xFFFDE047 };
-    inline const juce::Colour padGold       { 0xFFFBBF24 }; // Solar Gold (12-Key Worship Pads)
-    inline const juce::Colour outputEmerald { 0xFF22C55E }; // Willpower Power Battery Output
+    inline const juce::Colour modMagenta    { 0xFF8FCAC9 }; // Compassion Violet (Stereo Mod / MicroPitch)
+    inline const juce::Colour modCyan       { 0xFF77DDCB };
+    inline const juce::Colour delayTeal     { 0xFF5FD4B0 }; // Hope Teal (Stereo Delay)
+    inline const juce::Colour delayNeon     { 0xFF8CEACA };
+    inline const juce::Colour reverbIndigo  { 0xFF77DDCB }; // Hope Blue (Stereo Reverb / Cloud / Freeze)
+    inline const juce::Colour reverbStar    { 0xFFFFCF8B };
+    inline const juce::Colour padGold       { 0xFFF6C884 }; // Solar Gold (12-Key Worship Pads)
+    inline const juce::Colour outputEmerald { 0xFF3FD99C }; // Willpower Power Battery Output
 }
 
 /**
@@ -72,6 +72,52 @@ namespace PixelPalette
  * ALL juce::Image assets are generated ONCE in the constructor so paint() performs
  * ZERO image allocations and blits purely via nearest-neighbor (lowResamplingQuality).
  */
+namespace LanternUI
+{
+inline const juce::Colour mint(0xff68e6b1), gold(0xffffce8b), line(0xff2b4143), muted(0xff9bb4b4);
+
+inline void dial(juce::Graphics& g, juce::Rectangle<float> bounds, float fraction,
+                 juce::Colour accent, bool focused)
+{
+    const float radius = std::max(2.0f, std::min(bounds.getWidth(), bounds.getHeight()) * 0.46f);
+    const float x = bounds.getCentreX(), y = bounds.getCentreY();
+    const float angle = -2.37f + 4.74f * fraction;
+    const float thick = std::clamp(radius * 0.095f, 1.7f, 4.0f);
+    auto arc = [&](float end, juce::Colour colour)
+    {
+        juce::Path p;
+        p.addCentredArc(x, y, radius, radius, 0, -2.37f, end, true);
+        g.setColour(colour);
+        g.strokePath(p, juce::PathStrokeType(thick, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    };
+    arc(2.37f, juce::Colour(0xff354a50));
+    if (fraction > 0.001f) arc(angle, accent);
+    const float r = radius * 0.81f;
+    const auto cap = juce::Rectangle<float>(x-r,y-r,r*2,r*2);
+    g.setColour(juce::Colours::black.withAlpha(0.34f));
+    g.fillEllipse(cap.translated(0,2));
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff394e52), x, y-r, juce::Colour(0xff142126), x, y+r, false));
+    g.fillEllipse(cap);
+    g.setColour(accent.withAlpha(focused ? 0.95f : 0.23f));
+    g.drawEllipse(cap, 1);
+    const float dx = std::sin(angle)*r, dy = -std::cos(angle)*r;
+    g.setColour(juce::Colour(0xffeffff9));
+    g.drawLine(x+dx*0.34f, y+dy*0.34f, x+dx*0.87f, y+dy*0.87f, thick*0.92f);
+}
+
+inline void mark(juce::Graphics& g, juce::Rectangle<float> r)
+{
+    const float x = r.getCentreX(), y = r.getCentreY(), s = r.getWidth()/36.0f;
+    g.setColour(mint);
+    g.drawEllipse(x-15*s,y-15*s,30*s,30*s,2*s);
+    for (int k = -2; k <= 2; ++k)
+    {
+        const float h = (k == 0 ? 9 : (k < 0 ? 6 : 5)) * s / std::max(1,std::abs(k));
+        g.fillRoundedRectangle(x + k*4.3f*s - 1.2f*s,y-h,2.4f*s,2*h,s);
+    }
+}
+}
+
 class PixelArtAssets
 {
 public:

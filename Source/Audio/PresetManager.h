@@ -44,6 +44,7 @@ struct SceneSnapshot
     bool reverbEnabled { true };
     bool reverb2Enabled{ false };
     bool reverbFreeze  { false };
+    bool reverb2Freeze { false };
 
     // Pitch / Comp / Wah / Drives / Solo Boost
     int   transposeSemitones { 0 };
@@ -123,6 +124,7 @@ struct SceneSnapshot
     int   delay2SubdivB      { static_cast<int>(DelaySubdivision::EighthDot) };
     float delay2Feedback     { 0.36f };
     float delay2Mix          { 0.26f };
+    CodexSettings codex, codex2;
     int   reverbMode         { static_cast<int>(ReverbMode::Hall) };
     float reverbDecay        { 0.58f };
     float reverbTone         { 0.55f };
@@ -132,6 +134,17 @@ struct SceneSnapshot
     int   reverb2Mode        { static_cast<int>(ReverbMode::Cloud) };
     float reverb2Decay       { 0.75f };
     float reverb2Mix         { 0.38f };
+    float reverb2Shimmer     { 0.30f };
+    float reverbPreDelayMs { 28.0f };
+    float reverbMod { 0.35f };
+    float reverbDuckReleaseMs { 180.0f };
+    bool  reverbTrails { true };
+    float reverb2PreDelayMs { 35.0f };
+    float reverb2Tone { 0.58f };
+    float reverb2Mod { 0.40f };
+    float reverb2Ducking { 0.0f };
+    float reverb2DuckReleaseMs { 180.0f };
+    bool  reverb2Trails { true };
 
     static SceneSnapshot captureFromState(const RigState& s, const juce::String& sceneName, CtrlColor col) noexcept;
     static void applyToStateGapless(const SceneSnapshot& sc, RigState& s) noexcept;
@@ -340,6 +353,7 @@ struct PresetData
     bool  delay2Trails        { true };
 
     bool  reverbEnabled       { true };
+    CodexSettings codex, codex2;
     int   reverbMode          { static_cast<int>(ReverbMode::Hall) };
     float reverbPreDelayMs    { 28.0f };
     float reverbDecay         { 0.58f };
@@ -435,7 +449,7 @@ public:
                     const ChainTopology* topology = nullptr,
                     const juce::File& currentNamFileB = {},
                     const std::array<SceneSnapshot, SceneSnapshot::kNumScenes>* scenesOverride = nullptr,
-                    int activeSceneIdx = 0);
+                    int activeSceneIdx = 0, const juce::File& overwriteFile = {});
 
     bool savePatchObject(int bankIdx, const PresetData& patch, const juce::File& overwriteFile = {});
     bool createBlankPatch(int bankIdx, const juce::String& name);
