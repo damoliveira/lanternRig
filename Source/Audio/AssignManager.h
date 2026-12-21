@@ -172,6 +172,8 @@ enum class RigParamId : int
     MetroEnabled,
     MetroVolumeDb,
     MetroSwingPercent,
+    PogSub2Oct,
+    PogDetune,
 
     Count
 };

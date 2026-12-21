@@ -173,7 +173,7 @@ juce_add_binary_data(WorshipRigAssets
 )
 
 # ------------------------------------------------------------------------------
-# LanternRig Standalone Application Target (keeps artefact dir for zero data loss!)
+# LanternRig Standalone Application Target
 # ------------------------------------------------------------------------------
 juce_add_gui_app(WorshipRig
     PRODUCT_NAME        "LanternRig"
@@ -182,6 +182,12 @@ juce_add_gui_app(WorshipRig
     ICON_BIG            "${CMAKE_CURRENT_SOURCE_DIR}/Assets/lantern_icon_256.png"
     ICON_SMALL          "${CMAKE_CURRENT_SOURCE_DIR}/Assets/lantern_icon_64.png"
 )
+
+# The portable Windows app resolves user data next to its executable.
+if(WIN32)
+    set_target_properties(WorshipRig PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
 
 juce_generate_juce_header(WorshipRig)
 
@@ -215,6 +221,7 @@ target_sources(WorshipRig PRIVATE
     Source/DSP/TransposeSection.cpp
     Source/DSP/ParallelCompressor.h
     Source/DSP/ParallelCompressor.cpp
+    Source/DSP/PolyOctave.h
     Source/DSP/PitchSection.h
     Source/DSP/PitchSection.cpp
     Source/DSP/WahSection.h
@@ -323,6 +330,9 @@ if(BUILD_TESTING)
     juce_generate_juce_header(LanternRigTests)
     target_sources(LanternRigTests PRIVATE
         Tests/Regression.cpp
+        Source/DSP/CabSection.cpp
+        Source/Audio/CabRouting.h
+        Source/DSP/PitchSection.cpp
         Source/DSP/StereoReverb.cpp
         Source/Audio/SignalChainGraph.cpp
         Source/Audio/PresetManager.cpp
@@ -337,8 +347,8 @@ if(BUILD_TESTING)
         target_compile_options(LanternRigTests PRIVATE /utf-8 /fp:precise)
     endif()
     target_link_libraries(LanternRigTests PRIVATE
-        signalsmith-stretch juce::juce_audio_formats juce::juce_gui_basics juce::juce_recommended_config_flags)
-    foreach(suite IN ITEMS presets topology dsp transitions reverb codex codex-controls)
+        signalsmith-stretch juce::juce_dsp juce::juce_audio_formats juce::juce_gui_basics juce::juce_recommended_config_flags)
+    foreach(suite IN ITEMS presets topology dsp transitions reverb codex codex-controls pog cab)
         add_test(NAME LanternRig.${suite} COMMAND LanternRigTests ${suite})
         set_tests_properties(LanternRig.${suite} PROPERTIES TIMEOUT 30)
     endforeach()

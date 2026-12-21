@@ -272,7 +272,6 @@ private:
     void showAssetStatusToast(const juce::String& message, bool isWarning = false);
     void selectAmpMode(int modeIdx);
     void updateCabBypassButtonVisual();
-    void updateCabTabVisibility();
     void updateWahModeVisibility();
     void updateModSyncVisibility();
     void updateCapoAndStageHudVisuals();
@@ -306,8 +305,6 @@ private:
     void setViewMode(bool showChainEditor);
     void setAllInOneBoardVisible(bool show);
     void openAmpFaceplatePopup(AmpSlotId slot);
-    void handleAmpBQuickButton(bool rightClick);
-    void updateAmpBQuickButtonVisual();
     void promptSavePreset();
     void deleteCurrentPreset();
     void syncUiFromRigState();
@@ -327,7 +324,6 @@ private:
     void registerMidiLearnTargets();
     void browseNamFile();
     void browseIrFile();
-    void browseIrFileB();
     void toggleTuner();
     void toggleReverbFreeze();
     void toggleGlobalMidiLearn();
@@ -453,10 +449,10 @@ private:
     // Section 2A: POG
     juce::ToggleButton pogEnableButton    { "ON" };
     juce::TextButton   pogSwellModeButton { "WET" };
-    juce::Slider       pogDrySlider, pogSubSlider, pogUp1Slider, pogUp2Slider;
-    juce::Label        pogDryLabel,  pogSubLabel,  pogUp1Label,  pogUp2Label;
-    juce::Slider       pogToneSlider, pogAttackSlider;
-    juce::Label        pogToneLabel,  pogAttackLabel;
+    juce::Slider       pogDrySlider, pogSub2Slider, pogSubSlider, pogUp1Slider, pogUp2Slider;
+    juce::Label        pogDryLabel,  pogSub2Label, pogSubLabel,  pogUp1Label,  pogUp2Label;
+    juce::Slider       pogToneSlider, pogDetuneSlider, pogAttackSlider;
+    juce::Label        pogToneLabel,  pogDetuneLabel, pogAttackLabel;
 
     // Section 2B: Whammy
     juce::ToggleButton whammyEnableButton    { "ON" };
@@ -492,7 +488,6 @@ private:
     // Section 4: Amp Command Deck
     juce::ToggleButton ampEnableButton   { "ON" };
     juce::TextButton   ampFaceplateBtn   { "FACE" };
-    juce::TextButton   ampBQuickBtn      { "+AMP B" };
     juce::TextButton   ampTabNam      { "NAM" };
     juce::TextButton   ampTabAc30     { "AC30" };
     juce::TextButton   ampTabFender   { "FEND" };
@@ -503,6 +498,8 @@ private:
     juce::TextButton   namRefreshButton { "REF" };
     juce::Label        namStatusLabel;
     juce::Label        namSrBadgeLabel;
+    juce::TextButton odEdit[2];
+    void syncOdCards();
     juce::ToggleButton namEqButton   { "EQ" };
     juce::ToggleButton namNormButton { "NORM" };
     juce::Slider       namInSlider, namOutSlider, namBassSlider, namMidSlider, namTrebleSlider;
@@ -513,23 +510,15 @@ private:
     juce::Slider       ampGainSlider, ampBassSlider, ampMidSlider, ampTrebleSlider, ampCutPresSlider, ampMasterSlider;
     juce::Label        ampGainLabel,  ampBassLabel,  ampMidLabel,  ampTrebleLabel,  ampCutPresLabel,  ampMasterLabel;
 
-    // Section 5: Dual Cabinet IR Mixer
-    bool               cabViewingSlotB  { false };
+    // Section 5: Cab A
     juce::TextButton   cabBypassButton  { "CAB ON" };
-    juce::TextButton   cabTabAButton    { "IR A" };
-    juce::TextButton   cabTabBButton    { "IR B" };
     juce::ComboBox     cabIrBox;
-    juce::ComboBox     cabIrBBox;
-    juce::TextButton   cabBrowseButton  { "LOAD A" };
-    juce::TextButton   cabBrowseBButton { "LOAD B" };
+    juce::TextButton   cabBrowseButton  { "LOAD IR" };
     juce::TextButton   cabRefreshButton { "REF" };
     juce::TextButton   cabBuiltInButton { "2X12" };
-    juce::TextButton   cabClearBButton  { "CLR B" };
-    juce::TextButton   cabPhaseBButton  { "INV B" };
-    juce::TextButton   cabSpreadButton  { "MONO" };
     juce::Label        cabStatusLabel;
-    juce::Slider       cabLowCutSlider, cabHighCutSlider, cabLevelSlider, cabBlendSlider, cabAlignSlider;
-    juce::Label        cabLowCutLabel,  cabHighCutLabel,  cabLevelLabel,  cabBlendLabel,  cabAlignLabel;
+    juce::Slider       cabLowCutSlider, cabHighCutSlider, cabLevelSlider;
+    juce::Label        cabLowCutLabel,  cabHighCutLabel,  cabLevelLabel;
 
     // Section 6A-0: Stereo Modulation (Neon Magenta)
     juce::ToggleButton modEnableButton { "ON" };

@@ -82,6 +82,7 @@ juce::File AudioEngine::getAudioSettingsFile() const
 void AudioEngine::performPeriodicHousekeeping()
 {
     const int freed = ampSection.collectRetiredModels()
+                    + odNam[0].collectRetiredModels() + odNam[1].collectRetiredModels()
                     + ampSectionB.collectRetiredModels()
                     + backingTrackPlayer.collectRetiredTracks();
     if (freed > 0)
@@ -416,6 +417,7 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
     driveSection.prepare(currentSampleRate, kMaxInternalBlockSize);
     ampSection.prepare(currentSampleRate, kMaxInternalBlockSize);
     ampSectionB.prepare(currentSampleRate, kMaxInternalBlockSize);
+    for (auto& pedal : odNam) pedal.prepare(currentSampleRate, kMaxInternalBlockSize);
     // CRITICAL 64-128 smp ASIO optimization: pass actual host blockSize to CabSection so
     // juce::dsp::Convolution sizes its head FFT to 64/128 smp instead of 4096 smp!
     cabSection.prepare(currentSampleRate, blockSize);
@@ -483,7 +485,7 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
                                    float* bufL,
                                    float* bufR,
                                    bool& isStereo,
-                                   bool separateCabB,
+                                   CabRoute& route,
                                    int numSamples,
                                    uint32_t& executedMask,
                                    bool profileStages,
@@ -526,7 +528,7 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
             case ChainNodeType::AmpB:      return 3; // Amps
             case ChainNodeType::CabA:
             case ChainNodeType::CabB:
-            case ChainNodeType::SoloBoost: return 4; // Dual Cab IR
+            case ChainNodeType::SoloBoost: return 4; // Cab IR
             case ChainNodeType::Delay:
             case ChainNodeType::Delay2:
             case ChainNodeType::Reverb:
@@ -544,7 +546,8 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
         const juce::int64 t0 = profileStages ? juce::Time::getHighResolutionTicks() : 0;
 
         // Zero inter-pedal aliasing optimization when TS8 & BB sit directly adjacent on the same rail!
-        if ((node == ChainNodeType::Ts8 || node == ChainNodeType::Bb) && (idx + 1 < count))
+        if ((node == ChainNodeType::Ts8 || node == ChainNodeType::Bb) && (idx + 1 < count)
+            && state.od1Model.load() != int(OdModel::Nam) && state.od2Model.load() != int(OdModel::Nam))
         {
             const auto nextNode = nodes[idx + 1];
             if ((node == ChainNodeType::Ts8 && nextNode == ChainNodeType::Bb)
@@ -598,44 +601,58 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
 
             case ChainNodeType::Ts8:
                 ensureMono(bufL, bufR, isStereo);
-                driveSection.processSingleTs8(bufL, numSamples, state);
+                if (state.od2Model.load() == int(OdModel::Nam))
+                {
+                    driveSection.markTs8Sleeping();
+                    odNam[1].processOd(bufL, numSamples, state, 1, state.ts8Enabled.load());
+                }
+                else
+                    driveSection.processSingleTs8(bufL, numSamples, state);
                 break;
 
             case ChainNodeType::Bb:
                 ensureMono(bufL, bufR, isStereo);
-                driveSection.processSingleBb(bufL, numSamples, state);
+                if (state.od1Model.load() == int(OdModel::Nam))
+                {
+                    driveSection.markBbSleeping();
+                    odNam[0].processOd(bufL, numSamples, state, 0, state.bbEnabled.load());
+                }
+                else
+                    driveSection.processSingleBb(bufL, numSamples, state);
                 break;
 
             case ChainNodeType::AmpA:
                 ensureMono(bufL, bufR, isStereo);
                 ampSection.process(bufL, numSamples, state);
+                route.visitAmp(state.ampEnabled.load(std::memory_order_relaxed)
+                                && (ampSection.isNamCurrentlyActive() || ampSection.isDspAmpCurrentlyActive()),
+                               ampSection.isFullRigActive());
                 break;
 
             case ChainNodeType::AmpB:
                 ensureMono(bufL, bufR, isStereo);
                 ampSectionB.process(bufL, numSamples, state);
+                route.visitAmp(state.ampBEnabled.load(std::memory_order_relaxed)
+                                && (ampSectionB.isNamCurrentlyActive() || ampSectionB.isDspAmpCurrentlyActive()),
+                               ampSectionB.isFullRigActive());
                 break;
 
             case ChainNodeType::CabA:
-                ensureMono(bufL, bufR, isStereo);
-                if (separateCabB)
-                {
-                    cabSection.processMonoSlotA(bufL, numSamples, state);
-                }
-                else
-                {
-                    // Combined Dual-IR / Stereo Spread mode (when Cab B is not mounted separately)
-                    float* tmpMono = monoBuffer.getWritePointer(0);
-                    juce::FloatVectorOperations::copy(tmpMono, bufL, numSamples);
-                    cabSection.processStereo(tmpMono, bufL, bufR, numSamples, state);
-                    isStereo = true;
-                }
-                break;
-
             case ChainNodeType::CabB:
+            {
+                const bool b = node == ChainNodeType::CabB;
+                (b ? state.cabBAutoBypassed : state.cabAutoBypassed).store(route.fullRig, std::memory_order_relaxed);
+                const bool on = (b ? state.cabBEnabled : state.cabEnabled).load(std::memory_order_relaxed);
+                // Bypassed blocks must never fold a stereo split back to mono.
+                if (route.fullRig || (!on && isStereo))
+                {
+                    cabSection.skipSlot(b);
+                    break;
+                }
                 ensureMono(bufL, bufR, isStereo);
-                cabSection.processMonoSlotB(bufL, numSamples, state);
+                cabSection.processSlot(b, bufL, numSamples, state);
                 break;
+            }
 
             case ChainNodeType::SoloBoost:
                 if (soloBoostSmoothed.isSmoothing() || std::abs(soloBoostSmoothed.getTargetValue() - 1.0f) > 1.0e-5f)
@@ -757,7 +774,8 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     {
         const int chunk = transition.chunkSize(std::min(numSamples - offset, kMaxInternalBlockSize));
         const auto& rtTopology = transition.current();
-        const bool separateCabB = rtTopology.contains(ChainNodeType::CabB);
+        CabRoute route;
+        cabSection.beginBlock();
 
         // Anchored Stage 0: Mono Input Selection (Ch 1 or Ch 2)
         const float* srcIn = nullptr;
@@ -812,7 +830,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
             if (!stage.isParallel)
             {
                 executeChainLane(stage.topNodes.data(), stage.topCount, outL, outR, railAStereo,
-                                 separateCabB, chunk, execMask, profileStages, stageTicks);
+                                 route, chunk, execMask, profileStages, stageTicks);
             }
             else
             {
@@ -824,46 +842,27 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                     juce::FloatVectorOperations::copy(railBR, outL, chunk);
                 bool railBStereo = railAStereo;
 
+                auto topRoute = route.fork();
+                auto bottomRoute = route.fork();
                 executeChainLane(stage.topNodes.data(),    stage.topCount,    outL,   outR,   railAStereo,
-                                 separateCabB, chunk, execMask, profileStages, stageTicks);
+                                 topRoute, chunk, execMask, profileStages, stageTicks);
                 executeChainLane(stage.bottomNodes.data(), stage.bottomCount, railBL, railBR, railBStereo,
-                                 separateCabB, chunk, execMask, profileStages, stageTicks);
+                                 bottomRoute, chunk, execMask, profileStages, stageTicks);
 
                 if (!railAStereo)
                     juce::FloatVectorOperations::copy(outR, outL, chunk);
                 if (!railBStereo)
                     juce::FloatVectorOperations::copy(railBR, railBL, chunk);
 
-                // Detect Amp Split: if only ONE lane has an active Amp (e.g. AmpB bypassed/removed
-                // or Full-Rig NAM on one side with orphaned Cab on the other), center the active amp
-                // to full stereo (L = R) so the guitar never gets stuck on only one side!
-                bool topHasAmpA = false, topHasAmpB = false;
-                bool botHasAmpA = false, botHasAmpB = false;
-                for (int ti = 0; ti < stage.topCount; ++ti)
-                {
-                    if (stage.topNodes[static_cast<size_t>(ti)] == ChainNodeType::AmpA) topHasAmpA = true;
-                    if (stage.topNodes[static_cast<size_t>(ti)] == ChainNodeType::AmpB) topHasAmpB = true;
-                }
-                for (int bi = 0; bi < stage.bottomCount; ++bi)
-                {
-                    if (stage.bottomNodes[static_cast<size_t>(bi)] == ChainNodeType::AmpA) botHasAmpA = true;
-                    if (stage.bottomNodes[static_cast<size_t>(bi)] == ChainNodeType::AmpB) botHasAmpB = true;
-                }
-
-                const bool isAmpSplit   = (topHasAmpA || topHasAmpB || botHasAmpA || botHasAmpB);
-                const bool ampAOn       = state.ampEnabled.load(std::memory_order_relaxed);
-                const bool ampBOn       = state.ampBEnabled.load(std::memory_order_relaxed);
-                const bool topAmpActive = (topHasAmpA && ampAOn) || (topHasAmpB && ampBOn);
-                const bool botAmpActive = (botHasAmpA && ampAOn) || (botHasAmpB && ampBOn);
-
+                const auto mix = route.merge(topRoute, bottomRoute, stage.topCount == 0, stage.bottomCount == 0);
                 float kAL = 0.0f, kAR = 0.0f, kBL = 0.0f, kBR = 0.0f;
-                if (isAmpSplit && topAmpActive && !botAmpActive)
+                if (mix == CabRoute::Mix::top)
                 {
                     // Only Top Amp is active -> center Top lane cleanly to both L & R
                     kAL = 1.0f;
                     kAR = 1.0f;
                 }
-                else if (isAmpSplit && botAmpActive && !topAmpActive)
+                else if (mix == CabRoute::Mix::bottom)
                 {
                     // Only Bottom Amp is active -> center Bottom lane cleanly to both L & R
                     kBL = 1.0f;
@@ -1002,7 +1001,8 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     if (!wasExec(ChainNodeType::Bb))        driveSection.markBbSleeping();
     if (!wasExec(ChainNodeType::AmpA))      ampSection.markSleeping(state);
     if (!wasExec(ChainNodeType::AmpB))      ampSectionB.markSleeping(state);
-    if (!wasExec(ChainNodeType::CabA) && !wasExec(ChainNodeType::CabB)) cabSection.markSleeping();
+    if (!wasExec(ChainNodeType::CabA)) state.cabAutoBypassed.store(false, std::memory_order_relaxed);
+    if (!wasExec(ChainNodeType::CabB)) state.cabBAutoBypassed.store(false, std::memory_order_relaxed);
     if (!wasExec(ChainNodeType::Mod))       stereoMod.markSleeping();
     if (!wasExec(ChainNodeType::Mod2))      stereoMod2.markSleeping();
     if (!wasExec(ChainNodeType::Delay))     stereoDelay.markSleeping(state);
@@ -1015,7 +1015,10 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     if (ampSection.isNamCurrentlyActive() || ampSectionB.isNamCurrentlyActive()) modMask |= ActiveModuleBit::Nam;
     if (ampSection.isDspAmpCurrentlyActive())   modMask |= ActiveModuleBit::DspAmp;
     if (ampSectionB.isNamCurrentlyActive() || ampSectionB.isDspAmpCurrentlyActive()) modMask |= ActiveModuleBit::AmpB;
-    if (driveSection.isCurrentlyActive())       modMask |= ActiveModuleBit::Drives;
+    if (driveSection.isCurrentlyActive()
+        || (wasExec(ChainNodeType::Bb) && state.od1Model.load() == int(OdModel::Nam) && odNam[0].isNamCurrentlyActive())
+        || (wasExec(ChainNodeType::Ts8) && state.od2Model.load() == int(OdModel::Nam) && odNam[1].isNamCurrentlyActive()))
+        modMask |= ActiveModuleBit::Drives;
     if (pitchSection.isPogCurrentlyActive())    modMask |= ActiveModuleBit::Pog;
     if (pitchSection.isWhammyCurrentlyActive()) modMask |= ActiveModuleBit::Whammy;
     if (transposeSection.isCurrentlyActive())   modMask |= ActiveModuleBit::Transpose;

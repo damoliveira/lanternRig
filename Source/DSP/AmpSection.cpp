@@ -1,6 +1,7 @@
 #include "DSP/AmpSection.h"
 #include "NAM/dsp.h"
 #include "NAM/get_dsp.h"
+#include "Audio/CabRouting.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,6 +13,8 @@ namespace worship
 
 struct AmpSection::NamSlot
 {
+    bool includesCab = false;
+    uint64_t generation = 0;
     std::unique_ptr<nam::DSP> dsp;
     double modelSampleRate   { 48000.0 };
     double hostSampleRate    { 48000.0 };
@@ -315,7 +318,8 @@ void AmpSection::loadNamFileAsync(const juce::File& file)
         try
         {
             const std::filesystem::path fsPath(file.getFullPathName().toWideCharPointer());
-            auto dsp = nam::get_dsp(fsPath);
+            nam::dspData config;
+            auto dsp = nam::get_dsp(fsPath, config);
             if (dsp == nullptr)
                 throw std::runtime_error("NAM returned null DSP object");
 
@@ -339,6 +343,12 @@ void AmpSection::loadNamFileAsync(const juce::File& file)
             dsp->Reset(runSr, maxModelFrames);
 
             auto slot = std::make_unique<NamSlot>();
+            const auto gear = config.metadata.find("gear_type");
+            const auto gearType = gear != config.metadata.end() && gear->is_string()
+                ? juce::String(gear->get<std::string>()) : juce::String();
+            slot->includesCab = captureIncludesCab(gearType, file.getFileNameWithoutExtension());
+            slot->generation = gen;
+            const bool fullRig = slot->includesCab;
             slot->modelSampleRate = expectedSr;
             slot->hostSampleRate  = targetHostSr;
             slot->needsResampling = needResamp;
@@ -376,7 +386,7 @@ void AmpSection::loadNamFileAsync(const juce::File& file)
             NamSlot* oldPending = pendingNamSlot.exchange(slot.release(), std::memory_order_acq_rel);
             delete oldPending; // Safe: background loader thread
 
-            const juce::String status = file.getFileNameWithoutExtension();
+            const juce::String status = (fullRig ? juce::String("FULL RIG | ") : juce::String()) + file.getFileNameWithoutExtension();
             {
                 const juce::ScopedLock sl(uiMetaLock);
                 namStatusText = status;
@@ -426,21 +436,57 @@ juce::File AmpSection::getCurrentNamFile() const
     return currentNamFile;
 }
 
-void AmpSection::markSleeping(RigState& state) noexcept
+bool AmpSection::consumePendingModel() noexcept
 {
-    namRunningNow    = false;
-    dspAmpRunningNow = false;
-    // Still consume any pending async NAM load/clear so UI status stays fresh even while removed!
+    bool swapped = false;
     if (clearNamFlag.exchange(false, std::memory_order_acq_rel))
     {
         retireSlotFromAudioThread(activeNamSlot);
         activeNamSlot = nullptr;
+        swapped = true;
     }
     if (auto* incoming = pendingNamSlot.exchange(nullptr, std::memory_order_acq_rel))
     {
-        retireSlotFromAudioThread(activeNamSlot);
-        activeNamSlot = incoming;
+        if (incoming->generation != loadGeneration.load(std::memory_order_acquire))
+            retireSlotFromAudioThread(incoming);
+        else
+        {
+            retireSlotFromAudioThread(activeNamSlot);
+            activeNamSlot = incoming;
+            swapped = true;
+        }
     }
+    if (swapped)
+    {
+        namLowShelf.reset();
+        namMidPeak.reset();
+        namHighShelf.reset();
+    }
+    return swapped;
+}
+
+void AmpSection::processOd(float* samples, int count, RigState& state, int index, bool on) noexcept
+{
+    const bool swapped = consumePendingModel();
+    // A missing or failed import passes dry, never the previous pedal or an amp fallback.
+    const bool ready = activeNamSlot && activeNamSlot->generation == loadGeneration.load(std::memory_order_acquire);
+    if (swapped || !ready) ampBypass.reset(false);
+    ampBypass.setEngaged(on && ready);
+    namRunningNow = !ampBypass.isFullyBypassed();
+    if (!namRunningNow) return;
+    const bool fade = !ampBypass.isFullyEngaged();
+    if (fade) juce::FloatVectorOperations::copy(dryScratch.data(), samples, count);
+    processNamPath(samples, count, state, &state.odNam[index]);
+    if (fade)
+        for (int i = 0; i < count; ++i)
+            samples[i] = dryScratch[i] + ampBypass.getNextWetGain() * (samples[i] - dryScratch[i]);
+}
+
+void AmpSection::markSleeping(RigState& state) noexcept
+{
+    namRunningNow    = false;
+    dspAmpRunningNow = false;
+    consumePendingModel();
     const bool hasModel = (activeNamSlot != nullptr && activeNamSlot->dsp != nullptr);
     if (slotId == AmpSlotId::AmpA)
     {
@@ -456,12 +502,12 @@ void AmpSection::markSleeping(RigState& state) noexcept
     }
 }
 
-void AmpSection::updateNamEqIfNeeded(const RigState& state) noexcept
+void AmpSection::updateNamEqIfNeeded(const RigState& state, const OdNamControls* od) noexcept
 {
     const bool isB = (slotId == AmpSlotId::AmpB);
-    const float b = std::clamp((isB ? state.namBBass : state.namBass).load(std::memory_order_relaxed), 0.0f, 1.0f);
-    const float m = std::clamp((isB ? state.namBMid : state.namMid).load(std::memory_order_relaxed), 0.0f, 1.0f);
-    const float t = std::clamp((isB ? state.namBTreble : state.namTreble).load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const float b = std::clamp((od ? od->bass : (isB ? state.namBBass : state.namBass)).load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const float m = std::clamp((od ? od->mid : (isB ? state.namBMid : state.namMid)).load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const float t = std::clamp((od ? od->treble : (isB ? state.namBTreble : state.namTreble)).load(std::memory_order_relaxed), 0.0f, 1.0f);
 
     if (std::abs(b - lastNamBass) > 1.0e-4f)
     {
@@ -602,14 +648,14 @@ void AmpSection::updateAmpFiltersIfNeeded(AmpMode mode, const RigState& state) n
     }
 }
 
-void AmpSection::processNamPath(float* samples, int numSamples, RigState& state) noexcept
+void AmpSection::processNamPath(float* samples, int numSamples, RigState& state, const OdNamControls* od) noexcept
 {
     const bool isB      = (slotId == AmpSlotId::AmpB);
     const bool hasModel = (activeNamSlot != nullptr && activeNamSlot->dsp != nullptr);
 
-    const float inDb   = std::clamp((isB ? state.namBInputDb  : state.namInputDb).load(std::memory_order_relaxed), -18.0f, 18.0f);
-    const float outDb  = std::clamp((isB ? state.namBOutputDb : state.namOutputDb).load(std::memory_order_relaxed), -24.0f, 24.0f);
-    const bool  normOn = (isB ? state.namBNormalize : state.namNormalize).load(std::memory_order_relaxed);
+    const float inDb   = std::clamp((od ? od->inputDb : (isB ? state.namBInputDb  : state.namInputDb)).load(std::memory_order_relaxed), -18.0f, 18.0f);
+    const float outDb  = std::clamp((od ? od->outputDb : (isB ? state.namBOutputDb : state.namOutputDb)).load(std::memory_order_relaxed), -24.0f, 24.0f);
+    const bool  normOn = !od && (isB ? state.namBNormalize : state.namNormalize).load(std::memory_order_relaxed);
     const float normG  = (hasModel && normOn) ? activeNamSlot->normalizeGain : 1.0f;
 
     namInGain.setTargetValue(juce::Decibels::decibelsToGain(inDb));
@@ -625,8 +671,8 @@ void AmpSection::processNamPath(float* samples, int numSamples, RigState& state)
         samples[i] *= namOutGain.getNextValue();
 
     // Toggleable Post-NAM 3-band EQ (+/- 12 dB) with clickless crossfade
-    namEqBypass.setEngaged((isB ? state.namBEqEnabled : state.namEqEnabled).load(std::memory_order_relaxed));
-    updateNamEqIfNeeded(state);
+    namEqBypass.setEngaged((od ? od->eq : (isB ? state.namBEqEnabled : state.namEqEnabled)).load(std::memory_order_relaxed));
+    updateNamEqIfNeeded(state, od);
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -909,25 +955,17 @@ void AmpSection::processDspAmpPath(float* samples, int numSamples, AmpMode mode,
     postDcBlocker.processBlock(samples, numSamples);
 }
 
+bool AmpSection::isFullRigActive() const noexcept
+{
+    return namRunningNow && activeNamSlot && activeNamSlot->includesCab;
+}
+
 void AmpSection::process(float* monoSamples, int numSamples, RigState& state) noexcept
 {
     if (monoSamples == nullptr || numSamples <= 0)
         return;
 
-    // Always consume pending NAM load/clear atomics lock-free so telemetry stays live even if bypassed
-    bool namSwapped = false;
-    if (clearNamFlag.exchange(false, std::memory_order_acq_rel))
-    {
-        retireSlotFromAudioThread(activeNamSlot);
-        activeNamSlot = nullptr;
-        namSwapped = true;
-    }
-    if (auto* incoming = pendingNamSlot.exchange(nullptr, std::memory_order_acq_rel))
-    {
-        retireSlotFromAudioThread(activeNamSlot);
-        activeNamSlot = incoming;
-        namSwapped = true;
-    }
+    const bool namSwapped = consumePendingModel();
 
     const bool isB      = (slotId == AmpSlotId::AmpB);
     const bool hasModel = (activeNamSlot != nullptr && activeNamSlot->dsp != nullptr);

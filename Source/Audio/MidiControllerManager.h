@@ -93,6 +93,8 @@ enum class MidiTarget : int
     LooperLevel,
     TrackVolume,
     MetronomeVolume,
+    PogSub2,
+    PogDetune,
 
     Count
 };

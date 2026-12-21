@@ -1,4 +1,5 @@
 #pragma once
+#include "Audio/CabRouting.h"
 
 #include <JuceHeader.h>
 #include <vector>
@@ -73,6 +74,7 @@ public:
     ChromaticTuner&        getTuner() noexcept            { return tuner; }
     TransposeSection&      getTransposeSection() noexcept { return transposeSection; }
     PitchSection&          getPitchSection() noexcept     { return pitchSection; }
+    AmpSection& getOdNam(int index) noexcept { return odNam[index]; }
     AmpSection&            getAmpSection() noexcept     { return ampSection; }
     AmpSection&            getAmpSectionB() noexcept    { return ampSectionB; }
     CabSection&            getCabSection() noexcept     { return cabSection; }
@@ -141,7 +143,7 @@ private:
                           float* bufL,
                           float* bufR,
                           bool& isStereo,
-                          bool separateCabB,
+                          CabRoute& route,
                           int numSamples,
                           uint32_t& executedMask,
                           bool profileStages,
@@ -159,6 +161,7 @@ private:
     PitchSection           pitchSection;
     WahSection             wahSection;
     DriveSection           driveSection;
+    AmpSection odNam[2];
     AmpSection             ampSection  { AmpSlotId::AmpA };
     AmpSection             ampSectionB { AmpSlotId::AmpB };
     CabSection             cabSection;

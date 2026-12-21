@@ -316,6 +316,8 @@ private:
             juce::String lastGroup;
             for (int i = 0; i < static_cast<int>(RigParamId::Count); ++i)
             {
+                // Retain legacy parameter IDs for old patches without offering the removed mixer.
+                if (i == int(RigParamId::CabIrBlend) || i == int(RigParamId::CabStereoSpread)) continue;
                 const auto pid = static_cast<RigParamId>(i);
                 const auto grp = AssignManager::getParamGroupName(pid);
                 if (grp != lastGroup)

@@ -326,7 +326,7 @@ private:
             { "Pit/Mod",  rigState.stagePeakPitchMs.load(std::memory_order_relaxed) },
             { "Drives",   rigState.stagePeakDriveMs.load(std::memory_order_relaxed) },
             { "Amps",     rigState.stagePeakAmpMs.load(std::memory_order_relaxed)   },
-            { "Dual Cab", rigState.stagePeakCabMs.load(std::memory_order_relaxed)   },
+            { "Cab IR", rigState.stagePeakCabMs.load(std::memory_order_relaxed)   },
             { "Del/Rev",  rigState.stagePeakAmbMs.load(std::memory_order_relaxed)   }
         }};
 
@@ -453,7 +453,7 @@ private:
             { "Virtual Capo",   ActiveModuleBit::Transpose },
             { "Wah / Env",      ActiveModuleBit::Wah },
             { "Parallel Comp",  ActiveModuleBit::Comp },
-            { "Dual Cab IR",    ActiveModuleBit::DualIr },
+            { "Cab IR",    ActiveModuleBit::DualIr },
             { "Stereo Mod",     ActiveModuleBit::Mod },
             { "Stereo Delay",   ActiveModuleBit::Delay },
             { "FDN Reverb",     ActiveModuleBit::Reverb },

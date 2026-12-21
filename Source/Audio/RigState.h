@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <string>
 
 namespace worship
 {
@@ -10,7 +11,15 @@ namespace worship
 enum class OdModel : int
 {
     Ts8 = 0, // Ibanez TS808 / TS9 Tube Screamer
-    Bb  = 1  // Xotic BB Preamp
+    Bb  = 1, // Xotic BB Preamp
+    Nam = 2
+};
+
+struct OdNamControls
+{
+    std::atomic<float> inputDb {0}, outputDb {0}, bass {0.5f}, mid {0.5f}, treble {0.5f};
+    std::atomic<bool> eq {true};
+    std::string path; // portable UTF-8, message thread only
 };
 
 enum class CompType : int
@@ -326,10 +335,12 @@ struct RigState
     // POG (Polyphonic Octave Generator)
     std::atomic<bool>  pogEnabled      { false };
     std::atomic<float> pogDry          { 1.0f };   // 0.0 .. 1.0 (parallel zero-latency dry)
+    std::atomic<float> pogSub2Oct     { 0.0f };   // -24 st
+    std::atomic<float> pogDetune      { 0.0f };   // opposite drift on upper voices, in cents
     std::atomic<float> pogSubOct       { 0.35f };  // -12 st level (0.0 .. 1.0)
     std::atomic<float> pogOctUp        { 0.55f };  // +12 st level (0.0 .. 1.0)
     std::atomic<float> pogOct2Up       { 0.25f };  // +24 st level (0.0 .. 1.0)
-    std::atomic<float> pogToneHz       { 4500.0f };// 800 .. 14000 Hz 2-pole SVF LPF on wet octaves
+    std::atomic<float> pogToneHz       { 4500.0f };// 800 .. 14000 Hz 2-pole LPF on wet octaves
     std::atomic<float> pogAttackMs     { 0.0f };   // 0 .. 800 ms Slow Attack Swell
     std::atomic<bool>  pogSwellAll     { false };  // false = Wet Only (default), true = All (Dry+Wet)
 
@@ -367,6 +378,7 @@ struct RigState
     std::atomic<bool>  driveOrderBbFirst { true }; // true = OD 1 (BB) -> OD 2 (TS8)
 
     // Independent OD slot circuit models (0 = TS8, 1 = BB)
+    OdNamControls odNam[2];
     std::atomic<int>   od1Model        { static_cast<int>(OdModel::Bb) };
     std::atomic<int>   od2Model        { static_cast<int>(OdModel::Ts8) };
 
@@ -401,7 +413,7 @@ struct RigState
     // NAM Mode controls
     std::atomic<float> namInputDb       { 0.0f };  // -18.0 .. +18.0 dB
     std::atomic<float> namOutputDb      { 0.0f };  // -24.0 .. +24.0 dB
-    std::atomic<bool>  namEqEnabled     { false };
+    std::atomic<bool>  namEqEnabled     { true };
     std::atomic<bool>  namNormalize     { true };
     std::atomic<float> namBass          { 0.5f };  // 0.0 .. 1.0 (-12..+12 dB)
     std::atomic<float> namMid           { 0.5f };  // 0.0 .. 1.0 (-12..+12 dB)
@@ -427,7 +439,7 @@ struct RigState
 
     std::atomic<float> namBInputDb        { 0.0f };  // -18.0 .. +18.0 dB
     std::atomic<float> namBOutputDb       { 0.0f };  // -24.0 .. +24.0 dB
-    std::atomic<bool>  namBEqEnabled      { false };
+    std::atomic<bool>  namBEqEnabled      { true };
     std::atomic<bool>  namBNormalize      { true };
     std::atomic<float> namBBass           { 0.5f };  // 0.0 .. 1.0 (-12..+12 dB)
     std::atomic<float> namBMid            { 0.5f };  // 0.0 .. 1.0 (-12..+12 dB)
@@ -457,15 +469,22 @@ struct RigState
     std::atomic<bool>  cabBEnabled        { true };
 
     // -------------------------------------------------------------------------
-    // Section 5: Dual Cabinet IR Mixer + Built-in 2x12 Alnico Blue + Low/High Cut
+    // Section 5: Independent cab nodes with one IR each
     // -------------------------------------------------------------------------
+    std::atomic<bool>  cabAutoBypassed   { false };  // effective Full Rig route, never a saved setting
+    std::atomic<bool>  cabBAutoBypassed  { false };
+    std::atomic<float> cabBLowCutHz      { 80.0f };
+    std::atomic<float> cabBHighCutHz     { 8500.0f };
+    std::atomic<float> cabBOutputDb      { 12.0f };
     std::atomic<bool>  cabEnabled        { true };
     std::atomic<bool>  cabUseCustomIr    { true };    // Slot A active (.wav IR)
     std::atomic<bool>  cabUseCustomIrB   { true };    // Slot B active (.wav IR)
+    // Legacy patch/assignment values only. No longer read by the audio path.
     std::atomic<float> cabIrBlend        { 0.50f };   // 0.0 (100% A) .. 1.0 (100% B)
     std::atomic<bool>  cabIrBPhaseInvert { false };   // Phase Invert (Ø) on IR B
     std::atomic<float> cabIrBAlignMs     { 0.0f };    // 0.0 .. 5.0 ms micro-align on IR B
     std::atomic<bool>  cabStereoSpread   { false };   // false = Mono Blend, true = Stereo Spread (A=L, B=R)
+    // Cab A
     std::atomic<float> cabLowCutHz       { 80.0f };   // 20 .. 250 Hz
     std::atomic<float> cabHighCutHz      { 8500.0f }; // 3000 .. 18000 Hz
     std::atomic<float> cabOutputDb       { 12.0f };   // -12 .. +12 dB (default max)

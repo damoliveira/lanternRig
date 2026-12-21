@@ -48,8 +48,8 @@ const char* ChainTopology::getNodeShortLabel(ChainNodeType node) noexcept
         case ChainNodeType::Bb:        return "OD: BB";
         case ChainNodeType::AmpA:      return "AMP";
         case ChainNodeType::AmpB:      return "AMP 2";
-        case ChainNodeType::CabA:      return "CAB IR";
-        case ChainNodeType::CabB:      return "CAB 2";
+        case ChainNodeType::CabA:      return "CAB A";
+        case ChainNodeType::CabB:      return "CAB B";
         case ChainNodeType::SoloBoost: return "BOOST";
         case ChainNodeType::Mod:       return "MOD";
         case ChainNodeType::Delay:     return "DELAY";
@@ -74,9 +74,9 @@ const char* ChainTopology::getNodeFullName(ChainNodeType node) noexcept
         case ChainNodeType::Ts8:       return "OD 2 (TS8 / BB)";
         case ChainNodeType::Bb:        return "OD 1 (BB / TS8)";
         case ChainNodeType::AmpA:      return "Amp 1 (NAM / 4x DSP)";
-        case ChainNodeType::AmpB:      return "Amp 2 (Dual Rig)";
-        case ChainNodeType::CabA:      return "Cab IR 1 (Dual Mixer)";
-        case ChainNodeType::CabB:      return "Cab IR 2 (Slot B)";
+        case ChainNodeType::AmpB:      return "Amp B";
+        case ChainNodeType::CabA:      return "Cab A (IR)";
+        case ChainNodeType::CabB:      return "Cab B (IR)";
         case ChainNodeType::SoloBoost: return "Clean Solo Boost";
         case ChainNodeType::Mod:       return "Modulation 1 (Chorus/Phaser/Trem)";
         case ChainNodeType::Delay:     return "Stereo Delay 1";

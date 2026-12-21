@@ -123,7 +123,9 @@ static constexpr ParamMeta kParamTable[] = {
     { RigParamId::TrackLoopAB,    "TrackLoopAB",    "Studio", "Track A-B Loop",   ParamValueKind::Bool,         0.0f,   1.0f,  "",    0 },
     { RigParamId::MetroEnabled,      "MetroEnabled",      "Studio", "Metronome ON",     ParamValueKind::Bool,         0.0f,   1.0f,  "",    0 },
     { RigParamId::MetroVolumeDb,     "MetroVolumeDb",     "Studio", "Metronome Vol",    ParamValueKind::Continuous, -36.0f,   0.0f,  " dB", 1 },
-    { RigParamId::MetroSwingPercent, "MetroSwingPercent", "Studio", "Metronome Swing",  ParamValueKind::Continuous,  50.0f,  67.0f,  "%",   0 }
+    { RigParamId::MetroSwingPercent, "MetroSwingPercent", "Studio", "Metronome Swing",  ParamValueKind::Continuous,  50.0f,  67.0f,  "%",   0 },
+    { RigParamId::PogSub2Oct, "PogSub2Oct", "POG", "POG Sub (-2)", ParamValueKind::Continuous, 0.0f, 100.0f, "%", 0 },
+    { RigParamId::PogDetune, "PogDetune", "POG", "POG Detune", ParamValueKind::Continuous, 0.0f, 15.0f, " ct", 1 }
 };
 
 static_assert(std::size(kParamTable) == static_cast<size_t>(RigParamId::Count),
@@ -508,9 +510,11 @@ float AssignManager::readParamFromState(RigParamId id, const RigState& s) noexce
 
         case RigParamId::PogEnabled:     return s.pogEnabled.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
         case RigParamId::PogDry:         return s.pogDry.load(std::memory_order_relaxed);
+        case RigParamId::PogSub2Oct:      return s.pogSub2Oct.load(std::memory_order_relaxed);
         case RigParamId::PogSubOct:      return s.pogSubOct.load(std::memory_order_relaxed);
         case RigParamId::PogOctUp:       return s.pogOctUp.load(std::memory_order_relaxed);
         case RigParamId::PogOct2Up:      return s.pogOct2Up.load(std::memory_order_relaxed);
+        case RigParamId::PogDetune:      return toNorm(s.pogDetune.load(std::memory_order_relaxed));
         case RigParamId::PogToneHz:      return toNorm(s.pogToneHz.load(std::memory_order_relaxed));
         case RigParamId::PogAttackMs:    return toNorm(s.pogAttackMs.load(std::memory_order_relaxed));
         case RigParamId::PogSwellAll:    return s.pogSwellAll.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
@@ -621,9 +625,11 @@ void AssignManager::writeParamToState(RigParamId id, float v, RigState& s) noexc
 
         case RigParamId::PogEnabled:     s.pogEnabled.store(v >= 0.5f, std::memory_order_relaxed); break;
         case RigParamId::PogDry:         s.pogDry.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
+        case RigParamId::PogSub2Oct:      s.pogSub2Oct.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
         case RigParamId::PogSubOct:      s.pogSubOct.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
         case RigParamId::PogOctUp:       s.pogOctUp.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
         case RigParamId::PogOct2Up:      s.pogOct2Up.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
+        case RigParamId::PogDetune:      s.pogDetune.store(fromNorm(v), std::memory_order_relaxed); break;
         case RigParamId::PogToneHz:      s.pogToneHz.store(fromNorm(v), std::memory_order_relaxed); break;
         case RigParamId::PogAttackMs:    s.pogAttackMs.store(fromNorm(v), std::memory_order_relaxed); break;
         case RigParamId::PogSwellAll:    s.pogSwellAll.store(v >= 0.5f, std::memory_order_relaxed); break;

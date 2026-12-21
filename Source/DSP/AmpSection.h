@@ -60,10 +60,12 @@ public:
 
     /** Unloads current .nam model cleanly (message thread). */
     void clearNamModel();
+    void processOd(float* samples, int count, RigState& state, int index, bool on) noexcept;
 
     /** Called periodically from UI timer to free retired NAM models safely off the RT thread. */
     int collectRetiredModels();
 
+    bool isFullRigActive() const noexcept;
     bool isNamCurrentlyActive() const noexcept    { return namRunningNow; }
     bool isDspAmpCurrentlyActive() const noexcept { return dspAmpRunningNow; }
 
@@ -76,7 +78,8 @@ private:
 
     void retireSlotFromAudioThread(NamSlot* slot) noexcept;
     void reconfigureOversampledRates(int factor) noexcept;
-    void processNamPath(float* samples, int numSamples, RigState& state) noexcept;
+    bool consumePendingModel() noexcept;
+    void processNamPath(float* samples, int numSamples, RigState& state, const OdNamControls* od = nullptr) noexcept;
     void processDspAmpPath(float* samples, int numSamples, AmpMode mode, RigState& state) noexcept;
 
     void processAc30Oversampled(float* os, int osNumSamples,
@@ -94,7 +97,7 @@ private:
                                   bool midBoostOn) noexcept;
 
     void updateAmpFiltersIfNeeded(AmpMode mode, const RigState& state) noexcept;
-    void updateNamEqIfNeeded(const RigState& state) noexcept;
+    void updateNamEqIfNeeded(const RigState& state, const OdNamControls* od) noexcept;
 
     AmpSlotId slotId { AmpSlotId::AmpA };
     double fs { 48000.0 };

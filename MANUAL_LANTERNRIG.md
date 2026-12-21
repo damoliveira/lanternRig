@@ -75,7 +75,7 @@ Na visão **`CHAIN`**, a cadeia não é fixa — você pode **reordenar, adicion
   - `Gate`, `Capo / Transpose`, `Parallel Comp`, `POG`, `Whammy`, `Wah / Env`
   - `TS8 / TS9`, `BB Preamp`, `Solo Boost`
   - **`Amp A` + `Amp B`** (Dual Amp independente!)
-  - **`Cab IR` + `Cab 2`** (Dual Cab separado ou combinado!)
+  - **`Cab A` e `Cab B`** (um IR por bloco)
   - **`Mod 1` + `Mod 2`** (ex.: Chorus em paralelo com Phaser!)
   - **`Delay 1` + `Delay 2`** (dois delays independentes!)
   - **`Reverb 1` + `Reverb 2`** (dois reverbs independentes!)
@@ -84,7 +84,7 @@ Na visão **`CHAIN`**, a cadeia não é fixa — você pode **reordenar, adicion
   - **Arrastar bloco acima/abaixo de outro bloco** (`DROP FOR PARALLEL`): cria um split paralelo instantâneo.
   - **Passar o mouse nos cabos (`+`)**: insere qualquer módulo disponível exatamente naquele ponto.
   - **Clicar no ponto de junção (Merge Dot)**: abre o **Mixer Paralelo** daquele split específico.
-  - **Templates de 1 clique (canto superior direito do canvas):** `+ Add Block`, `Multi-Split` (Chorus || Phaser + Delay || Reverb + Delay 2), `Dual Amp` (Amp A+Cab A || Amp B+Cab B em estéreo) e `Series` (cadeia linear limpa).
+  - Use **+ Add Block** e **Split** para montar dois caminhos manualmente. **Multi-Split** e **Series** aplicam configurações predefinidas à cadeia.
 
 ### Parâmetros do Mixer Paralelo (Merge Junction — por Split)
 | Parâmetro | Faixa | O que faz |
@@ -150,18 +150,18 @@ Compressor paralelo calibrado especificamente para sinal de guitarra (`-36 dBFS`
 ---
 
 ### 4.4 POG (Polyphonic Octave Generator — Worship Edition)
-Inspirado no EHX POG2 / Micro POG. O sinal **`DRY` corre em paralelo com `0.0 ms` de latência**, enquanto as 3 oitavas rodam em instâncias STFT de alta resolução espectral (`2048/512` em Ultra, `1536/384` em Balanced -> separação limpa de acordes e graves sem warble metálico), com *lazy gating* (`0% CPU` quando a voz está em `0%`) e bypass total de latência zero quando todas as oitavas estão zeradas.
+O **Dry** permanece direto. O POG acompanha os harmônicos da guitarra, com janelas maiores para os graves e menores para os agudos. Em 48 kHz, a latência nominal das vozes geradas é de 36 ms nos graves e 20 ms nos agudos. Balanced reduz a quantidade de harmônicos simultâneos.
 
-| Parâmetro | Faixa / Opções | Padrão | Significado |
-| :--- | :--- | :--- | :--- |
-| **`ON`** | `ON / OFF` | `OFF` | Bypass de latência zero (`0.0 ms`, `0% CPU`). |
-| **`DRY`** | `0%` a `100%` | `100%` | Nível da guitarra original (sempre em `0.0 ms`, coerente em fase). |
-| **`SUB` (`-1 Oct`)** | `0%` a `100%` | `35%` | `-12 st` com pré-LPF `3.2 kHz`, **HPF `42 Hz`** (zero lama) e LPF pós-voz `1.8–3.2 kHz`. |
-| **`+1` (`+1 Oct`)** | `0%` a `100%` | `55%` | `+12.04 st` (`+4 cents` detune orgânico POG2) + pré-LPF `6.5 kHz` + SVF LPF dedicado (`Q = 0.65`). |
-| **`+2` (`+2 Oct`)** | `0%` a `100%` | `25%` | `+23.94 st` (`-6 cents`) + pré-LPF anti-aliasing `4.2 kHz` + SVF LPF quente (`Q = 0.62`). |
-| **`TONE`** | `800` a `14000 Hz` | `4500 Hz` | Controla os filtros pós-voz das oitavas sem alterar o Dry. |
-| **`SWELL` (Attack)** | `0` a `800 ms` | `0 ms` | Envelope de ataque lento suavizado (sem cliques em re-trigger e sem zipper ao girar o knob). |
-| **`WET` / `ALL`** | `WET` ou `ALL` | `WET` | Aplica o `SWELL` só nas oitavas (`WET`) ou no sinal inteiro (`ALL`), com soft-limiter de saída. |
+| Controle | Uso |
+| --- | --- |
+| DRY | Nível da guitarra original. |
+| −2 e −1 | Duas e uma oitavas abaixo. Comece com −2 entre 5 e 10% para reforçar o grave. |
+| +1 e +2 | Uma e duas oitavas acima. |
+| TONE | Ajusta o brilho das oitavas entre 800 e 14000 Hz. |
+| DETUNE | De 0 a 15 cents. Sobe +1 e desce +2 na mesma medida. Use zero para oitavas justas. |
+| SWELL | Ataque de 0 a 800 ms. WET mantém a palhetada do Dry. ALL aplica o envelope também à guitarra original. |
+
+Na Chain, selecione o POG e escolha **12 Strings**, **Oct Bass**, **Organ** ou **Cathedral**. Os botões alteram somente os parâmetros do POG e preservam o bypass. Salve a cena ou o patch para guardar seu ajuste.
 
 ---
 
@@ -249,23 +249,22 @@ Tanto `Amp A` quanto `Amp B` (que dorme em `0% CPU` quando não usado) oferecem 
 
 ---
 
-### 4.9 Dual Cabinet IR Mixer (`CAB IR` / `CAB 2`)
-Dois motores simultâneos de convolução particionada não-uniforme **zero-latency** (`NonUniform { 256 }`) com **trim automático de 45 ms** (+ fade cosseno de 5 ms) para CPU mínima em `64 samples` — ou modo `Full IR` opcional. Se `IR A` e `IR B` usarem o mesmo arquivo (ou blend em 0%/100%), o motor duplicado é pulado automaticamente (`0% CPU`).
+### 4.9 Gabinetes na Chain
 
-- **IR Padrão em todos os patches:** `TJ 69MARSH412 GRN 121-545.wav` com `CAB LVL = +12.0 dB`.
-- **Fallback embutido:** se nenhum `.wav` for carregado, entra o **2x12 Alnico Blue** analógico modelado.
+Cada bloco usa **um IR** ou a caixa interna 2x12. Na Board você edita o Cab A. Na Chain clique no próprio Cab A ou Cab B para escolher o WAV, ajustar o volume e os cortes. Um arquivo selecionado para B só toca se o bloco B estiver na Chain.
 
-| Parâmetro | Opções / Faixa | Padrão | Significado |
-| :--- | :--- | :--- | :--- |
-| **`CAB ON`** | `ON / OFF` | `ON` | Desligue se estiver carregando um `.nam` *Full Rig* (que já tem gabinete capturado dentro). |
-| **`IR A` / `IR B` + Dropdown + `Load .wav` + `Ref` + `2x12`/`Clear B`** | `.wav` em `IRs/` ou qualquer pasta | `TJ 69MARSH412...` | Seleciona e troca os Impulse Responses dos Slots A e B (disponível tanto no `BOARD` quanto direto no gabinete do `CHAIN`!). |
-| **`LO CUT`** | `20` a `250 Hz` | `80 Hz` | Corte de sub-graves pós-gabinete para encaixar limpo no PA e no baixo da banda. |
-| **`HI CUT`** | `3000` a `18000 Hz` | `8500 Hz` | Corte de agudos pós-gabinete para remover chiado/fizz digital de alto ganho. |
-| **`CAB LVL`** | `-12.0` a `+12.0 dB` | `+12.0 dB` | Nível de saída do bloco de gabinete. |
-| **`IR A/B` (Blend)** | `0%` (100% A) a `100%` (100% B) | `50%` | Mistura equal-power entre os dois microfones/gabinetes. |
-| **`ALIGN`** | `0.00` a `5.00 ms` | `0.00 ms` | Micro-atraso fracionário no IR B para alinhar fase entre dois IRs gravados em distâncias diferentes. |
-| **`Inv B (Ø)`** | `ON / OFF` | `OFF` | Inverte a fase (180°) do Slot B. |
-| **`Stereo Spread`** | `MONO` / `STEREO` | `MONO` | `MONO` = mistura A+B ao centro; `STEREO` = envia IR A para a Esquerda e IR B para a Direita (largura estéreo massiva). |
+Para combinar dois amps ou dois IRs, use **Split** e coloque os blocos em caminhos separados. Ajuste o balanço, o panorama, o nível e a fase em Merge. Excluir um amp mantém os demais blocos. Patches antigos que misturavam dois IRs dentro de um Cab passam a usar apenas o IR do bloco. Para ouvir o segundo, adicione o Cab B.
+
+**Full Rig** — Quando o NAM ativo declara `gear_type: amp_cab`, o Cab seguinte no mesmo caminho entra em bypass automático. O botão indica FULL RIG ou AUTO. Ao voltar para um modelo só de amp, o ajuste manual de bypass volta a valer. Sem identificação de tipo, nomes com “Full Rig” também são reconhecidos. Para outras capturas sem identificação, desligue o Cab manualmente.
+
+Em uma combinação de Full Rig e amp sem caixa, coloque o Cab **antes do Merge**, no caminho do amp sem caixa. Um Cab comum depois do Merge processa a soma quando apenas uma das duas vias é Full Rig.
+
+| Parâmetro | Faixa | Padrão | Uso |
+| --- | --- | --- | --- |
+| **CAB ON** | ON / OFF | ON | Ativa o bloco selecionado. |
+| **LO CUT** | 20 a 250 Hz | 80 Hz | Corte de graves. |
+| **HI CUT** | 3000 a 18000 Hz | 8500 Hz | Corte de agudos. |
+| **CAB LVL** | −12 a +12 dB | +12 dB | Nível independente por bloco. |
 | **`Full IR`** | `45ms Trim` / `Full` | `45ms Trim` | `45ms Trim` mantém 99,9% do timbre com CPU mínima; `Full` carrega caudas longas de sala do arquivo `.wav`. |
 
 ---
