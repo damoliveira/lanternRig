@@ -51,10 +51,14 @@ struct SceneSnapshot
     float compSustain        { 0.45f };
     float compBlend          { 0.65f };
     float pogDry             { 1.0f };
+    float pogSub2Oct         { 0.0f };
+    float pogDetune          { 0.0f };
     float pogSubOct          { 0.35f };
     float pogOctUp           { 0.55f };
     float pogOct2Up          { 0.25f };
     float pogAttackMs        { 0.0f };
+    float pogToneHz          { 0.0f }; // zero means a legacy scene inherits patch tone and routing
+    bool  pogSwellAll        { false };
     int   whammyMode         { 0 };
     float whammyPosition     { 0.0f };
     float whammyMix          { 1.0f };
@@ -185,6 +189,8 @@ struct PresetData
     // Section 2: POG & Whammy
     bool  pogEnabled      { false };
     float pogDry          { 1.0f };
+    float pogSub2Oct      { 0.0f };
+    float pogDetune       { 0.0f };
     float pogSubOct       { 0.35f };
     float pogOctUp        { 0.55f };
     float pogOct2Up       { 0.25f };
@@ -284,7 +290,7 @@ struct PresetData
     float mergeLevelBDb      { 0.0f };
     bool  mergePhaseInvertB  { false };
 
-    // Section 5: Dual Cab IR Mixer (Slot A & Independent Slot B)
+    // Section 5: Independent Cab A and Cab B
     bool  cabEnabled        { true };
     bool  cabBEnabled       { true };
     bool  cabUseCustomIr    { true };
@@ -296,6 +302,9 @@ struct PresetData
     float cabLowCutHz       { 80.0f };
     float cabHighCutHz      { 8500.0f };
     float cabOutputDb       { 12.0f };
+    float cabBLowCutHz      { 80.0f };
+    float cabBHighCutHz     { 8500.0f };
+    float cabBOutputDb      { 12.0f };
     juce::String cabIrPath;
     juce::String cabIrBPath;
 

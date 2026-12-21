@@ -1,4 +1,5 @@
 #pragma once
+#include "Audio/CabRouting.h"
 
 #include <JuceHeader.h>
 #include <vector>
@@ -141,7 +142,7 @@ private:
                           float* bufL,
                           float* bufR,
                           bool& isStereo,
-                          bool separateCabB,
+                          CabRoute& route,
                           int numSamples,
                           uint32_t& executedMask,
                           bool profileStages,

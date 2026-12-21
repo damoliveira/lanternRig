@@ -566,6 +566,8 @@ void MidiControllerManager::applyContinuousTarget(MidiTarget target, float norm0
         case MidiTarget::MasterVolume:  state.masterVolumeDb.store(-60.0f + n * 72.0f, std::memory_order_relaxed); break;
         case MidiTarget::InputTrim:     state.inputGainDb.store(-12.0f + n * 36.0f, std::memory_order_relaxed); break;
         case MidiTarget::PogDry:        state.pogDry.store(n, std::memory_order_relaxed); break;
+        case MidiTarget::PogSub2:        state.pogSub2Oct.store(n, std::memory_order_relaxed); break;
+        case MidiTarget::PogDetune:        state.pogDetune.store(n * 15.0f, std::memory_order_relaxed); break;
         case MidiTarget::PogSub:        state.pogSubOct.store(n, std::memory_order_relaxed); break;
         case MidiTarget::PogUp1:        state.pogOctUp.store(n, std::memory_order_relaxed); break;
         case MidiTarget::PogUp2:        state.pogOct2Up.store(n, std::memory_order_relaxed); break;
@@ -865,6 +867,8 @@ juce::String MidiControllerManager::getTargetDisplayName(MidiTarget target)
         case MidiTarget::MasterVolume:          return "Master Volume";
         case MidiTarget::InputTrim:             return "Input Trim";
         case MidiTarget::PogDry:                return "POG Dry";
+        case MidiTarget::PogSub2:                return "POG -2 Oct";
+        case MidiTarget::PogDetune:                return "POG Detune";
         case MidiTarget::PogSub:                return "POG Sub Oct";
         case MidiTarget::PogUp1:                return "POG +1 Oct";
         case MidiTarget::PogUp2:                return "POG +2 Oct";
@@ -948,6 +952,8 @@ juce::String MidiControllerManager::getTargetKey(MidiTarget target)
         case MidiTarget::MasterVolume:          return "MasterVolume";
         case MidiTarget::InputTrim:             return "InputTrim";
         case MidiTarget::PogDry:                return "PogDry";
+        case MidiTarget::PogSub2:                return "PogSub2";
+        case MidiTarget::PogDetune:                return "PogDetune";
         case MidiTarget::PogSub:                return "PogSub";
         case MidiTarget::PogUp1:                return "PogUp1";
         case MidiTarget::PogUp2:                return "PogUp2";

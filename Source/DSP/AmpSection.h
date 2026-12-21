@@ -64,6 +64,7 @@ public:
     /** Called periodically from UI timer to free retired NAM models safely off the RT thread. */
     int collectRetiredModels();
 
+    bool isFullRigActive() const noexcept;
     bool isNamCurrentlyActive() const noexcept    { return namRunningNow; }
     bool isDspAmpCurrentlyActive() const noexcept { return dspAmpRunningNow; }
 

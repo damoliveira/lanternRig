@@ -1,6 +1,7 @@
 #include "DSP/AmpSection.h"
 #include "NAM/dsp.h"
 #include "NAM/get_dsp.h"
+#include "Audio/CabRouting.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,6 +13,8 @@ namespace worship
 
 struct AmpSection::NamSlot
 {
+    bool includesCab = false;
+    uint64_t generation = 0;
     std::unique_ptr<nam::DSP> dsp;
     double modelSampleRate   { 48000.0 };
     double hostSampleRate    { 48000.0 };
@@ -315,7 +318,8 @@ void AmpSection::loadNamFileAsync(const juce::File& file)
         try
         {
             const std::filesystem::path fsPath(file.getFullPathName().toWideCharPointer());
-            auto dsp = nam::get_dsp(fsPath);
+            nam::dspData config;
+            auto dsp = nam::get_dsp(fsPath, config);
             if (dsp == nullptr)
                 throw std::runtime_error("NAM returned null DSP object");
 
@@ -339,6 +343,12 @@ void AmpSection::loadNamFileAsync(const juce::File& file)
             dsp->Reset(runSr, maxModelFrames);
 
             auto slot = std::make_unique<NamSlot>();
+            const auto gear = config.metadata.find("gear_type");
+            const auto gearType = gear != config.metadata.end() && gear->is_string()
+                ? juce::String(gear->get<std::string>()) : juce::String();
+            slot->includesCab = captureIncludesCab(gearType, file.getFileNameWithoutExtension());
+            slot->generation = gen;
+            const bool fullRig = slot->includesCab;
             slot->modelSampleRate = expectedSr;
             slot->hostSampleRate  = targetHostSr;
             slot->needsResampling = needResamp;
@@ -376,7 +386,7 @@ void AmpSection::loadNamFileAsync(const juce::File& file)
             NamSlot* oldPending = pendingNamSlot.exchange(slot.release(), std::memory_order_acq_rel);
             delete oldPending; // Safe: background loader thread
 
-            const juce::String status = file.getFileNameWithoutExtension();
+            const juce::String status = (fullRig ? juce::String("FULL RIG | ") : juce::String()) + file.getFileNameWithoutExtension();
             {
                 const juce::ScopedLock sl(uiMetaLock);
                 namStatusText = status;
@@ -438,8 +448,13 @@ void AmpSection::markSleeping(RigState& state) noexcept
     }
     if (auto* incoming = pendingNamSlot.exchange(nullptr, std::memory_order_acq_rel))
     {
-        retireSlotFromAudioThread(activeNamSlot);
-        activeNamSlot = incoming;
+        if (incoming->generation != loadGeneration.load(std::memory_order_acquire))
+            retireSlotFromAudioThread(incoming);
+        else
+        {
+            retireSlotFromAudioThread(activeNamSlot);
+            activeNamSlot = incoming;
+        }
     }
     const bool hasModel = (activeNamSlot != nullptr && activeNamSlot->dsp != nullptr);
     if (slotId == AmpSlotId::AmpA)
@@ -909,6 +924,11 @@ void AmpSection::processDspAmpPath(float* samples, int numSamples, AmpMode mode,
     postDcBlocker.processBlock(samples, numSamples);
 }
 
+bool AmpSection::isFullRigActive() const noexcept
+{
+    return namRunningNow && activeNamSlot && activeNamSlot->includesCab;
+}
+
 void AmpSection::process(float* monoSamples, int numSamples, RigState& state) noexcept
 {
     if (monoSamples == nullptr || numSamples <= 0)
@@ -924,9 +944,14 @@ void AmpSection::process(float* monoSamples, int numSamples, RigState& state) no
     }
     if (auto* incoming = pendingNamSlot.exchange(nullptr, std::memory_order_acq_rel))
     {
-        retireSlotFromAudioThread(activeNamSlot);
-        activeNamSlot = incoming;
-        namSwapped = true;
+        if (incoming->generation != loadGeneration.load(std::memory_order_acquire))
+            retireSlotFromAudioThread(incoming);
+        else
+        {
+            retireSlotFromAudioThread(activeNamSlot);
+            activeNamSlot = incoming;
+            namSwapped = true;
+        }
     }
 
     const bool isB      = (slotId == AmpSlotId::AmpB);

@@ -215,6 +215,7 @@ target_sources(WorshipRig PRIVATE
     Source/DSP/TransposeSection.cpp
     Source/DSP/ParallelCompressor.h
     Source/DSP/ParallelCompressor.cpp
+    Source/DSP/PolyOctave.h
     Source/DSP/PitchSection.h
     Source/DSP/PitchSection.cpp
     Source/DSP/WahSection.h
@@ -323,6 +324,9 @@ if(BUILD_TESTING)
     juce_generate_juce_header(LanternRigTests)
     target_sources(LanternRigTests PRIVATE
         Tests/Regression.cpp
+        Source/DSP/CabSection.cpp
+        Source/Audio/CabRouting.h
+        Source/DSP/PitchSection.cpp
         Source/DSP/StereoReverb.cpp
         Source/Audio/SignalChainGraph.cpp
         Source/Audio/PresetManager.cpp
@@ -337,8 +341,8 @@ if(BUILD_TESTING)
         target_compile_options(LanternRigTests PRIVATE /utf-8 /fp:precise)
     endif()
     target_link_libraries(LanternRigTests PRIVATE
-        signalsmith-stretch juce::juce_audio_formats juce::juce_gui_basics juce::juce_recommended_config_flags)
-    foreach(suite IN ITEMS presets topology dsp transitions reverb codex codex-controls)
+        signalsmith-stretch juce::juce_dsp juce::juce_audio_formats juce::juce_gui_basics juce::juce_recommended_config_flags)
+    foreach(suite IN ITEMS presets topology dsp transitions reverb codex codex-controls pog cab)
         add_test(NAME LanternRig.${suite} COMMAND LanternRigTests ${suite})
         set_tests_properties(LanternRig.${suite} PROPERTIES TIMEOUT 30)
     endforeach()

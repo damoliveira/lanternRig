@@ -99,10 +99,14 @@ SceneSnapshot SceneSnapshot::captureFromState(const RigState& s, const juce::Str
     sc.compSustain        = s.compSustain.load(std::memory_order_relaxed);
     sc.compBlend          = s.compBlend.load(std::memory_order_relaxed);
     sc.pogDry             = s.pogDry.load(std::memory_order_relaxed);
+    sc.pogSub2Oct          = s.pogSub2Oct.load(std::memory_order_relaxed);
+    sc.pogDetune          = s.pogDetune.load(std::memory_order_relaxed);
     sc.pogSubOct          = s.pogSubOct.load(std::memory_order_relaxed);
     sc.pogOctUp           = s.pogOctUp.load(std::memory_order_relaxed);
     sc.pogOct2Up          = s.pogOct2Up.load(std::memory_order_relaxed);
     sc.pogAttackMs        = s.pogAttackMs.load(std::memory_order_relaxed);
+    sc.pogToneHz          = s.pogToneHz.load(std::memory_order_relaxed);
+    sc.pogSwellAll        = s.pogSwellAll.load(std::memory_order_relaxed);
     sc.whammyMode         = s.whammyMode.load(std::memory_order_relaxed);
     sc.whammyPosition     = s.whammyPosition.load(std::memory_order_relaxed);
     sc.whammyMix          = s.whammyMix.load(std::memory_order_relaxed);
@@ -221,10 +225,17 @@ void SceneSnapshot::applyToStateGapless(const SceneSnapshot& sc, RigState& s) no
     s.compSustain.store(sc.compSustain, std::memory_order_relaxed);
     s.compBlend.store(sc.compBlend, std::memory_order_relaxed);
     s.pogDry.store(sc.pogDry, std::memory_order_relaxed);
+    s.pogSub2Oct.store(sc.pogSub2Oct, std::memory_order_relaxed);
+    s.pogDetune.store(sc.pogDetune, std::memory_order_relaxed);
     s.pogSubOct.store(sc.pogSubOct, std::memory_order_relaxed);
     s.pogOctUp.store(sc.pogOctUp, std::memory_order_relaxed);
     s.pogOct2Up.store(sc.pogOct2Up, std::memory_order_relaxed);
     s.pogAttackMs.store(sc.pogAttackMs, std::memory_order_relaxed);
+    if (sc.pogToneHz > 0)
+    {
+        s.pogToneHz.store(sc.pogToneHz, std::memory_order_relaxed);
+        s.pogSwellAll.store(sc.pogSwellAll, std::memory_order_relaxed);
+    }
     s.whammyMode.store(sc.whammyMode, std::memory_order_relaxed);
     s.whammyPosition.store(sc.whammyPosition, std::memory_order_relaxed);
     s.whammyMix.store(sc.whammyMix, std::memory_order_relaxed);
@@ -345,10 +356,14 @@ juce::var SceneSnapshot::toJsonVar() const
     o->setProperty("compSustain", compSustain);
     o->setProperty("compBlend", compBlend);
     o->setProperty("pogDry", pogDry);
+    o->setProperty("pogSub2Oct", pogSub2Oct);
+    o->setProperty("pogDetune", pogDetune);
     o->setProperty("pogSubOct", pogSubOct);
     o->setProperty("pogOctUp", pogOctUp);
     o->setProperty("pogOct2Up", pogOct2Up);
     o->setProperty("pogAttackMs", pogAttackMs);
+    o->setProperty("pogToneHz", pogToneHz);
+    o->setProperty("pogSwellAll", pogSwellAll);
     o->setProperty("whammyMode", whammyMode);
     o->setProperty("whammyPosition", whammyPosition);
     o->setProperty("whammyMix", whammyMix);
@@ -478,10 +493,14 @@ bool SceneSnapshot::fromJsonVar(const juce::var& v, SceneSnapshot& out)
     out.compSustain        = gF("compSustain", 0.45f);
     out.compBlend          = gF("compBlend", 0.65f);
     out.pogDry             = gF("pogDry", 1.0f);
+    out.pogSub2Oct          = gF("pogSub2Oct", 0.0f);
+    out.pogDetune          = gF("pogDetune", 0.0f);
     out.pogSubOct          = gF("pogSubOct", 0.35f);
     out.pogOctUp           = gF("pogOctUp", 0.55f);
     out.pogOct2Up          = gF("pogOct2Up", 0.25f);
     out.pogAttackMs        = gF("pogAttackMs", 0.0f);
+    out.pogToneHz          = gF("pogToneHz", 0.0f);
+    out.pogSwellAll        = gB("pogSwellAll", false);
     out.whammyMode         = gI("whammyMode", 0);
     out.whammyPosition     = gF("whammyPosition", 0.0f);
     out.whammyMix          = gF("whammyMix", 1.0f);
@@ -588,6 +607,8 @@ void PresetData::ensureDefaultScenesPopulated()
         sc.reverbFreeze = false;
         sc.transposeSemitones = transposeSemitones;
         sc.compSustain = compSustain; sc.compBlend = compBlend;
+        sc.pogToneHz = pogToneHz; sc.pogSwellAll = pogSwellAll;
+        sc.pogSub2Oct = pogSub2Oct; sc.pogDetune = pogDetune;
         sc.pogDry = pogDry; sc.pogSubOct = pogSubOct; sc.pogOctUp = pogOctUp; sc.pogOct2Up = pogOct2Up; sc.pogAttackMs = pogAttackMs;
         sc.whammyMode = whammyMode; sc.whammyPosition = whammyPosition; sc.whammyMix = whammyMix;
         sc.wahMode = wahMode; sc.wahPosition = wahPosition; sc.wahMix = wahMix;
@@ -1644,6 +1665,8 @@ PresetData PresetManager::captureFromState(const juce::String& name,
 
     p.pogEnabled       = s.pogEnabled.load(std::memory_order_relaxed);
     p.pogDry           = s.pogDry.load(std::memory_order_relaxed);
+    p.pogSub2Oct        = s.pogSub2Oct.load(std::memory_order_relaxed);
+    p.pogDetune        = s.pogDetune.load(std::memory_order_relaxed);
     p.pogSubOct        = s.pogSubOct.load(std::memory_order_relaxed);
     p.pogOctUp         = s.pogOctUp.load(std::memory_order_relaxed);
     p.pogOct2Up        = s.pogOct2Up.load(std::memory_order_relaxed);
@@ -1749,8 +1772,11 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.cabIrBAlignMs     = s.cabIrBAlignMs.load(std::memory_order_relaxed);
     p.cabStereoSpread   = s.cabStereoSpread.load(std::memory_order_relaxed);
     p.cabLowCutHz       = s.cabLowCutHz.load(std::memory_order_relaxed);
+    p.cabBLowCutHz       = s.cabBLowCutHz.load(std::memory_order_relaxed);
     p.cabHighCutHz      = s.cabHighCutHz.load(std::memory_order_relaxed);
+    p.cabBHighCutHz      = s.cabBHighCutHz.load(std::memory_order_relaxed);
     p.cabOutputDb       = s.cabOutputDb.load(std::memory_order_relaxed);
+    p.cabBOutputDb       = s.cabBOutputDb.load(std::memory_order_relaxed);
     if (irFile.existsAsFile())
         p.cabIrPath = AssetLibrary::toPortablePath(irFile);
     if (irFileB.existsAsFile())
@@ -1870,6 +1896,8 @@ void PresetManager::applyToState(const PresetData& p,
 
     s.pogEnabled.store(p.pogEnabled, std::memory_order_relaxed);
     s.pogDry.store(p.pogDry, std::memory_order_relaxed);
+    s.pogSub2Oct.store(p.pogSub2Oct, std::memory_order_relaxed);
+    s.pogDetune.store(p.pogDetune, std::memory_order_relaxed);
     s.pogSubOct.store(p.pogSubOct, std::memory_order_relaxed);
     s.pogOctUp.store(p.pogOctUp, std::memory_order_relaxed);
     s.pogOct2Up.store(p.pogOct2Up, std::memory_order_relaxed);
@@ -1971,8 +1999,11 @@ void PresetManager::applyToState(const PresetData& p,
     s.cabIrBAlignMs.store(p.cabIrBAlignMs, std::memory_order_relaxed);
     s.cabStereoSpread.store(p.cabStereoSpread, std::memory_order_relaxed);
     s.cabLowCutHz.store(p.cabLowCutHz, std::memory_order_relaxed);
+    s.cabBLowCutHz.store(p.cabBLowCutHz, std::memory_order_relaxed);
     s.cabHighCutHz.store(p.cabHighCutHz, std::memory_order_relaxed);
+    s.cabBHighCutHz.store(p.cabBHighCutHz, std::memory_order_relaxed);
     s.cabOutputDb.store(p.cabOutputDb, std::memory_order_relaxed);
+    s.cabBOutputDb.store(p.cabBOutputDb, std::memory_order_relaxed);
 
     s.modEnabled.store(p.modEnabled, std::memory_order_relaxed);
     s.modMode.store(p.modMode, std::memory_order_relaxed);
@@ -2088,6 +2119,8 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
 
     obj->setProperty("pogEnabled",        p.pogEnabled);
     obj->setProperty("pogDry",            p.pogDry);
+    obj->setProperty("pogSub2Oct",         p.pogSub2Oct);
+    obj->setProperty("pogDetune",         p.pogDetune);
     obj->setProperty("pogSubOct",         p.pogSubOct);
     obj->setProperty("pogOctUp",          p.pogOctUp);
     obj->setProperty("pogOct2Up",         p.pogOct2Up);
@@ -2189,8 +2222,11 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("cabIrBAlignMs",     p.cabIrBAlignMs);
     obj->setProperty("cabStereoSpread",   p.cabStereoSpread);
     obj->setProperty("cabLowCutHz",       p.cabLowCutHz);
+    obj->setProperty("cabBLowCutHz",       p.cabBLowCutHz);
     obj->setProperty("cabHighCutHz",      p.cabHighCutHz);
+    obj->setProperty("cabBHighCutHz",      p.cabBHighCutHz);
     obj->setProperty("cabOutputDb",       p.cabOutputDb);
+    obj->setProperty("cabBOutputDb",       p.cabBOutputDb);
     obj->setProperty("cabIrPath",         p.cabIrPath);
     obj->setProperty("cabIrBPath",        p.cabIrBPath);
 
@@ -2321,6 +2357,8 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
 
     out.pogEnabled        = getB("pogEnabled", false);
     out.pogDry            = getF("pogDry", 1.0f);
+    out.pogSub2Oct         = getF("pogSub2Oct", 0.0f);
+    out.pogDetune         = getF("pogDetune", 0.0f);
     out.pogSubOct         = getF("pogSubOct", 0.35f);
     out.pogOctUp          = getF("pogOctUp", 0.55f);
     out.pogOct2Up         = getF("pogOct2Up", 0.25f);
@@ -2422,8 +2460,11 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.cabIrBAlignMs     = getF("cabIrBAlignMs", 0.0f);
     out.cabStereoSpread   = getB("cabStereoSpread", false);
     out.cabLowCutHz       = getF("cabLowCutHz", 80.0f);
+    out.cabBLowCutHz       = getF("cabBLowCutHz", out.cabLowCutHz);
     out.cabHighCutHz      = getF("cabHighCutHz", 8500.0f);
+    out.cabBHighCutHz      = getF("cabBHighCutHz", out.cabHighCutHz);
     out.cabOutputDb       = getF("cabOutputDb", kDefaultCabOutputDb);
+    out.cabBOutputDb       = getF("cabBOutputDb", out.cabOutputDb);
     out.cabIrPath         = getS("cabIrPath");
     out.cabIrBPath        = getS("cabIrBPath");
 

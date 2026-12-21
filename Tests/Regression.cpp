@@ -1,6 +1,9 @@
 #include "Audio/PresetManager.h"
 #include "Audio/ChainTransition.h"
 #include "DSP/DspUtils.h"
+#include "DSP/PitchSection.h"
+#include "DSP/CabSection.h"
+#include "Audio/CabRouting.h"
 #include "DSP/StereoReverb.h"
 #include "UI/CodexPanel.h"
 #include <cmath>
@@ -17,6 +20,186 @@ void check(bool ok, const char* message)
 {
     if (!ok)
         throw std::runtime_error(message);
+}
+
+void cab()
+{
+    check(captureIncludesCab("amp_cab", "Match C30"), "NAM amp_cab");
+    check(!captureIncludesCab("amp", "Full Rig"), "explicit amp tag wins");
+    check(captureIncludesCab({}, "Clean FULL_RIG"), "untagged full rig");
+    check(!captureIncludesCab({}, "Clean"), "unknown NAM");
+    CabRoute route;
+    auto a = route.fork(), b = route.fork();
+    a.visitAmp(true, true);
+    b.visitAmp(true, false);
+    check(a.fullRig && !b.fullRig, "cab routing leaked across lanes");
+    check(route.merge(a,b,false,false) == CabRoute::Mix::both && !route.fullRig, "both amps");
+    b = route.fork();
+    check(route.merge(a,b,false,false) == CabRoute::Mix::both, "manual non-amp branch muted");
+    b.visitAmp(false, false);
+    check(route.merge(a,b,false,false) == CabRoute::Mix::top && route.fullRig, "single amp centering");
+    check(route.merge(b,a,false,false) == CabRoute::Mix::bottom && route.fullRig, "single B centering");
+    route.visitAmp(true, false);
+    check(!route.fullRig, "amp change did not restore cab");
+
+    RigState s;
+    s.cabEnabled = false;
+    s.cabBEnabled = true;
+    s.cabBOutputDb = -4;
+    s.cabBLowCutHz = 140;
+    s.cabBHighCutHz = 5200;
+    auto cab = std::make_unique<CabSection>();
+    auto reference = std::make_unique<CabSection>();
+    cab->prepare(48000, 64);
+    reference->prepare(48000, 64);
+    std::array<float, 128> x {}, y {}, z {};
+    for (int block = 0; block < 32; ++block)
+    {
+        for (size_t i = 0; i < x.size(); ++i)
+            x[i] = float(0.04 * std::sin(0.04 * double(block*x.size()+i)));
+        y = z = x;
+        cab->processSlot(false, y.data(), int(y.size()), s);
+        if (block > 5) check(y == x, "Cab A failed bypass");
+        cab->processSlot(true, z.data(), int(z.size()), s);
+        y = x;
+        reference->processSlot(true, y.data(), int(y.size()), s);
+        check(z == y && z != x, "Cab B depends on Cab A");
+    }
+    AssignManager assigns;
+    const auto patch = PresetManager::captureFromState("Cabs", s, assigns, {}, {});
+    auto json = PresetManager::toJsonVar(patch);
+    PresetData p;
+    check(PresetManager::fromJsonVar(json,p) && p.cabBLowCutHz == 140 && p.cabBHighCutHz == 5200
+          && p.cabBOutputDb == -4, "Cab B recall");
+    json.getDynamicObject()->removeProperty("cabBOutputDb");
+    check(PresetManager::fromJsonVar(json,p) && p.cabBOutputDb == p.cabOutputDb, "legacy shared level");
+}
+
+void pog()
+{
+    juce::ScopedNoDenormals denormals;
+    constexpr double tau = juce::MathConstants<double>::twoPi;
+    auto fx = std::make_unique<PitchSection>();
+    RigState s;
+    s.pogEnabled = true;
+    const auto voice = [&s](int v)
+    {
+        s.pogDry = v < 0 ? 1.0f : 0.0f;
+        s.pogSub2Oct = v == 0 ? 1.0f : 0.0f;
+        s.pogSubOct = v == 1 ? 1.0f : 0.0f;
+        s.pogOctUp = v == 2 ? 1.0f : 0.0f;
+        s.pogOct2Up = v == 3 ? 1.0f : 0.0f;
+    };
+    const auto run = [&](std::vector<float> x, int block)
+    {
+        for (int i = 0; i < int(x.size()); i += block)
+            fx->processPog(x.data() + i, std::min(block, int(x.size()) - i), s);
+        for (auto sample : x)
+            check(std::isfinite(sample) && std::abs(sample) <= 1, "POG invalid sample");
+        return x;
+    };
+
+    // Project onto each expected partial with a Hann window. A wrong pitch,
+    // missing inner chord tone or octave collapsing into dry must fail.
+    const auto amplitude = [&](const std::vector<float>& x, double hz, int sr)
+    {
+        double a = 0, b = 0;
+        const int n = sr;
+        for (int i = 0; i < n; ++i)
+        {
+            const double y = x[sr/4+i] * (1 - std::cos(tau * i / n));
+            a += y * std::cos(tau * hz * i / sr);
+            b += y * std::sin(tau * hz * i / sr);
+        }
+        return 2 * std::hypot(a,b) / n;
+    };
+    constexpr double chord[] { 82.407, 123.471, 164.814, 207.652, 246.942, 329.628 };
+    constexpr double ratios[] { 0.25, 0.5, 2, 4 };
+    for (int sr : { 44100, 48000, 96000 })
+    {
+        fx->prepare(sr, 128);
+        std::vector<float> input(sr * 5 / 4);
+        for (int i = 0; i < int(input.size()); ++i)
+            for (double f : chord)
+                input[i] += float(0.05 * std::sin(tau * f * i / sr));
+        voice(-1);
+        check(run(input, 64) == input, "POG dry must be bit exact");
+        for (int quality : { 0, 1 })
+        {
+            s.audioQualityMode = quality;
+            for (int v = 0; v < 4; ++v)
+            {
+                fx->reset();
+                voice(v);
+                const auto x = run(input, quality == 0 ? 64 : 127);
+                for (double hz : chord)
+                    check(amplitude(x, hz * ratios[v], sr) > 0.014, "POG missing octave in chord");
+            }
+        }
+    }
+    fx->prepare(48000, 128);
+    std::vector<float> glide(96000);
+    double phase = 0;
+    for (int i = 0; i < int(glide.size()); ++i)
+    {
+        phase += tau * (70 + 530.0 * i / glide.size()) / 48000;
+        glide[i] = float(0.13 * std::sin(phase));
+    }
+    voice(2);
+    const auto shifted = run(glide, 32);
+    fx->reset();
+    const auto other = run(glide, 257); // larger than the prepared block
+    for (int i = 0; i < int(glide.size()); ++i)
+        check(std::abs(shifted[i] - other[i]) < 0.0001f, "POG buffer-dependent pitch");
+    for (int i = 80000; i < 88000; i += 240)
+    {
+        double power = 0;
+        for (int j = i; j < i+240; ++j) power += shifted[j] * shifted[j];
+        check(power / 240 > 0.0018 && power / 240 < 0.009, "POG bend crossover dropout or doubling");
+    }
+    s.autoProtectTripped = true;
+    run(glide, 64);
+    check(run(glide, 32) == glide, "POG protection bypass");
+    s.autoProtectTripped = false;
+    std::vector<float> note(60000);
+    for (int i = 0; i < 60000; ++i) note[i] = float(0.12 * std::sin(tau * 220 * i / 48000));
+    s.pogDetune = 12;
+    for (int v : {2, 3})
+    {
+        fx->reset();
+        voice(v);
+        auto x = run(note, 96);
+        check(amplitude(x, 220 * ratios[v] * std::exp2((v == 2 ? 12.0 : -12.0)/1200), 48000) > 0.04,
+              "POG detune direction");
+    }
+    fx->reset();
+    voice(-1);
+    s.pogAttackMs = 100;
+    s.pogSwellAll = true;
+    auto pad = run(note, 64);
+    check(std::abs(pad[50]) < 0.002f, "POG swell leaked initial attack");
+    for (int i = 6000; i < 60000; ++i)
+        check(std::abs(note[i]-pad[i]) < 0.001f, "POG retriggered on sustain");
+
+    s.pogToneHz = 3150;
+    s.pogSub2Oct = 0.21f;
+    AssignManager assigns;
+    auto patch = PresetManager::captureFromState("Octaves", s, assigns, {}, {});
+    auto json = PresetManager::toJsonVar(patch);
+    PresetData copy;
+    check(PresetManager::fromJsonVar(juce::JSON::parse(juce::JSON::toString(json)), copy)
+          && copy.pogSub2Oct == 0.21f && copy.pogDetune == 12, "POG patch recall");
+    json.getDynamicObject()->removeProperty("pogSub2Oct");
+    json.getDynamicObject()->removeProperty("pogDetune");
+    check(PresetManager::fromJsonVar(json, copy) && copy.pogSub2Oct == 0 && copy.pogDetune == 0,
+          "POG legacy patch");
+    SceneSnapshot scene;
+    RigState restored;
+    check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(s, "Pad", CtrlColor::Gold).toJsonVar(), scene),
+          "POG scene load");
+    SceneSnapshot::applyToStateGapless(scene, restored);
+    check(restored.pogSub2Oct == 0.21f && restored.pogDetune == 12 && restored.pogToneHz == 3150
+          && restored.pogSwellAll, "POG scene recall");
 }
 
 void presets()
@@ -358,7 +541,7 @@ void reverb()
     }
 }
 
-void dsp()
+void testDsp()
 {
     for (double rate : { 44100.0, 48000.0, 96000.0 })
     {
@@ -406,10 +589,12 @@ int main(int argc, char** argv)
         }
         const juce::String test = argc == 2 ? argv[1] : "";
         if (test == "presets") presets();
+        else if (test == "pog") pog();
+        else if (test == "cab") cab();
         else if (test == "codex") codex();
         else if (test == "codex-controls") codexControls();
         else if (test == "topology") topology();
-        else if (test == "dsp") dsp();
+        else if (test == "dsp") testDsp();
         else if (test == "reverb") reverb();
         else if (test == "transitions") transitions();
         else return 2;
