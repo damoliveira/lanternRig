@@ -173,7 +173,7 @@ juce_add_binary_data(WorshipRigAssets
 )
 
 # ------------------------------------------------------------------------------
-# LanternRig Standalone Application Target (keeps artefact dir for zero data loss!)
+# LanternRig Standalone Application Target
 # ------------------------------------------------------------------------------
 juce_add_gui_app(WorshipRig
     PRODUCT_NAME        "LanternRig"
@@ -182,6 +182,12 @@ juce_add_gui_app(WorshipRig
     ICON_BIG            "${CMAKE_CURRENT_SOURCE_DIR}/Assets/lantern_icon_256.png"
     ICON_SMALL          "${CMAKE_CURRENT_SOURCE_DIR}/Assets/lantern_icon_64.png"
 )
+
+# The portable Windows app resolves user data next to its executable.
+if(WIN32)
+    set_target_properties(WorshipRig PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
 
 juce_generate_juce_header(WorshipRig)
 

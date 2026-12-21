@@ -109,10 +109,10 @@ cmake --build build --config Release --parallel
 
 ### 3. Executar o LanternRig
 
-Após a compilação, o executável standalone estará pronto em:
+No Windows, a compilação Release gera o executável diretamente na raiz do projeto. Feche o LanternRig antes de recompilar. Para abrir a partir da raiz, execute
 
 ```powershell
-.\build\WorshipRig_artefacts\Release\LanternRig.exe
+.\LanternRig.exe
 ```
 
 Na primeira execução, o `LanternRig` cria automaticamente suas pastas de trabalho ao lado do `.exe` (com **importação gerenciada automática**: qualquer `.wav`, `.nam`, música ou preset carregado de fora é copiado com segurança para a pasta correspondente, aparece imediatamente nos dropdowns e é restaurado na reabertura via `last_session.json`, mesmo sem clicar em `SAVE`):

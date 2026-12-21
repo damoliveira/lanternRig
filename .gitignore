@@ -42,12 +42,10 @@ compile_commands.json
 worshiprig_audio.xml
 global_settings.json
 midi_map.json
-Models/*.nam
-IRs/*.wav
-Tracks/*.mp3
-Tracks/*.wav
-Tracks/*.flac
-Tracks/*.ogg
+last_session.json
+/Models/
+/IRs/
+/Tracks/
 Library/
 Presets/
 third_party/asiosdk/
