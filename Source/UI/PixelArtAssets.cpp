@@ -1004,6 +1004,11 @@ void PixelArtAssets::drawPixelBlit(juce::Graphics& g,
 {
     if (!sprite.isValid() || integerScale <= 0)
         return;
+    if (sprite.getWidth() == 16 && sprite.getHeight() == 16)
+    {
+        LanternUI::mark(g, juce::Rectangle<int>(destX,destY,16*integerScale,16*integerScale).toFloat());
+        return;
+    }
 
     g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
     if (tintMultiply == juce::Colours::white)
@@ -1040,46 +1045,10 @@ void PixelArtAssets::drawPixelFrame(juce::Graphics& g,
                                     juce::Colour bottomShadow,
                                     bool drawHardDropShadow) noexcept
 {
-    constexpr int p = 2; // 2px macro-pixel grid
-    const int x = snap2(bounds.getX());
-    const int y = snap2(bounds.getY());
-    const int w = std::max(8, snap2(bounds.getWidth()));
-    const int h = std::max(8, snap2(bounds.getHeight()));
-
-    // Hard pixel drop shadow (no blur!)
-    if (drawHardDropShadow)
-    {
-        g.setColour(juce::Colour(0xFF040806));
-        g.fillRect(x + p * 2, y + h, w - p * 2, p);
-        g.fillRect(x + w, y + p * 2, p, h - p * 2);
-    }
-
-    // Chamfered pixel body fill (missing 2x2 outer corner pixels)
-    g.setColour(fillCol);
-    g.fillRect(x + p, y, w - p * 2, h);
-    g.fillRect(x, y + p, w, h - p * 2);
-
-    // 2px crisp dark outline with chamfered corners
-    g.setColour(outlineCol);
-    g.fillRect(x + p, y, w - p * 2, p);             // top edge
-    g.fillRect(x + p, y + h - p, w - p * 2, p);     // bottom edge
-    g.fillRect(x, y + p, p, h - p * 2);             // left edge
-    g.fillRect(x + w - p, y + p, p, h - p * 2);     // right edge
-    // Inner corner notch pixels
-    g.fillRect(x + p, y + p, p, p);
-    g.fillRect(x + w - p * 2, y + p, p, p);
-    g.fillRect(x + p, y + h - p * 2, p, p);
-    g.fillRect(x + w - p * 2, y + h - p * 2, p, p);
-
-    // 2px top & left inner highlight bevel
-    g.setColour(topHighlight);
-    g.fillRect(x + p * 2, y + p, w - p * 4, p);
-    g.fillRect(x + p, y + p * 2, p, h - p * 4);
-
-    // 2px bottom & right inner shadow bevel
-    g.setColour(bottomShadow);
-    g.fillRect(x + p * 2, y + h - p * 2, w - p * 4, p);
-    g.fillRect(x + w - p * 2, y + p * 2, p, h - p * 4);
+    juce::ignoreUnused(outlineCol,topHighlight,bottomShadow,drawHardDropShadow);
+    auto r=bounds.toFloat().reduced(0.55f);
+    g.setColour(fillCol); g.fillRoundedRectangle(r,7);
+    g.setColour(LanternUI::line); g.drawRoundedRectangle(r,7,1);
 }
 
 void PixelArtAssets::drawBayerDitherBar(juce::Graphics& g,
@@ -1088,36 +1057,9 @@ void PixelArtAssets::drawBayerDitherBar(juce::Graphics& g,
                                         juce::Colour rightCol,
                                         int pixelSize) noexcept
 {
-    if (area.isEmpty() || pixelSize <= 0)
-        return;
-
-    // Fill base with rightCol, then stamp leftCol via authentic 2x2 Bayer checkerboard matrix
-    g.setColour(rightCol);
-    g.fillRect(area);
-
-    static constexpr float kBayer2x2[2][2] = {
-        { 0.15f, 0.65f },
-        { 0.85f, 0.35f }
-    };
-
-    const int x0 = area.getX();
-    const int y0 = area.getY();
-    const int w  = area.getWidth();
-    const int h  = area.getHeight();
-    const float invW = 1.0f / static_cast<float>(std::max(1, w));
-
-    g.setColour(leftCol);
-    for (int py = 0; py < h; py += pixelSize)
-    {
-        const int rowBit = (py / pixelSize) & 1;
-        for (int px = 0; px < w; px += pixelSize)
-        {
-            const float t = 1.0f - static_cast<float>(px) * invW; // 1.0 left -> 0.0 right
-            const int colBit = (px / pixelSize) & 1;
-            if (t >= kBayer2x2[rowBit][colBit])
-                g.fillRect(x0 + px, y0 + py, std::min(pixelSize, w - px), std::min(pixelSize, h - py));
-        }
-    }
+    juce::ignoreUnused(pixelSize);
+    g.setGradientFill(juce::ColourGradient(leftCol,float(area.getX()),0,rightCol,float(area.getRight()),0,false));
+    g.fillRoundedRectangle(area.toFloat(),6);
 }
 
 void PixelArtAssets::drawPixelButton(juce::Graphics& g,

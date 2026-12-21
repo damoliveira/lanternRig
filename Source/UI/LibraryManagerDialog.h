@@ -24,7 +24,7 @@ public:
     struct Callbacks
     {
         std::function<void(int bankIdx, int patchIdx)> onLoadPatch;
-        std::function<void(int bankIdx, const juce::String& name, const juce::File& overwriteFile)> onSaveCurrentToBank;
+        std::function<bool(int bankIdx, const juce::String& name, const juce::File& overwriteFile)> onSaveCurrentToBank;
         std::function<void()> onLibraryChanged;
     };
 
@@ -456,6 +456,11 @@ private:
         });
     }
 
+    void showPatchWriteError()
+    {
+        statusLabel.setText("Patch write failed. Check for duplicate names or write restrictions.", juce::dontSendNotification);
+    }
+
     void promptNewBlankPatch()
     {
         const auto def = juce::String::formatted("%02d - Blank Patch", getSelectedBankPatchCount() + 1);
@@ -463,6 +468,8 @@ private:
         {
             if (presetManager.createBlankPatch(selectedBankIdx, name))
                 notifyChanged("Created Blank Patch: " + name);
+            else
+                showPatchWriteError();
         });
     }
 
@@ -474,9 +481,13 @@ private:
             promptSaveAsPatch();
             return;
         }
-        if (callbacks.onSaveCurrentToBank)
-            callbacks.onSaveCurrentToBank(selectedBankIdx, patch->name, patch->file);
-        notifyChanged("Saved active rig over: " + patch->name);
+        // Saving rescans the library and invalidates the selected patch pointer.
+        const auto name = patch->name;
+        const auto file = patch->file;
+        if (callbacks.onSaveCurrentToBank && callbacks.onSaveCurrentToBank(selectedBankIdx, name, file))
+            notifyChanged("Saved active rig over: " + name);
+        else
+            showPatchWriteError();
     }
 
     void promptSaveAsPatch()
@@ -484,9 +495,10 @@ private:
         const auto def = juce::String::formatted("%02d - Custom Worship", getSelectedBankPatchCount() + 1);
         promptText("SAVE PATCH AS", "Save current rig state into selected Bank:", def, [this](const juce::String& name)
         {
-            if (callbacks.onSaveCurrentToBank)
-                callbacks.onSaveCurrentToBank(selectedBankIdx, name, juce::File());
-            notifyChanged("Saved Patch: " + name);
+            if (callbacks.onSaveCurrentToBank && callbacks.onSaveCurrentToBank(selectedBankIdx, name, juce::File()))
+                notifyChanged("Saved Patch: " + name);
+            else
+                showPatchWriteError();
         });
     }
 
@@ -501,6 +513,8 @@ private:
     {
         if (presetManager.pasteClipboardPatch(selectedBankIdx))
             notifyChanged("Pasted Patch into selected Bank!");
+        else
+            showPatchWriteError();
     }
 
     void promptRenamePatch()
@@ -511,6 +525,8 @@ private:
         {
             if (presetManager.renamePatch(selectedBankIdx, selectedPatchIdx, name))
                 notifyChanged("Renamed Patch to: " + name);
+            else
+                showPatchWriteError();
         });
     }
 
@@ -521,6 +537,8 @@ private:
             selectedPatchIdx = std::max(0, selectedPatchIdx - 1);
             notifyChanged("Deleted Patch.");
         }
+        else
+            statusLabel.setText("Could not delete patch. Check the file and permissions.", juce::dontSendNotification);
     }
 
     void exportSelectedPatch()
@@ -545,8 +563,11 @@ private:
                              [this](const juce::FileChooser& fc)
         {
             const auto f = fc.getResult();
-            if (f.existsAsFile() && presetManager.importPatchFromFile(selectedBankIdx, f))
+            if (!f.existsAsFile()) return;
+            if (presetManager.importPatchFromFile(selectedBankIdx, f))
                 notifyChanged("Imported Patch from " + f.getFileName());
+            else
+                showPatchWriteError();
         });
     }
 

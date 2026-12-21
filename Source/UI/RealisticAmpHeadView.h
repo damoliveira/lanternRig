@@ -36,6 +36,7 @@ public:
 
     void setStyle(Style s) noexcept { if (style != s) { style = s; repaint(); } }
     void setValueSuffix(const juce::String& suf, int dec) { suffix = suf; decimals = dec; }
+    void setCustomTextFormatter(std::function<juce::String(double)> fmt) { customTextFormatter = std::move(fmt); }
     void setRingColour(juce::Colour c) noexcept { ringColour = c; repaint(); }
 
     void mouseEnter(const juce::MouseEvent& e) override { hovering = true;  repaint(); juce::Slider::mouseEnter(e); }
@@ -45,110 +46,15 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        auto b = getLocalBounds().toFloat();
-        const float side = std::min(b.getWidth(), b.getHeight());
-        const float cx   = b.getCentreX();
-        const float cy   = b.getCentreY() + 2.0f;
-        const float outerR = side * 0.44f;
-        const float knobR  = side * 0.31f;
-
-        const double norm = (getMaximum() > getMinimum())
-            ? std::clamp((getValue() - getMinimum()) / (getMaximum() - getMinimum()), 0.0, 1.0)
-            : 0.0;
-
-        constexpr float kStartDeg = 135.0f;
-        constexpr float kSweepDeg = 270.0f;
-
-        // 1. Circular 0..10 studio dial ticks around knob
-        for (int t = 0; t <= 10; ++t)
-        {
-            const float ang = juce::degreesToRadians(kStartDeg + (static_cast<float>(t) / 10.0f) * kSweepDeg);
-            const bool major = (t == 0 || t == 5 || t == 10);
-            const float r1 = knobR + 3.0f;
-            const float r2 = knobR + (major ? 7.5f : 5.0f);
-            g.setColour(major ? juce::Colour(0xFFD8E4DE) : juce::Colour(0xFF7B8E87));
-            g.drawLine(cx + std::cos(ang) * r1, cy + std::sin(ang) * r1,
-                       cx + std::cos(ang) * r2, cy + std::sin(ang) * r2,
-                       major ? 1.5f : 1.0f);
-        }
-
-        // Tiny 0 and 10 numerals at bottom-left / bottom-right
-        if (side >= 58.0f)
-        {
-            g.setFont(assets.makeMonoFont(9.5f, true));
-            g.setColour(juce::Colour(0xFF9EB3AA));
-            g.drawText("0",  juce::Rectangle<float>(cx - outerR - 2.0f, cy + knobR * 0.55f, 16.0f, 12.0f), juce::Justification::centred, false);
-            g.drawText("10", juce::Rectangle<float>(cx + outerR - 14.0f, cy + knobR * 0.55f, 18.0f, 12.0f), juce::Justification::centred, false);
-        }
-
-        // 2. Soft cast drop shadow below knob
-        g.setColour(juce::Colours::black.withAlpha(0.55f));
-        g.fillEllipse(cx - knobR + 1.5f, cy - knobR + 3.5f, knobR * 2.0f, knobR * 2.0f);
-
-        // 3. Outer skirted / fluted barrel
-        juce::Colour barrelDark(0xFF141719), barrelLit(0xFF33393D), capTop(0xFF282D30), capBot(0xFF121517), ptrCol(0xFFF3F7F5);
-        if (style == Style::BrassPlexi)
-        {
-            barrelDark = juce::Colour(0xFF181512); barrelLit = juce::Colour(0xFF38322C);
-            capTop = juce::Colour(0xFFE5C16C);     capBot = juce::Colour(0xFF9A7730);
-            ptrCol = juce::Colour(0xFF121212);
-        }
-        else if (style == Style::IvoryBoutique)
-        {
-            barrelDark = juce::Colour(0xFFB5AA94); barrelLit = juce::Colour(0xFFF3ECE0);
-            capTop = juce::Colour(0xFFF9F4EA);     capBot = juce::Colour(0xFFD1C6B0);
-            ptrCol = juce::Colour(0xFF18181B);
-        }
-
-        juce::ColourGradient barrelGrad(barrelLit, cx - knobR * 0.5f, cy - knobR * 0.7f,
-                                        barrelDark, cx + knobR * 0.6f, cy + knobR * 0.8f, true);
-        g.setGradientFill(barrelGrad);
-        g.fillEllipse(cx - knobR, cy - knobR, knobR * 2.0f, knobR * 2.0f);
-
-        // Subtle fluted grip notches on skirt
-        g.setColour(juce::Colours::black.withAlpha(0.28f));
-        for (int n = 0; n < 12; ++n)
-        {
-            const float a = static_cast<float>(n) * (juce::MathConstants<float>::twoPi / 12.0f);
-            g.drawLine(cx + std::cos(a) * (knobR * 0.78f), cy + std::sin(a) * (knobR * 0.78f),
-                       cx + std::cos(a) * knobR, cy + std::sin(a) * knobR, 1.1f);
-        }
-
-        // Rim highlight / hover accent ring
-        g.setColour((hovering || dragging) ? ringColour.withAlpha(0.85f) : juce::Colours::white.withAlpha(0.14f));
-        g.drawEllipse(cx - knobR, cy - knobR, knobR * 2.0f, knobR * 2.0f, (hovering || dragging) ? 1.6f : 1.0f);
-
-        // 4. Glossy inner top cap
-        const float capR = knobR * 0.72f;
-        juce::ColourGradient capGrad(capTop, cx - capR * 0.4f, cy - capR * 0.6f,
-                                     capBot, cx + capR * 0.5f, cy + capR * 0.7f, true);
-        g.setGradientFill(capGrad);
-        g.fillEllipse(cx - capR, cy - capR, capR * 2.0f, capR * 2.0f);
-        g.setColour(juce::Colours::white.withAlpha(0.12f));
-        g.drawEllipse(cx - capR, cy - capR, capR * 2.0f, capR * 2.0f, 0.9f);
-
-        // 5. Crisp pointer line
-        const float pAng = juce::degreesToRadians(kStartDeg + static_cast<float>(norm) * kSweepDeg);
-        const float px1  = cx + std::cos(pAng) * (capR * 0.18f);
-        const float py1  = cy + std::sin(pAng) * (capR * 0.18f);
-        const float px2  = cx + std::cos(pAng) * (knobR * 0.88f);
-        const float py2  = cy + std::sin(pAng) * (knobR * 0.88f);
-        g.setColour(ptrCol);
-        g.drawLine(px1, py1, px2, py2, 2.2f);
-
-        // 6. Live numeric value pill on hover / drag
-        if (hovering || dragging)
-        {
-            const juce::String txt = juce::String(getValue(), decimals) + suffix;
-            auto pill = juce::Rectangle<float>(cx - 32.0f, b.getBottom() - 17.0f, 64.0f, 16.0f);
-            g.setColour(juce::Colour(0xEE08110E));
-            g.fillRoundedRectangle(pill, 4.0f);
-            g.setColour(ringColour);
-            g.drawRoundedRectangle(pill, 4.0f, 1.1f);
-            g.setFont(assets.makeMonoFont(11.5f, true));
-            g.setColour(PixelPalette::textPrimary);
-            g.drawText(txt, pill, juce::Justification::centred, false);
-        }
+        auto a = getLocalBounds();
+        const auto accent = ringColour.getRed() > ringColour.getGreen()+30 ? LanternUI::gold : LanternUI::mint;
+        auto value = a.removeFromBottom(getHeight() < 76 ? 15 : 21);
+        const juce::String txt = customTextFormatter ? customTextFormatter(getValue())
+                                                     : juce::String(getValue(),decimals) + suffix;
+        LanternUI::dial(g,a.toFloat(),float(valueToProportionOfLength(getValue())),accent,hovering || dragging);
+        g.setColour(accent);
+        g.setFont(assets.makeFont(getHeight() < 76 ? 12.5f : 16.0f,true));
+        g.drawFittedText(txt,value,juce::Justification::centred,1,0.7f);
     }
 
 private:
@@ -157,6 +63,7 @@ private:
     juce::Colour ringColour { PixelPalette::emeraldMint };
     juce::String suffix;
     int          decimals   { 1 };
+    std::function<juce::String(double)> customTextFormatter;
     bool         hovering   { false };
     bool         dragging   { false };
 };
@@ -290,7 +197,7 @@ public:
         const auto knobStyle = (mode == AmpMode::Marshall) ? StudioHardwareKnob::Style::BrassPlexi
                              : (mode == AmpMode::Fusion)   ? StudioHardwareKnob::Style::IvoryBoutique
                                                            : StudioHardwareKnob::Style::SkirtedAmp;
-        const auto lblCol = (mode == AmpMode::Marshall) ? juce::Colour(0xFF1A140C) : juce::Colour(0xFFEAF5EF);
+        const auto lblCol = PixelPalette::textPrimary;
 
         auto cfg = [&](int idx, const juce::String& name, double lo, double hi, double val, double def, const juce::String& suf, int dec)
         {
@@ -402,56 +309,55 @@ public:
 
     void resized() override
     {
-        // Authentic physical Amp Head proportions (~2.15 : 1), NEVER stretched 100% width!
-        auto area = getLocalBounds().reduced(16, 6);
-        const int maxHeadW = std::min(area.getWidth() - 40, 790);
-        const int maxHeadH = std::min(area.getHeight() - 26, 355);
-        int headW = maxHeadW;
-        int headH = static_cast<int>(std::round(static_cast<float>(headW) / 2.15f));
-        if (headH > maxHeadH)
-        {
-            headH = maxHeadH;
-            headW = static_cast<int>(std::round(static_cast<float>(headH) * 2.15f));
-        }
-        headW = std::max(440, headW);
-        headH = std::max(210, headH);
-
-        // Leave 18 px on top for the stitched leather carrying handle
-        headBounds = juce::Rectangle<int>(area.getCentreX() - headW / 2,
-                                          area.getCentreY() - headH / 2 + 8,
-                                          headW, headH);
-        cachedModelForChassis = -1;
+        headBounds = getLocalBounds().reduced(16,10);
         layoutInsideHead();
     }
 
     void paint(juce::Graphics& g) override
     {
-        // 1. Subtle radial studio spotlight behind the amp head (deep obsidian-emerald)
-        auto b = getLocalBounds().toFloat();
-        juce::ColourGradient spot(juce::Colour(0xFF15241F), b.getCentreX(), b.getCentreY(),
-                                  juce::Colour(0xFF0A100E), b.getCentreX(), b.getY(), true);
-        g.setGradientFill(spot);
-        g.fillRect(b);
-
-        if (headBounds.isEmpty())
-            return;
-
-        // 2. Soft grounded studio shadow under the amp head
-        auto sh = headBounds.toFloat().translated(0.0f, 12.0f).expanded(10.0f, 4.0f);
-        g.setColour(juce::Colours::black.withAlpha(0.55f));
-        g.fillRoundedRectangle(sh, 14.0f);
-        g.setColour(juce::Colours::black.withAlpha(0.32f));
-        g.fillRoundedRectangle(sh.expanded(8.0f, 4.0f), 18.0f);
-
-        // 3. Draw pre-cached offscreen Amp Head Chassis (ZERO allocations during steady paint!)
-        const int modeInt = std::clamp(getModeAtomic().load(std::memory_order_relaxed), 0, 4);
-        ensureChassisCache(modeInt);
-        if (chassisCache.isValid())
-            g.drawImageAt(chassisCache, headBounds.getX(), headBounds.getY() - kHandlePadTop);
-
-        // 4. Live Glowing Faceted Jewel Pilot Lamp (warm ruby/amber or Lantern Emerald!)
-        const bool ampOn = (slotId == AmpSlotId::AmpB ? rigState.ampBEnabled : rigState.ampEnabled).load(std::memory_order_relaxed);
-        drawJewelLamp(g, jewelBounds.toFloat(), ampOn, static_cast<AmpMode>(modeInt));
+        if (headBounds.isEmpty()) return;
+        const auto r = headBounds.toFloat();
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff133b32),r.getX(),r.getY(),
+                                               juce::Colour(0xff111d22),controlPanelBounds.getX()+40.0f,r.getBottom(),false));
+        g.fillRoundedRectangle(r,16);
+        g.setColour(LanternUI::line);
+        g.drawRoundedRectangle(r.reduced(0.6f),16,1);
+        const int model = std::clamp(getModeAtomic().load(),0,4);
+        static constexpr const char* names[] = { "Neural", "AC30", "Fender", "Marshall", "Fusion" };
+        static constexpr const char* desc[] = { "NAM  /  Model capture", "Chime  /  Class A", "Clean  /  American", "Drive  /  British", "Lead  /  Boutique" };
+        const bool on = (slotId == AmpSlotId::AmpB ? rigState.ampBEnabled : rigState.ampEnabled).load();
+        auto art = headBounds.withRight(controlPanelBounds.getX()-12);
+        auto left = art.reduced(24,16);
+        const int y = left.getY() + std::max(0,(left.getHeight()-205)/3);
+        g.setColour(on ? LanternUI::mint : LanternUI::muted);
+        g.fillEllipse(jewelBounds.toFloat());
+        if (on) { g.setColour(LanternUI::mint.withAlpha(0.12f+jewelPulse*0.25f)); g.fillEllipse(jewelBounds.expanded(4).toFloat()); }
+        g.setColour(LanternUI::mint);
+        g.setFont(assets.makeFont(14,true));
+        g.drawText(slotId == AmpSlotId::AmpB ? "AMP   /   B" : "AMP   /   A", left.getX()+21,y,140,20,juce::Justification::centredLeft);
+        g.setFont(assets.makeFont(37,true));
+        g.setColour(PixelPalette::textPrimary);
+        g.drawText(names[model],left.getX(),y+23,left.getWidth(),42,juce::Justification::centredLeft);
+        g.setFont(assets.makeFont(15,false));
+        g.setColour(juce::Colour(0xffb3d8ca));
+        g.drawText(desc[model],left.getX(),y+67,left.getWidth(),20,juce::Justification::centredLeft);
+        for (int i=0;i<18;++i)
+        {
+            juce::Path wave;
+            const float t=i/17.0f;
+            for (int j=0;j<=90;++j)
+            {
+                const float u=j/90.0f;
+                const float x=art.getX()+10+u*(art.getWidth()-20);
+                const float v=art.getBottom()-28.0f-std::min(64.0f,art.getHeight()*0.22f)
+                            * std::sin(u*3.141593f)*(0.65f+0.36f*std::sin(9*u-4*t+model*0.55f))+14*t;
+                if (!j) wave.startNewSubPath(x,v); else wave.lineTo(x,v);
+            }
+            g.setColour(LanternUI::mint.interpolatedWith(LanternUI::gold,t).withAlpha(0.46f-t*0.25f));
+            g.strokePath(wave,juce::PathStrokeType(1));
+        }
+        g.setColour(LanternUI::line);
+        g.fillRect(art.getRight(),art.getY()+18,1,art.getHeight()-36);
     }
 
 private:
@@ -465,43 +371,28 @@ private:
     {
         if (headBounds.isEmpty()) return;
 
-        // Upper recessed control panel (~40% height of head, inset by 14 px shell wall)
-        auto inner = headBounds.reduced(14, 14);
-        controlPanelBounds = inner.removeFromTop(static_cast<int>(inner.getHeight() * 0.43f));
-        inner.removeFromTop(8);
-        grilleBounds = inner;
-
-        auto ctrlRow = controlPanelBounds.reduced(16, 6);
-
-        // Reserve right side of control panel for jewel lamp + optional switches
-        auto rightStrip = ctrlRow.removeFromRight(92);
-        jewelBounds = juce::Rectangle<int>(rightStrip.getRight() - 28, rightStrip.getCentreY() - 10, 20, 20);
-        auto swCol = rightStrip.withRight(jewelBounds.getX() - 8);
-        if (sw1Button.isVisible() && sw2Button.isVisible())
+        const int side = std::clamp(headBounds.getWidth()/4,225,340);
+        controlPanelBounds = headBounds.withTrimmedLeft(side).reduced(12,8);
+        jewelBounds = {headBounds.getX()+25,headBounds.getY()+22+std::max(0,(headBounds.getHeight()-237)/3),8,8};
+        auto row = controlPanelBounds;
+        grilleBounds = row.removeFromBottom(namBox.isVisible() ? 42 : 0);
+        if (sw1Button.isVisible() || sw2Button.isVisible())
         {
-            sw1Button.setBounds(swCol.removeFromTop(swCol.getHeight() / 2 - 2).reduced(0, 2));
-            swCol.removeFromTop(4);
-            sw2Button.setBounds(swCol.reduced(0, 2));
+            auto col = row.removeFromRight(98).withSizeKeepingCentre(96,sw2Button.isVisible()?76:34);
+            sw1Button.setBounds(col.removeFromTop(34));
+            sw2Button.setBounds(col.removeFromBottom(34));
         }
-        else if (sw1Button.isVisible())
+        const int cnt = std::max(1,activeKnobCount);
+        const int w = std::min(row.getWidth()/cnt,168);
+        const int h = std::min({w-6,row.getHeight()-24,144});
+        const int y = row.getCentreY()-(h+24)/2;
+        for (int i=0;i<cnt;++i)
         {
-            sw1Button.setBounds(swCol.withSizeKeepingCentre(swCol.getWidth(), 26));
+            const int x=row.getCentreX()-cnt*w/2+i*w;
+            knobLabels[static_cast<size_t>(i)]->setBounds(x,y,w,20);
+            knobs[static_cast<size_t>(i)]->setBounds(x+(w-h)/2,y+23,h,h);
         }
-
-        const int cnt = std::max(1, activeKnobCount);
-        const int colW = ctrlRow.getWidth() / cnt;
-        const int knobSide = std::clamp(std::min(colW - 6, ctrlRow.getHeight() - 18), 54, 86);
-        for (int i = 0; i < cnt; ++i)
-        {
-            const int x = ctrlRow.getX() + i * colW;
-            knobLabels[static_cast<size_t>(i)]->setBounds(x, ctrlRow.getY(), colW, 18);
-            knobs[static_cast<size_t>(i)]->setBounds(x + (colW - knobSide) / 2,
-                                                     ctrlRow.getY() + 18,
-                                                     knobSide, knobSide);
-        }
-
-        // NAM Model Selector Plaque centered on lower grille
-        auto namBar = grilleBounds.withSizeKeepingCentre(std::min(grilleBounds.getWidth() - 40, 460), 32);
+        auto namBar=grilleBounds.withSizeKeepingCentre(std::min(grilleBounds.getWidth()-40,595),32);
         namPrevBtn.setBounds(namBar.removeFromLeft(30));
         namBar.removeFromLeft(4);
         namLoadBtn.setBounds(namBar.removeFromRight(92));

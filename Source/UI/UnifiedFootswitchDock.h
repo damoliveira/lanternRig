@@ -340,47 +340,17 @@ private:
         g.setColour(active ? accent : (hovered ? juce::Colour(0xFF39564C) : juce::Colour(0xFF22332D)));
         g.drawRoundedRectangle(rf, 7.0f, active ? 1.8f : 1.1f);
 
-        // Subtle High-Bit Pixel Art corner rivets (2x2 px crisp squares!)
-        const auto rivetCol = active ? accent.withAlpha(0.85f) : juce::Colour(0xFF2A3E37);
-        g.setColour(rivetCol);
-        g.fillRect(r.getX() + 5, r.getY() + 5, 2, 2);
-        g.fillRect(r.getRight() - 7, r.getY() + 5, 2, 2);
-
-        // Optional small count / status pill at top-right (e.g. "3x" or "REC")
-        if (subBadge.isNotEmpty())
-        {
-            auto sb = juce::Rectangle<int>(r.getRight() - 34, r.getY() + 4, 28, 14);
-            g.setFont(assets.makeMonoFont(10.0f, true));
-            g.setColour(active ? accent : juce::Colour(0xFF6B857B));
-            g.drawFittedText(subBadge, sb, juce::Justification::centredRight, 1, 0.8f);
-        }
-
-        // Top circular badge (or 16x16 crisp pixel sprite!)
-        const float cx = rf.getCentreX();
-        const float cy = rf.getY() + 22.0f;
-        if (pixelIcon != nullptr && pixelIcon->isValid())
-        {
-            PixelArtAssets::drawPixelBlit(g, *pixelIcon, juce::roundToInt(cx) - 8, juce::roundToInt(cy) - 8, 1);
-        }
-        else
-        {
-            g.setColour(active ? accent.withAlpha(0.18f) : juce::Colour(0xFF172420));
-            g.fillEllipse(cx - 12.5f, cy - 12.5f, 25.0f, 25.0f);
-            g.setColour(active ? accent : juce::Colour(0xFF455D54));
-            g.drawEllipse(cx - 12.5f, cy - 12.5f, 25.0f, 25.0f, 1.35f);
-
-            g.setFont(assets.makeFont(12.5f, true));
-            g.setColour(active ? accent : juce::Colour(0xFF9AB3A8));
-            g.drawText(badge, juce::Rectangle<int>(juce::roundToInt(cx - 12.0f), juce::roundToInt(cy - 10.0f), 24, 20),
-                       juce::Justification::centred, false);
-        }
-
-        // Bold 1-meter readable label below
-        g.setFont(assets.makeFont(12.8f, true));
-        g.setColour(active ? PixelPalette::textPrimary : juce::Colour(0xFFB4C8BF));
-        auto txtR = r.reduced(5, 4);
-        txtR.removeFromTop(36);
-        g.drawFittedText(title.toUpperCase(), txtR, juce::Justification::centred, 1, 0.72f);
+        juce::ignoreUnused(pixelIcon);
+        g.setColour(active ? accent : LanternUI::muted);
+        g.setFont(assets.makeFont(14,true));
+        auto b = r.reduced(7,5);
+        auto cap = b.removeFromTop(22);
+        g.drawFittedText(badge,cap,juce::Justification::centredLeft,1);
+        if (subBadge.isNotEmpty()) g.drawFittedText(subBadge,cap.withTrimmedLeft(28),juce::Justification::centredRight,1);
+        else if(active) g.fillEllipse(float(cap.getRight()-8),float(cap.getCentreY()-3),6,6);
+        g.setFont(assets.makeFont(15,true));
+        g.setColour(active ? PixelPalette::textPrimary : PixelPalette::textSecondary);
+        g.drawFittedText(title,b,juce::Justification::centredLeft,2,0.72f);
     }
 
     void drawSceneTiles(juce::Graphics& g) const

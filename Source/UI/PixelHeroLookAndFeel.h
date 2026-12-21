@@ -80,6 +80,12 @@ public:
     void drawLabel(juce::Graphics& g, juce::Label& label) override;
 
     juce::Font getComboBoxFont(juce::ComboBox&) override;
+    void positionComboBoxText(juce::ComboBox& combo, juce::Label& label) override
+    {
+        const int arrow = combo.getWidth() < 90 ? 14 : 21;
+        label.setBounds(combo.getLocalBounds().withTrimmedLeft(5).withTrimmedRight(arrow));
+        label.setFont(getComboBoxFont(combo));
+    }
     juce::Font getTextButtonFont(juce::TextButton&, int buttonHeight) override;
     juce::Font getPopupMenuFont() override;
     juce::Font getLabelFont(juce::Label& label) override;

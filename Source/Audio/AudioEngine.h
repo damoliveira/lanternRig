@@ -7,7 +7,7 @@
 #include "Audio/CallAudioBroadcaster.h"
 #include "Audio/MidiControllerManager.h"
 #include "Audio/RigState.h"
-#include "Audio/SignalChainGraph.h"
+#include "Audio/ChainTransition.h"
 #include "DSP/AmpSection.h"
 #include "DSP/BackingTrackPlayer.h"
 #include "DSP/CabSection.h"
@@ -147,22 +147,8 @@ private:
                           bool profileStages,
                           juce::int64 stageTicks[6]) noexcept;
 
-    ChainTopology rtTopology { ChainTopology::makeDefaultSeries(true) };
-    uint32_t      rtTopologyGen { 0u };
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         graphSwapFade { 1.0f };
-    float         lastChainOutL { 0.0f };
-    float         lastChainOutR { 0.0f };
-    float         graphSwapTailL { 0.0f };
-    float         graphSwapTailR { 0.0f };
-    float         graphTailDecay { 0.99f };
-
-    // Merge Node clickless smoothers
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         mergeBalSmooth   { 0.50f };
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         mergePanASmooth  { -0.75f };
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         mergePanBSmooth  { +0.75f };
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> mergeLvlASmooth  { 1.0f };
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> mergeLvlBSmooth  { 1.0f };
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         mergePhaseBSmooth{ 1.0f };
+    ChainTransition transition;
+    std::array<MergeGains, ChainTopology::kMaxStages> mergeGains {};
 
     // Signal-chain DSP modules (Dual Amp A & Amp B!)
     InputSection           inputSection;

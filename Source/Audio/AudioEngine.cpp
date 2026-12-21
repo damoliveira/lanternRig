@@ -53,8 +53,6 @@ AudioEngine::AudioEngine(RigState& rigState)
     sidechainEnvBuffer.assign(static_cast<size_t>(kMaxInternalBlockSize), 0.0f);
     metroScratchL.assign(static_cast<size_t>(kMaxInternalBlockSize), 0.0f);
     metroScratchR.assign(static_cast<size_t>(kMaxInternalBlockSize), 0.0f);
-    rtTopology = chainGraph.getCurrentTopology();
-    rtTopologyGen = chainGraph.getGeneration();
 }
 
 AudioEngine::~AudioEngine()
@@ -434,27 +432,9 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
     safetyLimiter.prepare(currentSampleRate);
     callBroadcaster.preparePrimary(currentSampleRate);
 
-    // Clickless 15 ms modular graph-swap crossfade & Merge node smoothers
-    graphSwapFade.reset(currentSampleRate, 0.015);
-    graphSwapFade.setCurrentAndTargetValue(1.0f);
-    graphTailDecay = static_cast<float>(std::exp(-1.0 / (0.005 * currentSampleRate)));
-    lastChainOutL  = 0.0f;
-    lastChainOutR  = 0.0f;
-    graphSwapTailL = 0.0f;
-    graphSwapTailR = 0.0f;
-
-    mergeBalSmooth.reset(currentSampleRate, 0.015);
-    mergePanASmooth.reset(currentSampleRate, 0.015);
-    mergePanBSmooth.reset(currentSampleRate, 0.015);
-    mergeLvlASmooth.reset(currentSampleRate, 0.015);
-    mergeLvlBSmooth.reset(currentSampleRate, 0.015);
-    mergePhaseBSmooth.reset(currentSampleRate, 0.010);
-    mergeBalSmooth.setCurrentAndTargetValue(std::clamp(state.mergeBalance.load(std::memory_order_relaxed), 0.0f, 1.0f));
-    mergePanASmooth.setCurrentAndTargetValue(std::clamp(state.mergePanA.load(std::memory_order_relaxed), -1.0f, 1.0f));
-    mergePanBSmooth.setCurrentAndTargetValue(std::clamp(state.mergePanB.load(std::memory_order_relaxed), -1.0f, 1.0f));
-    mergeLvlASmooth.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(std::clamp(state.mergeLevelADb.load(std::memory_order_relaxed), -24.0f, 12.0f)));
-    mergeLvlBSmooth.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(std::clamp(state.mergeLevelBDb.load(std::memory_order_relaxed), -24.0f, 12.0f)));
-    mergePhaseBSmooth.setCurrentAndTargetValue(state.mergePhaseInvertB.load(std::memory_order_relaxed) ? -1.0f : 1.0f);
+    transition.prepare(currentSampleRate);
+    for (auto& gains : mergeGains)
+        gains.prepare(currentSampleRate);
 
     soloBoostSmoothed.reset(currentSampleRate, 0.015); // Smooth 15 ms clean post-cab Solo Boost
     const float initSoloDb = std::clamp(state.soloBoostDb.load(std::memory_order_relaxed), 0.0f, 6.0f);
@@ -763,16 +743,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     float* railBL  = railBBuffer.getWritePointer(0);
     float* railBR  = railBBuffer.getWritePointer(1);
 
-    // Lock-free O(1) fetch of active modular SignalChainGraph topology (triggers 15 ms clickless crossfade on change!)
-    if (chainGraph.fetchForAudioThread(rtTopology, rtTopologyGen))
-    {
-        graphSwapTailL = lastChainOutL;
-        graphSwapTailR = lastChainOutR;
-        graphSwapFade.setCurrentAndTargetValue(0.0f);
-        graphSwapFade.setTargetValue(1.0f);
-    }
-
-    const bool separateCabB  = rtTopology.contains(ChainNodeType::CabB);
+    transition.poll(chainGraph);
     const bool profileStages = state.stageProfilerEnabled.load(std::memory_order_relaxed);
     juce::int64 stageTicks[6] { 0, 0, 0, 0, 0, 0 };
 
@@ -784,7 +755,9 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     int offset = 0;
     while (offset < numSamples)
     {
-        const int chunk = std::min(numSamples - offset, kMaxInternalBlockSize);
+        const int chunk = transition.chunkSize(std::min(numSamples - offset, kMaxInternalBlockSize));
+        const auto& rtTopology = transition.current();
+        const bool separateCabB = rtTopology.contains(ChainNodeType::CabB);
 
         // Anchored Stage 0: Mono Input Selection (Ch 1 or Ch 2)
         const float* srcIn = nullptr;
@@ -917,11 +890,8 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                     kBR = gB * pBR;
                 }
 
-                for (int i = 0; i < chunk; ++i)
-                {
-                    outL[i] = outL[i] * kAL + railBL[i] * kBL;
-                    outR[i] = outR[i] * kAR + railBR[i] * kBR;
-                }
+                mergeGains[static_cast<size_t>(sIdx)].mix(outL, outR, railBL, railBR, chunk,
+                                                          { kAL, kAR, kBL, kBR });
                 railAStereo = true;
             }
         }
@@ -929,20 +899,9 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         if (!railAStereo)
             juce::FloatVectorOperations::copy(outR, outL, chunk);
 
-        // Clickless 15 ms crossfade whenever the user drags/reorders/adds/removes blocks or toggles Split/Merge!
-        if (graphSwapFade.isSmoothing() || std::abs(graphSwapTailL) > 1.0e-5f || std::abs(graphSwapTailR) > 1.0e-5f)
-        {
-            for (int i = 0; i < chunk; ++i)
-            {
-                const float f = graphSwapFade.getNextValue();
-                outL[i] = outL[i] * f + graphSwapTailL * (1.0f - f);
-                outR[i] = outR[i] * f + graphSwapTailR * (1.0f - f);
-                graphSwapTailL = flushDenormal(graphSwapTailL * graphTailDecay);
-                graphSwapTailR = flushDenormal(graphSwapTailR * graphTailDecay);
-            }
-        }
-        lastChainOutL = outL[chunk - 1];
-        lastChainOutR = outR[chunk - 1];
+        if (transition.apply(outL, outR, chunk))
+            for (auto& gains : mergeGains)
+                gains.initialized = false;
         lastExecMask  = execMask;
 
         // Anchored Stage 6B-Loop: POST Looper (Stereo Jam Mode — records full stereo wet rig!)
