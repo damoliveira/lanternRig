@@ -1691,6 +1691,16 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.wahAutoEngage    = s.wahAutoEngage.load(std::memory_order_relaxed);
 
     p.driveOrderBbFirst = s.driveOrderBbFirst.load(std::memory_order_relaxed);
+    for (int i = 0; i < 2; ++i)
+    {
+        p.odNam[i].inputDb = s.odNam[i].inputDb.load();
+        p.odNam[i].outputDb = s.odNam[i].outputDb.load();
+        p.odNam[i].bass = s.odNam[i].bass.load();
+        p.odNam[i].mid = s.odNam[i].mid.load();
+        p.odNam[i].treble = s.odNam[i].treble.load();
+        p.odNam[i].eq = s.odNam[i].eq.load();
+        p.odNam[i].path = juce::String::fromUTF8(s.odNam[i].path.c_str());
+    }
     p.od1Model          = s.od1Model.load(std::memory_order_relaxed);
     p.od2Model          = s.od2Model.load(std::memory_order_relaxed);
     p.ts8Enabled        = s.ts8Enabled.load(std::memory_order_relaxed);
@@ -1922,8 +1932,18 @@ void PresetManager::applyToState(const PresetData& p,
     s.wahAutoEngage.store(p.wahAutoEngage, std::memory_order_relaxed);
 
     s.driveOrderBbFirst.store(p.driveOrderBbFirst, std::memory_order_relaxed);
-    s.od1Model.store(std::clamp(p.od1Model, 0, 1), std::memory_order_relaxed);
-    s.od2Model.store(std::clamp(p.od2Model, 0, 1), std::memory_order_relaxed);
+    for (int i = 0; i < 2; ++i)
+    {
+        s.odNam[i].inputDb = p.odNam[i].inputDb;
+        s.odNam[i].outputDb = p.odNam[i].outputDb;
+        s.odNam[i].bass = p.odNam[i].bass;
+        s.odNam[i].mid = p.odNam[i].mid;
+        s.odNam[i].treble = p.odNam[i].treble;
+        s.odNam[i].eq = p.odNam[i].eq;
+        s.odNam[i].path = p.odNam[i].path.toStdString();
+    }
+    s.od1Model.store(std::clamp(p.od1Model, 0, 2), std::memory_order_relaxed);
+    s.od2Model.store(std::clamp(p.od2Model, 0, 2), std::memory_order_relaxed);
     s.ts8Enabled.store(p.ts8Enabled, std::memory_order_relaxed);
     s.ts8Drive.store(p.ts8Drive, std::memory_order_relaxed);
     s.ts8Tone.store(p.ts8Tone, std::memory_order_relaxed);
@@ -2145,6 +2165,17 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("wahAutoEngage",     p.wahAutoEngage);
 
     obj->setProperty("driveOrderBbFirst", p.driveOrderBbFirst);
+    for (int i = 0; i < 2; ++i)
+    {
+        const auto key = juce::String("od") + juce::String(i+1) + "Nam";
+        obj->setProperty((key + "InputDb"), p.odNam[i].inputDb);
+        obj->setProperty((key + "OutputDb"), p.odNam[i].outputDb);
+        obj->setProperty((key + "Bass"), p.odNam[i].bass);
+        obj->setProperty((key + "Mid"), p.odNam[i].mid);
+        obj->setProperty((key + "Treble"), p.odNam[i].treble);
+        obj->setProperty((key + "Eq"), p.odNam[i].eq);
+        obj->setProperty((key + "Path"), p.odNam[i].path);
+    }
     obj->setProperty("od1Model",          p.od1Model);
     obj->setProperty("od2Model",          p.od2Model);
     obj->setProperty("ts8Enabled",        p.ts8Enabled);
@@ -2383,8 +2414,19 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.wahAutoEngage     = getB("wahAutoEngage", false);
 
     out.driveOrderBbFirst = getB("driveOrderBbFirst", true);
-    out.od1Model          = std::clamp(getI("od1Model", static_cast<int>(OdModel::Bb)), 0, 1);
-    out.od2Model          = std::clamp(getI("od2Model", static_cast<int>(OdModel::Ts8)), 0, 1);
+    for (int i = 0; i < 2; ++i)
+    {
+        const auto key = juce::String("od") + juce::String(i+1) + "Nam";
+        out.odNam[i].inputDb = getF((key + "InputDb").toRawUTF8(), 0.0f);
+        out.odNam[i].outputDb = getF((key + "OutputDb").toRawUTF8(), 0.0f);
+        out.odNam[i].bass = getF((key + "Bass").toRawUTF8(), 0.5f);
+        out.odNam[i].mid = getF((key + "Mid").toRawUTF8(), 0.5f);
+        out.odNam[i].treble = getF((key + "Treble").toRawUTF8(), 0.5f);
+        out.odNam[i].eq = getB((key + "Eq").toRawUTF8(), true);
+        out.odNam[i].path = getS((key + "Path").toRawUTF8());
+    }
+    out.od1Model          = std::clamp(getI("od1Model", static_cast<int>(OdModel::Bb)), 0, 2);
+    out.od2Model          = std::clamp(getI("od2Model", static_cast<int>(OdModel::Ts8)), 0, 2);
     out.ts8Enabled        = getB("ts8Enabled", false);
     out.ts8Drive          = getF("ts8Drive", 0.00f);
     out.ts8Tone           = getF("ts8Tone", 0.50f);
@@ -2408,7 +2450,7 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.ampMode           = getI("ampMode", static_cast<int>(AmpMode::AC30));
     out.namInputDb        = getF("namInputDb", 0.0f);
     out.namOutputDb       = getF("namOutputDb", 0.0f);
-    out.namEqEnabled      = getB("namEqEnabled", false);
+    out.namEqEnabled      = getB("namEqEnabled", true);
     out.namNormalize      = getB("namNormalize", true);
     out.namBass           = getF("namBass", 0.5f);
     out.namMid            = getF("namMid", 0.5f);
@@ -2428,7 +2470,7 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.ampBMode           = getI("ampBMode", static_cast<int>(AmpMode::Fender));
     out.namBInputDb        = getF("namBInputDb", 0.0f);
     out.namBOutputDb       = getF("namBOutputDb", 0.0f);
-    out.namBEqEnabled      = getB("namBEqEnabled", false);
+    out.namBEqEnabled      = getB("namBEqEnabled", true);
     out.namBNormalize      = getB("namBNormalize", true);
     out.namBBass           = getF("namBBass", 0.5f);
     out.namBMid            = getF("namBMid", 0.5f);

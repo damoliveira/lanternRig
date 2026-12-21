@@ -294,6 +294,13 @@ public:
         refreshFromGraph();
     }
 
+    void showOd(int index)
+    {
+        selectedNode = index == 0 ? ChainNodeType::Bb : ChainNodeType::Ts8;
+        selectionKind = SelectionKind::Node;
+        refreshFromGraph();
+    }
+
     void refreshFromGraph()
     {
         cachedTopology = audioEngine.getSignalChainGraph().getCurrentTopology();
@@ -340,7 +347,8 @@ public:
     {
         if (!isVisible())
             return;
-        if ((frameCounter % 5u) == 0u && selectionKind == SelectionKind::Node && isCabNode(selectedNode))
+        if ((frameCounter % 5u) == 0u && selectionKind == SelectionKind::Node
+            && (isCabNode(selectedNode) || selectedNode == ChainNodeType::Bb || selectedNode == ChainNodeType::Ts8))
             syncInspectorHeader();
         // Live telemetry for realistic amp head & curved chain canvas (UnifiedFootswitchDock owns the bottom tuner!)
         if (realisticAmpView != nullptr && realisticAmpView->isVisible())
@@ -856,6 +864,7 @@ private:
 
         auto odLabel = [](int modelInt) -> juce::String
         {
+            if (modelInt == int(OdModel::Nam)) return "OD: NAM";
             return (modelInt == static_cast<int>(OdModel::Ts8)) ? "OD: TS8" : "OD: BB";
         };
 
@@ -1708,10 +1717,11 @@ private:
         else if (selectedNode == ChainNodeType::Bb || selectedNode == ChainNodeType::Ts8)
         {
             const bool isOd1 = (selectedNode == ChainNodeType::Bb);
-            const int m = std::clamp((isOd1 ? rigState.od1Model : rigState.od2Model).load(std::memory_order_relaxed), 0, 1);
+            const int m = std::clamp((isOd1 ? rigState.od1Model : rigState.od2Model).load(std::memory_order_relaxed), 0, 2);
             inspCatLabel.setText("OD (OVERDRIVE)", juce::dontSendNotification);
             inspTitleLabel.setText(juce::String(isOd1 ? "OD 1: " : "OD 2: ")
-                                   + (m == static_cast<int>(OdModel::Ts8) ? "TS8 Tube Drive" : "BB Preamp"),
+                                   + (m == int(OdModel::Nam) ? "NAM | " + audioEngine.getOdNam(isOd1 ? 0 : 1).getNamStatusText()
+                                     : juce::String(m == int(OdModel::Ts8) ? "TS8 Tube Drive" : "BB Preamp")),
                                    juce::dontSendNotification);
             inspTitleLabel.setColour(juce::Label::textColourId, getPedalBodyColour(selectedNode));
         }
@@ -1888,6 +1898,83 @@ private:
     }
 
     // Local voicings only: preserve the pedal's bypass state and the rest of the rig.
+    void selectOdFile(int index, const juce::File& file)
+    {
+        auto& pedal = audioEngine.getOdNam(index);
+        auto& path = rigState.odNam[index].path;
+        if (file.existsAsFile())
+        {
+            path = AssetLibrary::toPortablePath(file).toStdString();
+            pedal.loadNamFileAsync(file);
+        }
+        else
+        {
+            path.clear();
+            pedal.clearNamModel();
+        }
+    }
+
+    void addOdNamControls(int index)
+    {
+        auto& od = rigState.odNam[index];
+        const auto files = AssetLibrary::scanLibraryFolder(AssetType::Model);
+        const auto current = audioEngine.getOdNam(index).getCurrentNamFile();
+        juce::StringArray names { "No model - dry" };
+        int selected = 0;
+        for (int i = 0; i < files.size(); ++i)
+        {
+            names.add(AssetLibrary::getDisplayName(files[i], AssetType::Model));
+            if (current.existsAsFile() && AssetLibrary::isSameFile(files[i], current)) selected = i+1;
+        }
+        addComboBox("MODEL", names, selected, [this, files, index](int i)
+        {
+            selectOdFile(index, i > 0 && i <= files.size() ? files[i-1] : juce::File());
+            if (onAssetChanged) onAssetChanged();
+        });
+        auto load = std::make_unique<juce::TextButton>("LOAD .NAM");
+        load->setWantsKeyboardFocus(false);
+        load->onClick = [this, index]
+        {
+            odChooser = std::make_unique<juce::FileChooser>("Import OD pedal", AudioEngine::getModelsDirectory(), "*.nam");
+            odChooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                [this, index](const juce::FileChooser& chooser)
+                {
+                    const auto file = chooser.getResult();
+                    if (!file.existsAsFile()) return;
+                    const auto asset = AssetLibrary::importAssetToLibrary(file, AssetType::Model);
+                    if (asset.success && asset.managedFile.existsAsFile())
+                    {
+                        selectOdFile(index, asset.managedFile);
+                        notifyEdited();
+                        rebuildInspectorControls();
+                        if (onAssetChanged) onAssetChanged();
+                    }
+                    if (onAssetStatus) onAssetStatus(asset.statusMessage, !asset.success);
+                });
+        };
+        addAndMakeVisible(*load);
+        genericButtons.push_back(std::move(load));
+        addToggleBtn("POST EQ", od.eq.load(), [&od](bool on) { od.eq.store(on); });
+        auto* eq = genericButtons.back().get();
+        const auto band = [this, eq, &od](const char* name, std::atomic<float>& value)
+        {
+            addKnob(name, -12, 12, value.load()*24-12, 0, " dB", 1, PixelPalette::emeraldMint,
+                    [&value, &od, eq](float v)
+                    {
+                        value.store((v+12)/24);
+                        od.eq.store(true);
+                        eq->setToggleState(true, juce::dontSendNotification);
+                    }, 0.1);
+        };
+        addKnob("INPUT", -18, 18, od.inputDb.load(), 0, " dB", 1, PixelPalette::textGold,
+                [&od](float v){ od.inputDb.store(v); }, 0.1);
+        band("BASS", od.bass);
+        band("MID", od.mid);
+        band("TREBLE", od.treble);
+        addKnob("OUTPUT", -24, 24, od.outputDb.load(), 0, " dB", 1, PixelPalette::textGold,
+                [&od](float v){ od.outputDb.store(v); }, 0.1);
+    }
+
     void addOctaveVoicings()
     {
         struct Voicing
@@ -2064,49 +2151,16 @@ private:
             case ChainNodeType::Ts8:
             {
                 const bool isOd1 = (selectedNode == ChainNodeType::Bb);
-                const int activeModel = std::clamp((isOd1 ? rigState.od1Model : rigState.od2Model).load(), 0, 1);
+                const int activeModel = std::clamp((isOd1 ? rigState.od1Model : rigState.od2Model).load(), 0, 2);
 
-                addModeRow({ "TS8", "BB" }, activeModel, [this, isOd1](int m)
+                addModeRow({ "TS8", "BB", "NAM" }, activeModel, [this, isOd1](int m)
                 {
-                    if (isOd1)
-                    {
-                        rigState.od1Model.store(m, std::memory_order_relaxed);
-                        if (m == static_cast<int>(OdModel::Ts8))
-                        {
-                            rigState.od1Ts8Drive.store(0.00f, std::memory_order_relaxed);
-                            rigState.od1Ts8Tone.store(0.50f,  std::memory_order_relaxed);
-                            rigState.od1Ts8Level.store(1.00f, std::memory_order_relaxed);
-                        }
-                        else
-                        {
-                            rigState.bbGain.store(0.50f,     std::memory_order_relaxed);
-                            rigState.bbVolume.store(0.55f,   std::memory_order_relaxed);
-                            rigState.bbBassDb.store(0.5f,    std::memory_order_relaxed);
-                            rigState.bbTrebleDb.store(1.5f,  std::memory_order_relaxed);
-                        }
-                    }
-                    else
-                    {
-                        rigState.od2Model.store(m, std::memory_order_relaxed);
-                        if (m == static_cast<int>(OdModel::Ts8))
-                        {
-                            rigState.ts8Drive.store(0.00f, std::memory_order_relaxed);
-                            rigState.ts8Tone.store(0.50f,  std::memory_order_relaxed);
-                            rigState.ts8Level.store(1.00f, std::memory_order_relaxed);
-                        }
-                        else
-                        {
-                            rigState.od2BbGain.store(0.50f,    std::memory_order_relaxed);
-                            rigState.od2BbVolume.store(0.55f,  std::memory_order_relaxed);
-                            rigState.od2BbBassDb.store(0.5f,   std::memory_order_relaxed);
-                            rigState.od2BbTrebleDb.store(1.5f, std::memory_order_relaxed);
-                        }
-                    }
-                    rebuildInspectorControls();
-                    repaint();
+                    (isOd1 ? rigState.od1Model : rigState.od2Model).store(m);
                 });
 
-                if (activeModel == static_cast<int>(OdModel::Ts8))
+                if (activeModel == int(OdModel::Nam))
+                    addOdNamControls(isOd1 ? 0 : 1);
+                else if (activeModel == static_cast<int>(OdModel::Ts8))
                 {
                     auto& drv = isOd1 ? rigState.od1Ts8Drive : rigState.ts8Drive;
                     auto& ton = isOd1 ? rigState.od1Ts8Tone  : rigState.ts8Tone;
@@ -2395,7 +2449,7 @@ private:
         {
             auto comboRow = area.removeFromTop(26);
             const int nc = static_cast<int>(genericCombos.size());
-            const int itemW = std::min(190, (comboRow.getWidth() - (nc - 1) * 14) / std::max(1, nc));
+            const int itemW = std::min(nc == 1 ? 530 : 190, (comboRow.getWidth() - (nc - 1) * 14) / std::max(1, nc));
             const int totW = nc * itemW + (nc - 1) * 14;
             int cx = comboRow.getCentreX() - totW / 2;
             for (int i = 0; i < nc; ++i)
@@ -2651,6 +2705,7 @@ private:
     juce::TextButton                     cabRefreshBtn;
     juce::TextButton                     cabBuiltInBtn;
     std::vector<juce::File>              scannedIrFiles;
+    std::unique_ptr<juce::FileChooser> odChooser;
     std::unique_ptr<juce::FileChooser>   cabFileChooser;
     bool                                 cabEditingSlotB { false };
 

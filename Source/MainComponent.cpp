@@ -1536,6 +1536,12 @@ MainComponent::MainComponent()
         repaint();
     };
     addAndMakeVisible(bbEnableButton);
+    for (int i=0; i<2; ++i)
+    {
+        odEdit[i].setWantsKeyboardFocus(false);
+        odEdit[i].onClick = [this, i]{ setViewMode(true); chainEditorView->showOd(i); };
+        addChildComponent(odEdit[i]);
+    }
 
     configureRotary(bbGainSlider, bbGainLabel, "GAIN", 0.0, 100.0, 50.0, "%", 0, PixelPalette::bbGold,
                     [this](float v) { rigState.bbGain.store(v * 0.01f, std::memory_order_relaxed); });
@@ -1645,11 +1651,11 @@ MainComponent::MainComponent()
     configureRotary(namOutSlider, namOutLabel, "OUT", -24.0, 24.0, 0.0, " dB", 1, PixelPalette::ampTubeAmber,
                     [this](float v) { rigState.namOutputDb.store(v, std::memory_order_relaxed); });
     configureRotary(namBassSlider, namBassLabel, "BASS", -12.0, 12.0, 0.0, " dB", 1, PixelPalette::ampCrimson,
-                    [this](float v) { rigState.namBass.store((v + 12.0f) / 24.0f, std::memory_order_relaxed); });
+                    [this](float v) { rigState.namEqEnabled.store(true); namEqButton.setToggleState(true, juce::dontSendNotification); rigState.namBass.store((v + 12.0f) / 24.0f, std::memory_order_relaxed); });
     configureRotary(namMidSlider, namMidLabel, "MID", -12.0, 12.0, 0.0, " dB", 1, PixelPalette::ampCrimson,
-                    [this](float v) { rigState.namMid.store((v + 12.0f) / 24.0f, std::memory_order_relaxed); });
+                    [this](float v) { rigState.namEqEnabled.store(true); namEqButton.setToggleState(true, juce::dontSendNotification); rigState.namMid.store((v + 12.0f) / 24.0f, std::memory_order_relaxed); });
     configureRotary(namTrebleSlider, namTrebleLabel, "TREB", -12.0, 12.0, 0.0, " dB", 1, PixelPalette::ampCrimson,
-                    [this](float v) { rigState.namTreble.store((v + 12.0f) / 24.0f, std::memory_order_relaxed); });
+                    [this](float v) { rigState.namEqEnabled.store(true); namEqButton.setToggleState(true, juce::dontSendNotification); rigState.namTreble.store((v + 12.0f) / 24.0f, std::memory_order_relaxed); });
 
     ampBrightButton.setWantsKeyboardFocus(false);
     ampBrightButton.setToggleState(true, juce::dontSendNotification);
@@ -2732,6 +2738,29 @@ void MainComponent::loadPresetByIndex(int index)
     bool patchPathsMigrated = false;
     juce::String missingMsg;
 
+    for (int i = 0; i < 2; ++i)
+    {
+        auto& pedal = audioEngine.getOdNam(i);
+        auto& path = workingPatch.odNam[i].path;
+        if (path.isEmpty()) { pedal.clearNamModel(); continue; }
+        const auto asset = AssetLibrary::resolveAssetPath(path, AssetType::Model, true);
+        if (asset.exists)
+        {
+            pedal.loadNamFileAsync(asset.file);
+            if (asset.migrated)
+            {
+                path = asset.portablePath;
+                rigState.odNam[i].path = path.toStdString();
+                patchPathsMigrated = true;
+            }
+        }
+        else
+        {
+            pedal.clearNamModel();
+            missingMsg = asset.missingLabel;
+        }
+    }
+
     if (preset.namFilePath.isNotEmpty())
     {
         const auto resolved = AssetLibrary::resolveAssetPath(preset.namFilePath, AssetType::Model, true);
@@ -3170,6 +3199,21 @@ void MainComponent::setAllInOneBoardVisible(bool show)
     }
 }
 
+void MainComponent::syncOdCards()
+{
+    const int first = rigState.od1Model.load(), second = rigState.od2Model.load();
+    juce::Component* bb[] { &bbGainSlider,&bbVolSlider,&bbBassSlider,&bbTrebleSlider,
+                            &bbGainLabel,&bbVolLabel,&bbBassLabel,&bbTrebleLabel };
+    juce::Component* ts[] { &ts8DriveSlider,&ts8ToneSlider,&ts8LevelSlider,
+                            &ts8DriveLabel,&ts8ToneLabel,&ts8LevelLabel };
+    for (auto* c : bb) c->setVisible(!chainEditorMode && first == int(OdModel::Bb));
+    for (auto* c : ts) c->setVisible(!chainEditorMode && second == int(OdModel::Ts8));
+    odEdit[0].setButtonText(first == int(OdModel::Nam) ? "EDIT NAM" : "EDIT TS8");
+    odEdit[1].setButtonText(second == int(OdModel::Nam) ? "EDIT NAM" : "EDIT BB");
+    odEdit[0].setVisible(!chainEditorMode && first != int(OdModel::Bb));
+    odEdit[1].setVisible(!chainEditorMode && second != int(OdModel::Ts8));
+}
+
 void MainComponent::setViewMode(bool showChainEditor)
 {
     if (chainEditorMode == showChainEditor)
@@ -3180,6 +3224,7 @@ void MainComponent::setViewMode(bool showChainEditor)
     viewChainButton.setToggleState(showChainEditor, juce::dontSendNotification);
 
     setAllInOneBoardVisible(!showChainEditor);
+    syncOdCards();
     if (chainEditorView != nullptr)
     {
         chainEditorView->setVisible(showChainEditor);
@@ -3264,6 +3309,7 @@ void MainComponent::syncUiFromRigState()
     // Drives
     const bool bbFirst = rigState.driveOrderBbFirst.load(std::memory_order_relaxed);
     driveSwapButton.setButtonText(bbFirst ? "SWAP: BB > TS8" : "SWAP: TS8 > BB");
+    syncOdCards();
     ts8EnableButton.setToggleState(rigState.ts8Enabled.load(std::memory_order_relaxed), juce::dontSendNotification);
     ts8DriveSlider.setValue(rigState.ts8Drive.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
     ts8ToneSlider.setValue(rigState.ts8Tone.load(std::memory_order_relaxed) * 100.0, juce::dontSendNotification);
@@ -4854,8 +4900,8 @@ void MainComponent::paint(juce::Graphics& g)
     drawCardFrame(g, pogCardBounds,    "POG",           PixelPalette::pogViolet,     rigState.pogEnabled.load(std::memory_order_relaxed),        &pixelAssets.getPogPrismIcon());
     drawCardFrame(g, whammyCardBounds, "Whammy",        PixelPalette::whammyRed,     rigState.whammyEnabled.load(std::memory_order_relaxed),     &pixelAssets.getWhammyBoltIcon());
     drawCardFrame(g, wahCardBounds,    "Wah / Env",     PixelPalette::wahLime,       rigState.wahAutoEngagedLive.load(std::memory_order_relaxed),&pixelAssets.getWahPrismIcon());
-    drawCardFrame(g, ts8CardBounds,    "TS8 Drive",     PixelPalette::ts8Emerald,    rigState.ts8Enabled.load(std::memory_order_relaxed),        &pixelAssets.getTs8RingIcon());
-    drawCardFrame(g, bbCardBounds,     "BB Preamp",     PixelPalette::bbGold,        rigState.bbEnabled.load(std::memory_order_relaxed),         &pixelAssets.getBbCrestIcon());
+    drawCardFrame(g, ts8CardBounds,    rigState.od2Model.load() == 0 ? "TS8 Drive" : "OD 2", PixelPalette::ts8Emerald,    rigState.ts8Enabled.load(std::memory_order_relaxed),        &pixelAssets.getTs8RingIcon());
+    drawCardFrame(g, bbCardBounds,     rigState.od1Model.load() == 1 ? "BB Preamp" : "OD 1", PixelPalette::bbGold,        rigState.bbEnabled.load(std::memory_order_relaxed),         &pixelAssets.getBbCrestIcon());
     drawCardFrame(g, ampCardBounds,    "Amp Deck",      PixelPalette::ampCrimson,    rigState.ampEnabled.load(std::memory_order_relaxed),        nullptr);
     drawCardFrame(g, cabCardBounds,    "Cab A",      PixelPalette::cabCopper,     rigState.cabEnabled.load(std::memory_order_relaxed),        &pixelAssets.getCabSpeakerFrame(lastCabFrame));
     drawCardFrame(g, modCardBounds,    "Stereo Mod",    PixelPalette::modMagenta,    rigState.modEnabled.load(std::memory_order_relaxed),        &pixelAssets.getModVortexIcon());
@@ -5166,6 +5212,9 @@ void MainComponent::resized()
     placeKnob(bk1, bbVolLabel, bbVolSlider);
     placeKnob(bk2.removeFromLeft(bk2.getWidth() / 2), bbBassLabel, bbBassSlider);
     placeKnob(bk2, bbTrebleLabel, bbTrebleSlider);
+
+    odEdit[0].setBounds(bbCardBounds.withSizeKeepingCentre(100,34));
+    odEdit[1].setBounds(ts8CardBounds.withSizeKeepingCentre(100,34));
 
     // 4. Amp A controls
     auto ampArea = ampCardBounds.reduced(8, 8);

@@ -82,6 +82,7 @@ juce::File AudioEngine::getAudioSettingsFile() const
 void AudioEngine::performPeriodicHousekeeping()
 {
     const int freed = ampSection.collectRetiredModels()
+                    + odNam[0].collectRetiredModels() + odNam[1].collectRetiredModels()
                     + ampSectionB.collectRetiredModels()
                     + backingTrackPlayer.collectRetiredTracks();
     if (freed > 0)
@@ -416,6 +417,7 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
     driveSection.prepare(currentSampleRate, kMaxInternalBlockSize);
     ampSection.prepare(currentSampleRate, kMaxInternalBlockSize);
     ampSectionB.prepare(currentSampleRate, kMaxInternalBlockSize);
+    for (auto& pedal : odNam) pedal.prepare(currentSampleRate, kMaxInternalBlockSize);
     // CRITICAL 64-128 smp ASIO optimization: pass actual host blockSize to CabSection so
     // juce::dsp::Convolution sizes its head FFT to 64/128 smp instead of 4096 smp!
     cabSection.prepare(currentSampleRate, blockSize);
@@ -544,7 +546,8 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
         const juce::int64 t0 = profileStages ? juce::Time::getHighResolutionTicks() : 0;
 
         // Zero inter-pedal aliasing optimization when TS8 & BB sit directly adjacent on the same rail!
-        if ((node == ChainNodeType::Ts8 || node == ChainNodeType::Bb) && (idx + 1 < count))
+        if ((node == ChainNodeType::Ts8 || node == ChainNodeType::Bb) && (idx + 1 < count)
+            && state.od1Model.load() != int(OdModel::Nam) && state.od2Model.load() != int(OdModel::Nam))
         {
             const auto nextNode = nodes[idx + 1];
             if ((node == ChainNodeType::Ts8 && nextNode == ChainNodeType::Bb)
@@ -598,12 +601,24 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
 
             case ChainNodeType::Ts8:
                 ensureMono(bufL, bufR, isStereo);
-                driveSection.processSingleTs8(bufL, numSamples, state);
+                if (state.od2Model.load() == int(OdModel::Nam))
+                {
+                    driveSection.markTs8Sleeping();
+                    odNam[1].processOd(bufL, numSamples, state, 1, state.ts8Enabled.load());
+                }
+                else
+                    driveSection.processSingleTs8(bufL, numSamples, state);
                 break;
 
             case ChainNodeType::Bb:
                 ensureMono(bufL, bufR, isStereo);
-                driveSection.processSingleBb(bufL, numSamples, state);
+                if (state.od1Model.load() == int(OdModel::Nam))
+                {
+                    driveSection.markBbSleeping();
+                    odNam[0].processOd(bufL, numSamples, state, 0, state.bbEnabled.load());
+                }
+                else
+                    driveSection.processSingleBb(bufL, numSamples, state);
                 break;
 
             case ChainNodeType::AmpA:
@@ -1000,7 +1015,10 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     if (ampSection.isNamCurrentlyActive() || ampSectionB.isNamCurrentlyActive()) modMask |= ActiveModuleBit::Nam;
     if (ampSection.isDspAmpCurrentlyActive())   modMask |= ActiveModuleBit::DspAmp;
     if (ampSectionB.isNamCurrentlyActive() || ampSectionB.isDspAmpCurrentlyActive()) modMask |= ActiveModuleBit::AmpB;
-    if (driveSection.isCurrentlyActive())       modMask |= ActiveModuleBit::Drives;
+    if (driveSection.isCurrentlyActive()
+        || (wasExec(ChainNodeType::Bb) && state.od1Model.load() == int(OdModel::Nam) && odNam[0].isNamCurrentlyActive())
+        || (wasExec(ChainNodeType::Ts8) && state.od2Model.load() == int(OdModel::Nam) && odNam[1].isNamCurrentlyActive()))
+        modMask |= ActiveModuleBit::Drives;
     if (pitchSection.isPogCurrentlyActive())    modMask |= ActiveModuleBit::Pog;
     if (pitchSection.isWhammyCurrentlyActive()) modMask |= ActiveModuleBit::Whammy;
     if (transposeSection.isCurrentlyActive())   modMask |= ActiveModuleBit::Transpose;

@@ -151,11 +151,11 @@ public:
         setupKnob(namOutSlider,    namOutLabel,    "OUTPUT", -24.0, 24.0, 0.0, " dB", 1, PixelPalette::ts8Glow,
                   [this](float v) { (isSlotB() ? rigState.namBOutputDb : rigState.namOutputDb).store(v, std::memory_order_relaxed); });
         setupKnob(namBassSlider,   namBassLabel,   "BASS",   -12.0, 12.0, 0.0, " dB", 1, PixelPalette::ampCrimson,
-                  [this](float v) { (isSlotB() ? rigState.namBBass     : rigState.namBass).store((v + 12.0f) / 24.0f, std::memory_order_relaxed); });
+                  [this](float v) { (isSlotB() ? rigState.namBEqEnabled : rigState.namEqEnabled).store(true); namEqButton.setToggleState(true, juce::dontSendNotification); (isSlotB() ? rigState.namBBass     : rigState.namBass).store((v + 12.0f) / 24.0f, std::memory_order_relaxed); });
         setupKnob(namMidSlider,    namMidLabel,    "MID",    -12.0, 12.0, 0.0, " dB", 1, PixelPalette::ampCrimson,
-                  [this](float v) { (isSlotB() ? rigState.namBMid      : rigState.namMid).store((v + 12.0f) / 24.0f, std::memory_order_relaxed); });
+                  [this](float v) { (isSlotB() ? rigState.namBEqEnabled : rigState.namEqEnabled).store(true); namEqButton.setToggleState(true, juce::dontSendNotification); (isSlotB() ? rigState.namBMid      : rigState.namMid).store((v + 12.0f) / 24.0f, std::memory_order_relaxed); });
         setupKnob(namTrebleSlider, namTrebleLabel, "TREBLE", -12.0, 12.0, 0.0, " dB", 1, PixelPalette::ampCrimson,
-                  [this](float v) { (isSlotB() ? rigState.namBTreble   : rigState.namTreble).store((v + 12.0f) / 24.0f, std::memory_order_relaxed); });
+                  [this](float v) { (isSlotB() ? rigState.namBEqEnabled : rigState.namEqEnabled).store(true); namEqButton.setToggleState(true, juce::dontSendNotification); (isSlotB() ? rigState.namBTreble   : rigState.namTreble).store((v + 12.0f) / 24.0f, std::memory_order_relaxed); });
 
         // Built-in DSP amp switches & knobs
         brightSwitch.setWantsKeyboardFocus(false);

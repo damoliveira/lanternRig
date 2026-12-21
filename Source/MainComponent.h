@@ -498,6 +498,8 @@ private:
     juce::TextButton   namRefreshButton { "REF" };
     juce::Label        namStatusLabel;
     juce::Label        namSrBadgeLabel;
+    juce::TextButton odEdit[2];
+    void syncOdCards();
     juce::ToggleButton namEqButton   { "EQ" };
     juce::ToggleButton namNormButton { "NORM" };
     juce::Slider       namInSlider, namOutSlider, namBassSlider, namMidSlider, namTrebleSlider;

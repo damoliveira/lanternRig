@@ -217,6 +217,17 @@ struct PresetData
 
     // Section 3: Unified OD Pool (Default: OD 1 [BB] -> OD 2 [TS8] -> AMP)
     bool  driveOrderBbFirst { true };
+    struct OdNamPreset
+    {
+        float inputDb {0};
+        float outputDb {0};
+        float bass {0.5f};
+        float mid {0.5f};
+        float treble {0.5f};
+        bool eq {true};
+        juce::String path;
+    };
+    OdNamPreset odNam[2];
     int   od1Model          { static_cast<int>(OdModel::Bb) };
     int   od2Model          { static_cast<int>(OdModel::Ts8) };
     bool  ts8Enabled        { false };
@@ -243,7 +254,7 @@ struct PresetData
     int   ampMode           { static_cast<int>(AmpMode::AC30) };
     float namInputDb        { 0.0f };
     float namOutputDb       { 0.0f };
-    bool  namEqEnabled      { false };
+    bool  namEqEnabled      { true };
     bool  namNormalize      { true };
     float namBass           { 0.5f };
     float namMid            { 0.5f };
@@ -265,7 +276,7 @@ struct PresetData
     int   ampBMode           { static_cast<int>(AmpMode::Fender) };
     float namBInputDb        { 0.0f };
     float namBOutputDb       { 0.0f };
-    bool  namBEqEnabled      { false };
+    bool  namBEqEnabled      { true };
     bool  namBNormalize      { true };
     float namBBass           { 0.5f };
     float namBMid            { 0.5f };

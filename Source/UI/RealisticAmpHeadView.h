@@ -412,6 +412,11 @@ private:
         if (mode == AmpMode::NAM)
         {
             if (idx == 0) (isB ? rigState.namBInputDb  : rigState.namInputDb).store(v, std::memory_order_relaxed);
+            if (idx >= 1 && idx <= 3)
+            {
+                (isB ? rigState.namBEqEnabled : rigState.namEqEnabled).store(true);
+                sw2Button.setToggleState(true, juce::dontSendNotification);
+            }
             if (idx == 1) (isB ? rigState.namBBass     : rigState.namBass).store((v + 12.0f) / 24.0f, std::memory_order_relaxed);
             if (idx == 2) (isB ? rigState.namBMid      : rigState.namMid).store((v + 12.0f) / 24.0f, std::memory_order_relaxed);
             if (idx == 3) (isB ? rigState.namBTreble   : rigState.namTreble).store((v + 12.0f) / 24.0f, std::memory_order_relaxed);

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <string>
 
 namespace worship
 {
@@ -10,7 +11,15 @@ namespace worship
 enum class OdModel : int
 {
     Ts8 = 0, // Ibanez TS808 / TS9 Tube Screamer
-    Bb  = 1  // Xotic BB Preamp
+    Bb  = 1, // Xotic BB Preamp
+    Nam = 2
+};
+
+struct OdNamControls
+{
+    std::atomic<float> inputDb {0}, outputDb {0}, bass {0.5f}, mid {0.5f}, treble {0.5f};
+    std::atomic<bool> eq {true};
+    std::string path; // portable UTF-8, message thread only
 };
 
 enum class CompType : int
@@ -369,6 +378,7 @@ struct RigState
     std::atomic<bool>  driveOrderBbFirst { true }; // true = OD 1 (BB) -> OD 2 (TS8)
 
     // Independent OD slot circuit models (0 = TS8, 1 = BB)
+    OdNamControls odNam[2];
     std::atomic<int>   od1Model        { static_cast<int>(OdModel::Bb) };
     std::atomic<int>   od2Model        { static_cast<int>(OdModel::Ts8) };
 
@@ -403,7 +413,7 @@ struct RigState
     // NAM Mode controls
     std::atomic<float> namInputDb       { 0.0f };  // -18.0 .. +18.0 dB
     std::atomic<float> namOutputDb      { 0.0f };  // -24.0 .. +24.0 dB
-    std::atomic<bool>  namEqEnabled     { false };
+    std::atomic<bool>  namEqEnabled     { true };
     std::atomic<bool>  namNormalize     { true };
     std::atomic<float> namBass          { 0.5f };  // 0.0 .. 1.0 (-12..+12 dB)
     std::atomic<float> namMid           { 0.5f };  // 0.0 .. 1.0 (-12..+12 dB)
@@ -429,7 +439,7 @@ struct RigState
 
     std::atomic<float> namBInputDb        { 0.0f };  // -18.0 .. +18.0 dB
     std::atomic<float> namBOutputDb       { 0.0f };  // -24.0 .. +24.0 dB
-    std::atomic<bool>  namBEqEnabled      { false };
+    std::atomic<bool>  namBEqEnabled      { true };
     std::atomic<bool>  namBNormalize      { true };
     std::atomic<float> namBBass           { 0.5f };  // 0.0 .. 1.0 (-12..+12 dB)
     std::atomic<float> namBMid            { 0.5f };  // 0.0 .. 1.0 (-12..+12 dB)

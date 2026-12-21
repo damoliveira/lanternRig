@@ -204,6 +204,32 @@ void pog()
 
 void presets()
 {
+    {
+        RigState original, restored;
+        AssignManager assigns;
+        original.od1Model = int(OdModel::Nam);
+        original.od2Model = int(OdModel::Nam);
+        original.odNam[0].path = "Models/Driv\xc3\xa9.nam";
+        original.odNam[1].path = "Models/Boost.nam";
+        original.odNam[0].bass = 0.25f;
+        original.odNam[1].mid = 0.75f;
+        original.odNam[1].treble = 0.125f;
+        original.odNam[0].eq = false;
+        original.odNam[1].inputDb = -3.f;
+        original.odNam[0].outputDb = 4.f;
+        auto patch = PresetManager::captureFromState("OD", original, assigns, {}, {});
+        PresetData copy;
+        auto json = juce::JSON::toString(PresetManager::toJsonVar(patch));
+        check(PresetManager::fromJsonVar(juce::JSON::parse(json), copy), "OD NAM JSON");
+        PresetManager::applyToState(copy, restored, assigns);
+        check(restored.od1Model == int(OdModel::Nam) && restored.od2Model == int(OdModel::Nam)
+              && restored.odNam[0].path == original.odNam[0].path
+              && restored.odNam[1].path == original.odNam[1].path
+              && restored.odNam[0].bass == 0.25f && restored.odNam[1].mid == 0.75f
+              && restored.odNam[1].treble == 0.125f && restored.odNam[1].inputDb == -3.f
+              && restored.odNam[0].outputDb == 4.f && !restored.odNam[0].eq && restored.odNam[1].eq
+              && restored.namEqEnabled && restored.namBEqEnabled, "OD NAM independent patch recall");
+    }
     struct Sandbox
     {
         juce::File root = juce::File::getSpecialLocation(juce::File::tempDirectory)
