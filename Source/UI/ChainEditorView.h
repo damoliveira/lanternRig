@@ -1848,6 +1848,20 @@ private:
         genericButtons.push_back(std::move(btn));
     }
 
+    // Rebuilding deletes the sender and its std::function. Let JUCE finish
+    // dispatching first. Ignore stale events if the user switched panels.
+    void deferInspectorRefresh(juce::Component& sender)
+    {
+        juce::MessageManager::callAsync(
+            [view = juce::Component::SafePointer<ChainEditorView>(this),
+             source = juce::Component::SafePointer<juce::Component>(&sender)]
+            {
+                if (view == nullptr || source == nullptr) return;
+                view->rebuildInspectorControls();
+                view->repaint(view->canvasBounds);
+            });
+    }
+
     void addComboBox(const juce::String& labelTxt, const juce::StringArray& items, int activeIdx, std::function<void(int)> cb)
     {
         auto lbl = std::make_unique<juce::Label>("", labelTxt);
@@ -1867,10 +1881,9 @@ private:
         box->onChange = [this, b = box.get(), f = std::move(cb)]
         {
             const int idx = std::max(0, b->getSelectedId() - 1);
+            deferInspectorRefresh(*b);
             f(idx);
             notifyEdited();
-            rebuildInspectorControls();
-            repaint(canvasBounds);
         };
         addAndMakeVisible(*box);
         genericCombos.push_back(std::move(box));
@@ -1885,12 +1898,11 @@ private:
             btn->setWantsKeyboardFocus(false);
             btn->setColour(juce::TextButton::buttonColourId, isCur ? PixelPalette::inputCyan : juce::Colour(0xFF172722));
             btn->setColour(juce::TextButton::textColourOffId, isCur ? PixelPalette::textDarkInk : PixelPalette::textSecondary);
-            btn->onClick = [this, i, cb]
+            btn->onClick = [this, i, cb, sender = btn.get()]
             {
+                deferInspectorRefresh(*sender);
                 cb(i);
                 notifyEdited();
-                rebuildInspectorControls();
-                repaint(canvasBounds);
             };
             addAndMakeVisible(*btn);
             genericButtons.push_back(std::move(btn));
