@@ -6,7 +6,7 @@ Abra este arquivo primeiro. O objetivo é implementar todas as recomendações a
 
 - Base anterior em codex/lanternrig, commit 1aca6ea. Inclui os ajustes de BPM e janelas e o perfil NAM Reference. A main pode estar atrás. Confira git log e git status antes de trabalhar.
 - Em validação nesta entrega: menu de bloco na CHAIN para favoritos, padrão, cópia, colagem e reset de Gate, Comp, Wah, Boost, Mod, Delay e Reverb. Arquivos locais em BlockFavorites/<família>. Os slots 1 e 2 compartilham a mesma família. O ajuste padrão é usado ao inserir um bloco e não ao carregar presets.
-- Próxima tarefa: validar o menu e a entrada numérica no app. Depois concluir a fase 1, começando pelo gerenciador de favoritos e o suporte aos blocos que dependem de arquivos. Depois seguir em ordem. Não marcar como concluído sem verificar.
+- Próxima tarefa: validar o gerenciador e a entrada numérica no app. Depois implementar padrão por modelo, ampliar favoritos para FX e tratar os blocos que dependem de arquivos. Seguir a ordem abaixo.
 - Trabalho local preexistente em Source/Audio/PresetManager.cpp, 273 linhas em buildFactoryPresets. Preservar e excluir do staging das demais tarefas. Verificar novamente o diff, pois outro colaborador pode ter avançado.
 - Não criar variantes do executável. Atualizar o LanternRig.exe da raiz. Usar a branch codex/lanternrig para salvar o trabalho do GPT. Não fazer push ou merge por conta própria. Preservar presets e arquivos pessoais. Capo, Studio, player e looper foram retirados a pedido do usuário.
 
@@ -43,7 +43,8 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 
 - [ ] Menu de contexto com bypass, copiar, colar, salvar e carregar favoritos, padrão pessoal e reset. Núcleo em Source/Audio/BlockSettings.h. Testar entre slots, famílias incompatíveis, arquivos inválidos, reboot e mudança de preset. Não copiar BPM, bypass, Freeze ou roteamento por acidente.
 - [ ] Entrada numérica nos knobs, vírgula e ponto, unidades, limites, Esc, Enter e reset. Preservar o gesto atual de reset e tratar parâmetros com conversão não linear.
-- [ ] Gerenciar favoritos com busca, renomear, apagar com confirmação, remover padrão e padrão por modelo. Completar FX (POG, Whammy e Octave), OD, Amp e Cab. Resolver NAM e IR via AssetLibrary, testar arquivo movido e ausência de modelo sem aplicar estado parcial.
+- [ ] Validar no app o gerenciador de favoritos implementado em ChainEditorView.h. Buscar, renomear, apagar com confirmação e remover padrão.
+- [ ] Implementar padrão por modelo. Completar FX (POG, Whammy e Octave), OD, Amp e Cab. Resolver NAM e IR via AssetLibrary, testar arquivo movido e ausência de modelo sem aplicar estado parcial.
 - [ ] Busca de efeitos por nome, categoria e modelo no menu de inserção. Preservar splits e mostrar o que já está ocupado. Adicionar atalhos Ctrl+C/V sem interceptar campos de texto.
 - [ ] Indicadores de alteração não salva, vínculo MIDI e diferenças entre cenas. Menu para atribuir MIDI e Assign por parâmetro.
 
@@ -93,3 +94,8 @@ Acrescentar em cada entrega data, branch, escopo, arquivos, testes, bloqueios e 
 - Implementado o menu de contexto em ChainEditorView.h com BlockSettings.h e pasta local ignorada pelo Git. Em RealisticAmpHeadView.h, clique direito nos controles StudioHardwareKnob com escala direta abre o editor numérico. Aceita ponto ou vírgula, valida limites e mantém o duplo clique. Controles com customTextFormatter ainda precisam da conversão inversa.
 - CTest Release passou em 11/11, incluindo os casos em Tests/Regression.cpp. Compilação do código da UI concluída. Após fechar o aplicativo, o build Release atualizou LanternRig.exe na raiz e o CTest passou novamente em 11/11. Código em 47d99d8. O binário inclui também o trabalho local de presets ainda fora do commit.
 - Validação manual pendente. Copiar Delay 1 para Delay 2 com BPM livre e sincronizado. Salvar favorito, reabrir e carregar. Validar padrão ao inserir bloco sem alterar preset carregado. Testar número negativo com vírgula, limite inválido, cancelamento e reset. Manter as duas primeiras caixas abertas até concluir a validação e cobrir as conversões.
+
+### 22/12/2026 • codex/lanternrig • gerenciador de favoritos
+
+- Menu junto ao clique aprovado pelo usuário (73549c8). Em Source/UI/ChainEditorView.h foram adicionados Manage favorites e Remove my default. A busca ignora maiúsculas e preserva a seleção quando possível. Exclusões solicitam confirmação e usam a lixeira.
+- CTest Release 11/11. Link aguardando liberação do EXE. Validar manualmente filtro sem resultados, escolha do segundo item filtrado, nome duplicado, cancelamento e remoção do padrão sem alterar o som atual.

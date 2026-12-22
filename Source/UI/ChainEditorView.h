@@ -1102,6 +1102,96 @@ private:
             || !file.replaceWithText(juce::JSON::toString(data))) blockError();
     }
 
+    void confirmRemoval(juce::File file, bool isDefault)
+    {
+        auto* dialog = new juce::AlertWindow(isDefault ? "Remove default?" : "Delete favorite?",
+            isDefault ? juce::String("New blocks will use factory settings. The current sound stays unchanged.")
+                      : file.getFileNameWithoutExtension(),
+            juce::MessageBoxIconType::WarningIcon, this);
+        dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+        dialog->addButton(isDefault ? "Remove" : "Delete", 1);
+        dialog->enterModalState(true, juce::ModalCallbackFunction::create([file](int result)
+        {
+            if (result == 1 && (!file.existsAsFile() || !file.moveToTrash())) blockError();
+        }), true);
+    }
+
+    void manageFavorites(ChainNodeType node, juce::Array<juce::File> files)
+    {
+        auto* dialog = new juce::AlertWindow("Manage favorites", blockSettings::family(node),
+            juce::MessageBoxIconType::NoIcon, this);
+        dialog->addTextEditor("filter", "", "Search");
+        dialog->addComboBox("matches", {}, "Favorite");
+        auto* search = dialog->getTextEditor("filter");
+        auto* matches = dialog->getComboBoxComponent("matches");
+        matches->setTextWhenNothingSelected("No matches");
+        dialog->addButton("Load", 1, juce::KeyPress(juce::KeyPress::returnKey));
+        dialog->addButton("Rename", 2);
+        dialog->addButton("Delete", 3);
+        dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+        search->onTextChange = [dialog, search, matches, files]
+        {
+            const auto query = search->getText().trim();
+            const int previous = matches->getSelectedId();
+            matches->clear(juce::dontSendNotification);
+            for (int i = 0; i < files.size(); ++i)
+            {
+                const auto name = files[i].getFileNameWithoutExtension();
+                if (query.isEmpty() || name.containsIgnoreCase(query))
+                    matches->addItem(name, i + 1);
+            }
+            const bool any = matches->getNumItems() > 0;
+            if (any)
+                matches->setSelectedId(matches->indexOfItemId(previous) >= 0 ? previous : matches->getItemId(0),
+                                       juce::dontSendNotification);
+            matches->setEnabled(any);
+            for (int i = 0; i < 3; ++i) dialog->getButton(i)->setEnabled(any);
+        };
+        search->onTextChange();
+        dialog->enterModalState(true, juce::ModalCallbackFunction::create(
+            [safe = juce::Component::SafePointer<ChainEditorView>(this), matches, files, node](int action)
+        {
+            if (!safe || !action || !safe->cachedTopology.contains(node)) return;
+            const int index = matches->getSelectedId() - 1;
+            if (!juce::isPositiveAndBelow(index, files.size())) return;
+            const auto file = files[index];
+            if (action == 3) { safe->confirmRemoval(file, false); return; }
+            if (action == 2)
+            {
+                auto* rename = new juce::AlertWindow("Rename favorite", "New name",
+                    juce::MessageBoxIconType::NoIcon, safe.getComponent());
+                rename->addTextEditor("name", file.getFileNameWithoutExtension());
+                rename->getTextEditor("name")->selectAll();
+                rename->addButton("Rename", 1, juce::KeyPress(juce::KeyPress::returnKey));
+                rename->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+                rename->enterModalState(true, juce::ModalCallbackFunction::create([rename, file](int ok)
+                {
+                    if (!ok) return;
+                    const auto name = rename->getTextEditorContents("name").trim();
+                    if (name == file.getFileNameWithoutExtension()) return;
+                    if (name.isEmpty() || name.length() > 64 || name != juce::File::createLegalFileName(name))
+                    {
+                        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                            "Invalid name", "Use a valid file name with 1 to 64 characters.");
+                        return;
+                    }
+                    const auto target = file.getSiblingFile(name + ".json");
+                    if (target.exists())
+                        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                            "Name already in use", "Choose another favorite name.");
+                    else if (!file.moveFileTo(target)) blockError();
+                }), true);
+                return;
+            }
+            if (!blockSettings::apply(safe->rigState, node, juce::JSON::parse(file))) { blockError(); return; }
+            safe->selectionKind = SelectionKind::Node;
+            safe->selectedNode = node;
+            safe->rebuildInspectorControls();
+            safe->notifyEdited();
+            safe->repaint();
+        }), true);
+    }
+
     void showBlockMenu(ChainNodeType node, juce::Point<int> clickPosition)
     {
         const auto family = blockSettings::family(node);
@@ -1122,9 +1212,11 @@ private:
             for (int i = 0; i < files.size(); ++i)
                 favorites.addItem(100+i, files[i].getFileNameWithoutExtension());
             if (!files.isEmpty()) menu.addSubMenu("Favorites", favorites);
+            menu.addItem(9, "Manage favorites...", !files.isEmpty());
             menu.addSeparator();
             menu.addItem(5, "Set default for new blocks");
             menu.addItem(6, "Load my default", folder.getChildFile("default.settings").existsAsFile());
+            menu.addItem(10, "Remove my default...", folder.getChildFile("default.settings").existsAsFile());
             menu.addItem(7, "Reset settings");
         }
         menu.addSeparator();
@@ -1134,6 +1226,8 @@ private:
             [safe = juce::Component::SafePointer<ChainEditorView>(this), files, node](int action)
         {
             if (!safe || !action || !safe->cachedTopology.contains(node)) return;
+            if (action == 9) { safe->manageFavorites(node, files); return; }
+            if (action == 10) { safe->confirmRemoval(blockFolder(node).getChildFile("default.settings"), true); return; }
             if (action == 8)
             {
                 auto topo = safe->cachedTopology;
