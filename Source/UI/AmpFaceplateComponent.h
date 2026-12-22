@@ -884,7 +884,7 @@ public:
                                                 : "LanternRig — Amp A Faceplate";
         opts.dialogBackgroundColour       = PixelPalette::bgCanvas;
         opts.escapeKeyTriggersCloseButton = true;
-        opts.useNativeTitleBar            = true;
+        opts.useNativeTitleBar = false;
         opts.resizable                    = true;
         opts.componentToCentreAround      = parent;
         opts.launchAsync();

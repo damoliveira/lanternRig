@@ -139,7 +139,7 @@ public:
         opts.dialogBackgroundColour = PixelPalette::bgCanvas;
         opts.content.setOwned(new GlobalEqDialog(artAssets, eq, state, std::move(onEqChangedCb)));
         opts.componentToCentreAround = parent;
-        opts.useNativeTitleBar = true;
+        opts.useNativeTitleBar = false;
         opts.resizable = false;
         opts.launchAsync();
     }

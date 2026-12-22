@@ -33,7 +33,10 @@ public:
             false,      // Hide MIDI outputs
             false,      // Individual input channels selectable
             false);     // Show sample rate & buffer size selectors
-        addAndMakeVisible(*selector);
+        selector->setItemHeight(28);
+        devices.setScrollBarsShown(true, false);
+        devices.setViewedComponent(selector.get(), false);
+        addAndMakeVisible(devices);
 
         asioPanelBtn.setButtonText("Open ASIO Control Panel");
         asioPanelBtn.setWantsKeyboardFocus(false);
@@ -65,13 +68,13 @@ public:
         addAndMakeVisible(latencySummaryLabel);
 
         asioTipLabel.setFont(juce::FontOptions(12.5f, juce::Font::bold));
-        asioTipLabel.setColour(juce::Label::backgroundColourId, juce::Colour(0xFF1A2212));
+        asioTipLabel.setColour(juce::Label::backgroundColourId, juce::Colour(0xFF162427));
         asioTipLabel.setColour(juce::Label::textColourId, PixelPalette::textGold);
         asioTipLabel.setJustificationType(juce::Justification::centred);
         addAndMakeVisible(asioTipLabel);
 
         updateLiveStatus();
-        setSize(660, 620);
+        setSize(720, 648);
         startTimerHz(4);
     }
 
@@ -87,7 +90,7 @@ public:
 
     void resized() override
     {
-        auto b = getLocalBounds().reduced(14);
+        auto b = getLocalBounds().reduced(22, 16);
 
         auto bottomBtns = b.removeFromBottom(36);
         b.removeFromBottom(6);
@@ -96,8 +99,9 @@ public:
         latencySummaryLabel.setBounds(b.removeFromBottom(30));
         b.removeFromBottom(8);
 
-        if (selector != nullptr)
-            selector->setBounds(b);
+        devices.setBounds(b.reduced(6, 4));
+        // JUCE adjusts the selector height as devices and channels change.
+        selector->setSize(devices.getWidth() - devices.getScrollBarThickness(), devices.getHeight());
 
         const int halfW = (bottomBtns.getWidth() - 10) / 2;
         asioPanelBtn.setBounds(bottomBtns.removeFromLeft(halfW));
@@ -159,6 +163,7 @@ private:
     RigState&             rigState;
 
     std::unique_ptr<juce::AudioDeviceSelectorComponent> selector;
+    juce::Viewport devices;
     juce::TextButton asioPanelBtn;
     juce::TextButton resetAudioBtn;
     juce::Label      latencySummaryLabel;
@@ -178,13 +183,14 @@ public:
         options.dialogTitle = "LanternRig — Audio & MIDI Settings (ASIO / WASAPI)";
         options.dialogBackgroundColour = PixelPalette::bgCanvas;
         options.escapeKeyTriggersCloseButton = true;
-        options.useNativeTitleBar = true;
+        options.useNativeTitleBar = false;
         options.resizable = true;
         options.componentToCentreAround = parentToCentreAround;
 
         auto* window = options.launchAsync();
         if (window != nullptr)
         {
+            window->setResizeLimits(580, 520, 1800, 1400);
             window->enterModalState(true, juce::ModalCallbackFunction::create([&engine](int)
             {
                 engine.saveAudioSettings();

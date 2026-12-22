@@ -34,12 +34,12 @@ public:
           onChanged(std::move(onMatrixChangedCb)),
           onRestoreFactory(std::move(onRestoreFactoryCb))
     {
-        titleLabel.setText("Boss-Style Tactical Assign Matrix (16 Slots)", juce::dontSendNotification);
+        titleLabel.setText("Assign Matrix", juce::dontSendNotification);
         titleLabel.setFont(juce::FontOptions(17.5f, juce::Font::bold));
-        titleLabel.setColour(juce::Label::textColourId, PixelPalette::textGold);
+        titleLabel.setColour(juce::Label::textColourId, PixelPalette::textPrimary);
         addAndMakeVisible(titleLabel);
 
-        subLabel.setText("Map CTRL 1-4 [Q/W/E/R], MIDI CC, EXP Pedal, or Internal Pedals (e.g. TS8 ON) simultaneously",
+        subLabel.setText("Link a control, MIDI message or expression pedal to a parameter.",
                          juce::dontSendNotification);
         subLabel.setFont(juce::FontOptions(13.5f, juce::Font::bold));
         subLabel.setColour(juce::Label::textColourId, PixelPalette::textSecondary);
@@ -59,7 +59,7 @@ public:
 
             ce.nameEdit.setText(cfg.label, juce::dontSendNotification);
             ce.nameEdit.setInputRestrictions(10);
-            ce.nameEdit.setFont(assets.makeFont(10.0f, true));
+            ce.nameEdit.setFont(assets.makeFont(13.5f, true));
             ce.nameEdit.onTextChange = [this, i]
             {
                 auto txt = ctrlEditors[static_cast<size_t>(i)].nameEdit.getText().trim().toUpperCase().substring(0, 10);
@@ -87,7 +87,7 @@ public:
 
             ce.modeBtn.setButtonText(cfg.momentary ? "MOMENT" : "TOGGLE");
             ce.modeBtn.setColour(juce::TextButton::buttonColourId,
-                                 cfg.momentary ? juce::Colour(0xFF1D4ED8) : juce::Colour(0xFF0F766E));
+                                 cfg.momentary ? juce::Colour(0xFF68E6B1) : juce::Colour(0xFF0F766E));
             ce.modeBtn.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
             ce.modeBtn.onClick = [this, i]
             {
@@ -96,24 +96,27 @@ public:
                 auto& btn = ctrlEditors[static_cast<size_t>(i)].modeBtn;
                 btn.setButtonText(m.momentary ? "MOMENT" : "TOGGLE");
                 btn.setColour(juce::TextButton::buttonColourId,
-                              m.momentary ? juce::Colour(0xFF1D4ED8) : juce::Colour(0xFF0F766E));
+                              m.momentary ? juce::Colour(0xFF68E6B1) : juce::Colour(0xFF0F766E));
                 notifyChanged();
             };
             addAndMakeVisible(ce.modeBtn);
         }
 
         // Column header strip
-        colHeaderLabel.setText("ON   SOURCE                  TARGET PARAMETER             MIN (OFF / 0%)         MAX (ON / 100%)         MODE     DEL",
-                               juce::dontSendNotification);
-        colHeaderLabel.setFont(juce::FontOptions(8.5f, juce::Font::bold));
-        colHeaderLabel.setColour(juce::Label::textColourId, PixelPalette::inputCyan);
-        addAndMakeVisible(colHeaderLabel);
+        static constexpr const char* titles[] = { "ON", "SOURCE", "TARGET", "MIN", "MAX", "MODE" };
+        for (size_t i = 0; i < headings.size(); ++i)
+        {
+            auto& label = headings[i];
+            label.setText(titles[i], juce::dontSendNotification);
+            label.setColour(juce::Label::textColourId, PixelPalette::textSecondary);
+            addAndMakeVisible(label);
+        }
 
         viewport.setViewedComponent(&listContainer, false);
         viewport.setScrollBarsShown(true, false);
         addAndMakeVisible(viewport);
 
-        addButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF15803D));
+        addButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF68E6B1));
         addButton.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
         addButton.onClick = [this]
         {
@@ -144,7 +147,7 @@ public:
         };
         addAndMakeVisible(quickSoloButton);
 
-        restoreFactoryButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF283254));
+        restoreFactoryButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF1A292E));
         restoreFactoryButton.setColour(juce::TextButton::textColourOffId, PixelPalette::textGold);
         restoreFactoryButton.setTooltip("Restore the 5 Factory Worship Presets (including default Boss Assigns)");
         restoreFactoryButton.onClick = [this]
@@ -156,7 +159,7 @@ public:
         };
         addAndMakeVisible(restoreFactoryButton);
 
-        footerHintLabel.setText("Changes apply live! Click [SAVE] on main deck to persist in preset JSON.",
+        footerHintLabel.setText("Changes are live. Save the preset to keep them.",
                                 juce::dontSendNotification);
         footerHintLabel.setFont(juce::FontOptions(8.5f, juce::Font::plain));
         footerHintLabel.setColour(juce::Label::textColourId, PixelPalette::textMuted);
@@ -164,7 +167,7 @@ public:
         addAndMakeVisible(footerHintLabel);
 
         rebuildRows();
-        setSize(980, 600);
+        setSize(1020, 620);
     }
 
     static void show(const PixelArtAssets& artAssets,
@@ -175,15 +178,16 @@ public:
                      std::function<void()> onRestoreFactoryCb)
     {
         juce::DialogWindow::LaunchOptions opts;
-        opts.dialogTitle = "LanternRig - Boss-Style Assign Matrix";
+        opts.dialogTitle = "LanternRig - Assign Matrix";
         opts.dialogBackgroundColour = PixelPalette::bgCanvas;
         opts.content.setOwned(new AssignMatrixDialog(artAssets, mgr, state,
                                                      std::move(onMatrixChangedCb),
                                                      std::move(onRestoreFactoryCb)));
         opts.componentToCentreAround = parent;
-        opts.useNativeTitleBar = true;
+        opts.useNativeTitleBar = false;
         opts.resizable = true;
-        opts.launchAsync();
+        if (auto* window = opts.launchAsync())
+            window->setResizeLimits(820, 420, 2400, 1600);
     }
 
     void paint(juce::Graphics& g) override
@@ -192,7 +196,7 @@ public:
         PixelArtAssets::drawPixelFrame(g, getLocalBounds().reduced(8),
                                        PixelPalette::panelBody, PixelPalette::outlineDark,
                                        PixelPalette::bevelLight, PixelPalette::bevelShadow, false);
-        PixelArtAssets::drawPixelBlit(g, assets.getAssignMatrixIcon(), 16, 14, 2);
+        LanternUI::mark(g, { 17.f, 20.f, 32.f, 32.f });
 
         // Frame around CTRL 1..4 strip
         PixelArtAssets::drawPixelFrame(g, ctrlStripBounds,
@@ -210,7 +214,7 @@ public:
         subLabel.setBounds(hdr);
         b.removeFromTop(6);
 
-        ctrlStripBounds = b.removeFromTop(64);
+        ctrlStripBounds = b.removeFromTop(78);
         auto cs = ctrlStripBounds.reduced(8, 6);
         const int colW = (cs.getWidth() - 18) / 4;
         for (int i = 0; i < AssignManager::kNumCtrlMacros; ++i)
@@ -219,7 +223,7 @@ public:
             if (i < 3) cs.removeFromLeft(6);
 
             auto& ce = ctrlEditors[static_cast<size_t>(i)];
-            auto topRow = col.removeFromTop(24);
+            auto topRow = col.removeFromTop(30);
             ce.header.setBounds(topRow.removeFromLeft(76));
             ce.nameEdit.setBounds(topRow);
             col.removeFromTop(4);
@@ -229,7 +233,15 @@ public:
         }
 
         b.removeFromTop(8);
-        colHeaderLabel.setBounds(b.removeFromTop(16));
+        auto header = b.removeFromTop(26).withWidth(b.getWidth() - 16).reduced(4, 0);
+        headings[0].setBounds(header.removeFromLeft(32));
+        headings[1].setBounds(header.removeFromLeft(156));
+        headings[2].setBounds(header.removeFromLeft(196));
+        header.removeFromRight(33);
+        headings[5].setBounds(header.removeFromRight(78));
+        header.removeFromRight(6);
+        headings[3].setBounds(header.removeFromLeft((header.getWidth() - 6) / 2));
+        headings[4].setBounds(header.withTrimmedLeft(6));
         b.removeFromTop(2);
 
         auto bottomBar = b.removeFromBottom(30);
@@ -274,6 +286,7 @@ private:
             {
                 auto& s = getSlot();
                 s.enabled = enableToggle.getToggleState();
+                repaint();
                 assignMgr.syncToRtTable();
                 onEdited();
             };
@@ -427,16 +440,17 @@ private:
 
         void paint(juce::Graphics& g) override
         {
-            g.setColour((index & 1) == 0 ? juce::Colour(0xFF151B31) : juce::Colour(0xFF12172A));
-            g.fillRect(getLocalBounds().reduced(0, 1));
-            g.setColour(PixelPalette::outlineDark);
-            g.drawRect(getLocalBounds().reduced(0, 1), 1);
+            auto card = getLocalBounds().toFloat().reduced(0.5f, 2.5f);
+            g.setColour(enableToggle.getToggleState() ? PixelPalette::bgHudBar : PixelPalette::panelWell);
+            g.fillRoundedRectangle(card, 7.f);
+            g.setColour(isMouseOver(true) ? PixelPalette::bevelLight : LanternUI::line);
+            g.drawRoundedRectangle(card, 7.f, 1.f);
         }
 
         void resized() override
         {
-            auto r = getLocalBounds().reduced(4, 3);
-            enableToggle.setBounds(r.removeFromLeft(22));
+            auto r = getLocalBounds().reduced(4, 9);
+            enableToggle.setBounds(r.removeFromLeft(28));
             r.removeFromLeft(4);
 
             const bool showCc = (getSlot().source == AssignSourceType::MidiCc);
@@ -458,7 +472,7 @@ private:
 
             delButton.setBounds(r.removeFromRight(28));
             r.removeFromRight(5);
-            modeBox.setBounds(r.removeFromRight(62));
+            modeBox.setBounds(r.removeFromRight(78));
             r.removeFromRight(6);
 
             const int halfW = (r.getWidth() - 6) / 2;
@@ -553,7 +567,7 @@ private:
             ce.header.setColour(juce::Label::textColourId, AssignManager::getCtrlColour(cfg.color));
             ce.modeBtn.setButtonText(cfg.momentary ? "MOMENT" : "TOGGLE");
             ce.modeBtn.setColour(juce::TextButton::buttonColourId,
-                                 cfg.momentary ? juce::Colour(0xFF1D4ED8) : juce::Colour(0xFF0F766E));
+                                 cfg.momentary ? juce::Colour(0xFF68E6B1) : juce::Colour(0xFF0F766E));
         }
     }
 
@@ -574,7 +588,7 @@ private:
 
         if (count == 0)
         {
-            emptyLabel.setText("No Assigns configured for this preset yet. Click [+ ADD] or [+ QUICK SOLO COMBO]!",
+            emptyLabel.setText("Choose + ADD to create your first assignment.",
                                juce::dontSendNotification);
             emptyLabel.setFont(juce::FontOptions(10.0f, juce::Font::plain));
             emptyLabel.setColour(juce::Label::textColourId, PixelPalette::textMuted);
@@ -605,7 +619,7 @@ private:
     void layoutRows()
     {
         const int w = std::max(720, viewport.getWidth() - 16);
-        constexpr int rowH = 38;
+        constexpr int rowH = 48;
         if (rows.empty())
         {
             listContainer.setSize(w, 80);
@@ -629,7 +643,7 @@ private:
 
     juce::Label titleLabel;
     juce::Label subLabel;
-    juce::Label colHeaderLabel;
+    std::array<juce::Label, 6> headings;
     juce::Label footerHintLabel;
     juce::Rectangle<int> ctrlStripBounds;
 

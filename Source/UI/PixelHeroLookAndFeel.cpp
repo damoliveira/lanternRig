@@ -61,6 +61,16 @@ void drawFacetedGemLed(juce::Graphics& g,
 PixelHeroLookAndFeel::PixelHeroLookAndFeel(const PixelArtAssets& artAssets)
     : assets(artAssets)
 {
+    setColour(juce::ListBox::backgroundColourId, PixelPalette::panelWell);
+    setColour(juce::ListBox::outlineColourId, LanternUI::line);
+    setColour(juce::ListBox::textColourId, PixelPalette::textPrimary);
+    setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
+    setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
+    setColour(juce::Label::textColourId, PixelPalette::textSecondary);
+    setColour(juce::ScrollBar::thumbColourId, PixelPalette::bevelLight.brighter(0.25f));
+    setColour(juce::TextButton::buttonColourId, PixelPalette::panelBody);
+    setColour(juce::TextButton::buttonOnColourId, LanternUI::mint);
+    setColour(juce::TextEditor::highlightColourId, LanternUI::mint.withAlpha(0.35f));
     setColour(juce::ResizableWindow::backgroundColourId, PixelPalette::bgCanvas);
     setColour(juce::PopupMenu::backgroundColourId,       PixelPalette::panelBody);
     setColour(juce::PopupMenu::textColourId,             PixelPalette::textPrimary);
@@ -122,6 +132,22 @@ void PixelHeroLookAndFeel::drawToggleButton(juce::Graphics& g,
                                             bool /*shouldDrawButtonAsDown*/)
 {
     const bool on = button.getToggleState();
+    if (button.getButtonText().isEmpty())
+    {
+        auto box = button.getLocalBounds().withSizeKeepingCentre(16,16).toFloat();
+        g.setColour(on ? LanternUI::mint : PixelPalette::panelWell);
+        g.fillRoundedRectangle(box, 4);
+        g.setColour(shouldDrawButtonAsHighlighted || on ? LanternUI::mint : LanternUI::muted);
+        g.drawRoundedRectangle(box, 4, 1);
+        if (on)
+        {
+            g.setColour(PixelPalette::textDarkInk);
+            const float x = box.getX(), y = box.getCentreY();
+            g.drawLine(x+3,y,x+7,y+4,2);
+            g.drawLine(x+7,y+4,x+13,y-4,2);
+        }
+        return;
+    }
     auto r = button.getLocalBounds().reduced(1);
     g.setColour(on ? juce::Colour(0xff1e473d) : juce::Colour(0xff1b2a2e));
     g.fillRoundedRectangle(r.toFloat(),5);
@@ -181,59 +207,80 @@ void PixelHeroLookAndFeel::drawComboBox(juce::Graphics& g,
     g.drawLine(x-4,y-2,x,y+2,1.5f); g.drawLine(x,y+2,x+4,y-2,1.5f);
 }
 
+void PixelHeroLookAndFeel::drawDocumentWindowTitleBar(juce::DocumentWindow& window, juce::Graphics& g,
+    int w, int h, int x, int available, const juce::Image*, bool)
+{
+    g.fillAll(PixelPalette::bgHudBar);
+    g.setColour(LanternUI::line);
+    g.fillRect(0, h - 1, w, 1);
+    auto r = juce::Rectangle<int>(x, 0, available, h).reduced(7, 0);
+    LanternUI::mark(g, r.removeFromLeft(24).withSizeKeepingCentre(18, 18).toFloat());
+    g.setColour(PixelPalette::textPrimary);
+    g.setFont(assets.makeFont(14.f, true));
+    g.drawText(window.getName(), r.withTrimmedLeft(6), juce::Justification::centredLeft, true);
+}
+
+void PixelHeroLookAndFeel::getIdealPopupMenuItemSize(const juce::String& text, bool separator,
+                                                      int height, int& width, int& row)
+{
+    juce::LookAndFeel_V4::getIdealPopupMenuItemSize(text, separator, height, width, row);
+    width += 18;
+    row = separator ? 9 : std::max(28, row);
+}
+
 void PixelHeroLookAndFeel::drawPopupMenuBackground(juce::Graphics& g, int width, int height)
 {
-    // Oa Command Deck RPG Menu Frame
-    PixelArtAssets::drawPixelFrame(g, { 0, 0, width, height },
-                                   PixelPalette::panelBody,
-                                   PixelPalette::outlineDark,
-                                   PixelPalette::emeraldWill,
-                                   PixelPalette::bevelShadow,
-                                   false);
+    g.fillAll(PixelPalette::panelBodyOff);
+    g.setColour(LanternUI::line);
+    g.drawRect(0, 0, width, height);
 }
 
 void PixelHeroLookAndFeel::drawPopupMenuItem(juce::Graphics& g,
                                              const juce::Rectangle<int>& area,
                                              bool isSeparator, bool isActive, bool isHighlighted,
-                                             bool isTicked, bool /*hasSubMenu*/,
+                                             bool isTicked, bool hasSubMenu,
                                              const juce::String& text,
-                                             const juce::String& /*shortcutKeyText*/,
+                                             const juce::String& shortcut,
                                              const juce::Drawable* /*icon*/,
                                              const juce::Colour* textColourToUse)
 {
+    auto r = area.reduced(4, 1);
     if (isSeparator)
     {
-        g.setColour(PixelPalette::bevelLight);
-        g.fillRect(area.getX() + 6, area.getCentreY(), area.getWidth() - 12, 2);
+        g.setColour(LanternUI::line);
+        g.drawHorizontalLine(area.getCentreY(), float(r.getX()+6), float(r.getRight()-6));
         return;
     }
-
-    auto r = area.reduced(4, 1);
-    if (isHighlighted && isActive)
+    const bool hover = isHighlighted && isActive;
+    if (hover || isTicked)
     {
-        g.setColour(juce::Colour(0xFF163D2E));
-        g.fillRect(r);
-        // Classic RPG pixel selection arrow ▶ in Radiant Emerald
-        const int ax = snap2(r.getX() + 4);
-        const int ay = snap2(r.getCentreY());
-        g.setColour(PixelPalette::emeraldMint);
-        g.fillRect(ax,     ay - 4, 2, 8);
-        g.fillRect(ax + 2, ay - 2, 2, 4);
-        g.fillRect(ax + 4, ay,     2, 2);
+        g.setColour(LanternUI::mint.withAlpha(hover ? 0.18f : 0.08f));
+        g.fillRoundedRectangle(r.toFloat(), 5.f);
     }
-    else if (isTicked)
+    const auto colour = hover || isTicked ? LanternUI::mint
+                       : textColourToUse ? *textColourToUse : PixelPalette::textPrimary;
+    g.setColour(colour.withMultipliedAlpha(isActive ? 1.f : 0.45f));
+    const float y = float(r.getCentreY());
+    const float x = float(r.removeFromLeft(23).getX()) + 6;
+    if (isTicked)
     {
-        g.setColour(PixelPalette::emeraldMint);
-        g.fillRect(snap2(r.getX() + 5), snap2(r.getCentreY() - 2), 4, 4);
+        g.drawLine(x,y,x+4,y+4,1.8f);
+        g.drawLine(x+4,y+4,x+11,y-4,1.8f);
     }
-
-    const auto col = (isHighlighted && isActive)
-        ? PixelPalette::emeraldMint
-        : (textColourToUse != nullptr ? *textColourToUse : PixelPalette::textPrimary);
-
-    g.setColour(isActive ? col : col.withAlpha(0.50f));
-    g.setFont(assets.makeFont(14.5f, true));
-    g.drawText(text, r.withTrimmedLeft(16), juce::Justification::centredLeft, true);
+    if (hasSubMenu)
+    {
+        const float a = float(r.removeFromRight(18).getCentreX());
+        g.drawLine(a-2,y-4,a+2,y,1.5f);
+        g.drawLine(a+2,y,a-2,y+4,1.5f);
+    }
+    if (shortcut.isNotEmpty())
+    {
+        g.setFont(assets.makeFont(12.f, false));
+        g.drawText(shortcut, r.removeFromRight(std::min(110, r.getWidth()/3)).reduced(5,0),
+                   juce::Justification::centredRight);
+    }
+    g.setFont(getPopupMenuFont());
+    g.drawText(text, r.withTrimmedRight(6), juce::Justification::centredLeft, true);
 }
 
 void PixelHeroLookAndFeel::drawBubble(juce::Graphics& g,

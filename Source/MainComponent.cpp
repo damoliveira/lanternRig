@@ -675,6 +675,7 @@ void MidiLearnOverlay::mouseDown(const juce::MouseEvent& e)
 MainComponent::MainComponent()
     : audioEngine(rigState)
 {
+    juce::LookAndFeel::setDefaultLookAndFeel(&pixelLnf);
     setLookAndFeel(&pixelLnf);
     setWantsKeyboardFocus(true);
 
@@ -2235,6 +2236,7 @@ MainComponent::~MainComponent()
         webRemote->stopServer();
     activeFileChooser.reset();
     audioEngine.shutdownAudio();
+    juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
     setLookAndFeel(nullptr);
 }
 
@@ -4019,7 +4021,7 @@ void MainComponent::toggleStudioDeckWindow()
                 : DocumentWindow(title, PixelPalette::bgCanvas, DocumentWindow::closeButton | DocumentWindow::minimiseButton),
                   onCloseCb(std::move(onClose))
             {
-                setUsingNativeTitleBar(true);
+                setUsingNativeTitleBar(false);
             }
             void closeButtonPressed() override
             {
