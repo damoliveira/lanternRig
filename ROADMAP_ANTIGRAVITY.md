@@ -91,5 +91,5 @@ Acrescentar em cada entrega data, branch, escopo, arquivos, testes, bloqueios e 
 ### 22/12/2026 • codex/lanternrig • fase 1
 
 - Implementado o menu de contexto em ChainEditorView.h com BlockSettings.h e pasta local ignorada pelo Git. Em RealisticAmpHeadView.h, clique direito nos controles StudioHardwareKnob com escala direta abre o editor numérico. Aceita ponto ou vírgula, valida limites e mantém o duplo clique. Controles com customTextFormatter ainda precisam da conversão inversa.
-- CTest Release passou em 11/11, incluindo os casos em Tests/Regression.cpp. Compilação do código da UI concluída. Link do EXE bloqueado pelo LanternRig aberto (LNK1104). Repetir os comandos acima após fechamento.
+- CTest Release passou em 11/11, incluindo os casos em Tests/Regression.cpp. Compilação do código da UI concluída. Após fechar o aplicativo, o build Release atualizou LanternRig.exe na raiz e o CTest passou novamente em 11/11. Código em 47d99d8. O binário inclui também o trabalho local de presets ainda fora do commit.
 - Validação manual pendente. Copiar Delay 1 para Delay 2 com BPM livre e sincronizado. Salvar favorito, reabrir e carregar. Validar padrão ao inserir bloco sem alterar preset carregado. Testar número negativo com vírgula, limite inválido, cancelamento e reset. Manter as duas primeiras caixas abertas até concluir a validação e cobrir as conversões.
