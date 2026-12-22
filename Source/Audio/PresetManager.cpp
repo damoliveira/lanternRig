@@ -1330,6 +1330,279 @@ std::vector<PresetData> PresetManager::buildFactoryPresets()
         list.push_back(p);
     }
 
+    // -------------------------------------------------------------------------
+    // 10. Bethel Dual AC30 Codex (Wide Stereo Anthem Rig — Codex 16-line Reverb)
+    //     [AC30 || Fender] + OD1(BB) -> OD2(TS8 0/50/100) + Delay(1/8 + 2/3) + Codex
+    // -------------------------------------------------------------------------
+    {
+        PresetData p;
+        p.name = "10 - Bethel Dual AC30 Codex";
+        p.isFactory = true;
+        p.chainTopology = ChainTopology::makeDualAmpStereo();
+        p.hpf80Enabled = true; p.gateEnabled = true; p.gateThresholdDb = -54.0f;
+
+        p.compEnabled = true; p.compType = 1; // OPTICAL smooth sustain
+        p.compSustain = 0.42f; p.compAttackMs = 22.0f; p.compReleaseMs = 180.0f; p.compAutoRelease = true;
+        p.compToneDb = 1.0f; p.compBlend = 0.55f; p.compLevelDb = 0.5f;
+
+        p.bbEnabled = true;  p.bbGain = 0.48f; p.bbVolume = 0.55f; p.bbBassDb = 0.5f; p.bbTrebleDb = 1.5f;
+        p.ts8Enabled = false; p.ts8Drive = 0.00f; p.ts8Tone = 0.50f; p.ts8Level = 1.00f;
+
+        p.ampEnabled = true; p.ampMode = static_cast<int>(AmpMode::AC30);
+        p.ampGain = 0.46f; p.ampBass = 0.50f; p.ampTreble = 0.62f; p.ampCutOrPresence = 0.36f; p.ampMaster = 0.70f;
+        p.ampBEnabled = true; p.ampBMode = static_cast<int>(AmpMode::Fender);
+        p.ampBGain = 0.32f; p.ampBBass = 0.54f; p.ampBMid = 0.48f; p.ampBTreble = 0.64f; p.ampBBright = true; p.ampBMaster = 0.72f;
+        applyDefaultCabAndMaster(p); p.cabLowCutHz = 80.0f; p.cabHighCutHz = 8500.0f;
+
+        p.bpm = 74.0f;
+        p.delayEnabled = true; p.delayMode = static_cast<int>(DelayMode::DualStereo);
+        p.delaySubdiv = static_cast<int>(DelaySubdivision::Eighth);
+        p.delaySubdivB = static_cast<int>(DelaySubdivision::TwoThirds);
+        p.delayFeedback = 0.46f; p.delayMix = 0.34f; p.delayMod = 0.30f; p.delaySpread = 0.88f;
+        p.delayLowCutHz = 160.0f; p.delayHighCutHz = 5200.0f; p.delayTrails = true;
+
+        p.reverbEnabled = true; p.reverbMode = static_cast<int>(ReverbMode::Codex);
+        p.reverbPreDelayMs = 32.0f; p.reverbDecay = 0.78f; p.reverbTone = 0.60f; p.reverbMod = 0.38f;
+        p.reverbMix = 0.46f; p.reverbTrails = true;
+        p.codex = { 0.72f, 1.12f, 155.0f, 0.14f, 0.08f, 0.40f };
+
+        p.ensureDefaultScenesPopulated();
+        p.scenes[0].name = "Verse";
+        p.scenes[0].bbEnabled = false; p.scenes[0].ts8Enabled = false;
+        p.scenes[0].reverbMode = static_cast<int>(ReverbMode::Codex); p.scenes[0].reverbMix = 0.42f;
+        p.scenes[1].name = "Pre-Chor";
+        p.scenes[1].bbEnabled = true; p.scenes[1].ts8Enabled = false;
+        p.scenes[1].reverbMode = static_cast<int>(ReverbMode::Codex); p.scenes[1].reverbMix = 0.46f;
+        p.scenes[2].name = "Chorus";
+        p.scenes[2].bbEnabled = true; p.scenes[2].ts8Enabled = true;
+        p.scenes[2].reverbMode = static_cast<int>(ReverbMode::Codex); p.scenes[2].reverbMix = 0.48f;
+        p.scenes[3].name = "Swell";
+        p.scenes[3].pogEnabled = true; p.scenes[3].pogAttackMs = 360.0f;
+        p.scenes[3].reverbMode = static_cast<int>(ReverbMode::Codex); p.scenes[3].reverbDecay = 0.88f; p.scenes[3].reverbMix = 0.56f;
+        p.scenes[4].name = "Anthem";
+        p.scenes[4].bbEnabled = true; p.scenes[4].ts8Enabled = true; p.scenes[4].soloBoostDb = 2.0f;
+        p.scenes[4].reverbMode = static_cast<int>(ReverbMode::Codex); p.scenes[4].reverbMix = 0.52f;
+        p.scenes[5].name = "AC30";
+        p.scenes[5].mergeBalance = 0.15f; p.scenes[5].mergePanA = 0.0f;
+        p.scenes[6].name = "Fender";
+        p.scenes[6].mergeBalance = 0.85f; p.scenes[6].mergePanB = 0.0f;
+        p.scenes[7].name = "Outro";
+        p.scenes[7].reverbMode = static_cast<int>(ReverbMode::Codex); p.scenes[7].reverbDecay = 0.92f; p.scenes[7].reverbMix = 0.60f;
+        list.push_back(p);
+    }
+
+    // -------------------------------------------------------------------------
+    // 11. Bethel Supernova Swells (PolyOctave POG + Modulated Supernova Cloud)
+    //     Optical Comp -> PolyOctave POG -> BB -> TS8 -> AC30 -> Chorus -> Delay -> Supernova
+    // -------------------------------------------------------------------------
+    {
+        PresetData p;
+        p.name = "11 - Bethel Supernova Swells";
+        p.isFactory = true;
+        p.chainTopology = ChainTopology::makeDefaultSeries(true);
+        p.hpf80Enabled = true; p.gateEnabled = true; p.gateThresholdDb = -56.0f;
+
+        p.compEnabled = true; p.compType = 1; // OPTICAL
+        p.compSustain = 0.50f; p.compAttackMs = 28.0f; p.compReleaseMs = 220.0f; p.compAutoRelease = true;
+        p.compToneDb = 1.5f; p.compBlend = 0.60f; p.compLevelDb = 0.5f;
+
+        p.pogEnabled = true; p.pogDry = 0.85f; p.pogSubOct = 0.32f; p.pogOctUp = 0.52f; p.pogOct2Up = 0.28f;
+        p.pogToneHz = 5200.0f; p.pogAttackMs = 340.0f; p.pogSwellAll = false;
+
+        p.bbEnabled = false; p.bbGain = 0.45f; p.bbVolume = 0.55f; p.bbBassDb = 0.5f; p.bbTrebleDb = 1.5f;
+        p.ts8Enabled = false; p.ts8Drive = 0.00f; p.ts8Tone = 0.50f; p.ts8Level = 1.00f;
+
+        p.ampEnabled = true; p.ampMode = static_cast<int>(AmpMode::AC30);
+        p.ampGain = 0.38f; p.ampBass = 0.52f; p.ampTreble = 0.60f; p.ampCutOrPresence = 0.38f; p.ampMaster = 0.72f;
+        applyDefaultCabAndMaster(p); p.cabLowCutHz = 82.0f; p.cabHighCutHz = 8200.0f;
+
+        p.modEnabled = true; p.modMode = static_cast<int>(ModMode::StereoChorus);
+        p.modRateHz = 0.55f; p.modDepth = 0.42f; p.modMix = 0.38f;
+
+        p.bpm = 68.0f;
+        p.delayEnabled = true; p.delayMode = static_cast<int>(DelayMode::DualStereo);
+        p.delaySubdiv = static_cast<int>(DelaySubdivision::Eighth);
+        p.delaySubdivB = static_cast<int>(DelaySubdivision::TwoThirds);
+        p.delayFeedback = 0.54f; p.delayMix = 0.38f; p.delayMod = 0.34f; p.delaySpread = 0.92f;
+        p.delayLowCutHz = 160.0f; p.delayHighCutHz = 4800.0f; p.delayTrails = true;
+
+        p.reverbEnabled = true; p.reverbMode = static_cast<int>(ReverbMode::Supernova);
+        p.reverbPreDelayMs = 24.0f; p.reverbDecay = 0.84f; p.reverbTone = 0.60f; p.reverbMod = 0.48f;
+        p.reverbShimmer = 0.62f; p.reverbMix = 0.50f; p.reverbTrails = true; // 50% knob = 80% effective mix w/ 100% dry!
+
+        p.ensureDefaultScenesPopulated();
+        p.scenes[0].name = "Pad Swell";
+        p.scenes[0].pogEnabled = true; p.scenes[0].reverbMode = static_cast<int>(ReverbMode::Supernova); p.scenes[0].reverbMix = 0.50f;
+        p.scenes[1].name = "Clean Air";
+        p.scenes[1].pogEnabled = false; p.scenes[1].reverbMode = static_cast<int>(ReverbMode::Supernova); p.scenes[1].reverbMix = 0.42f;
+        p.scenes[2].name = "Drive Wash";
+        p.scenes[2].bbEnabled = true; p.scenes[2].pogEnabled = true; p.scenes[2].reverbMix = 0.50f;
+        p.scenes[3].name = "Cinema";
+        p.scenes[3].pogEnabled = true; p.scenes[3].reverbMode = static_cast<int>(ReverbMode::Supernova); p.scenes[3].reverbMix = 0.82f;
+        list.push_back(p);
+    }
+
+    // -------------------------------------------------------------------------
+    // 12. Bethel Anthemic Codex Lead (Singing Stadium Lead + Ducking Delay)
+    //     1176 FET Comp -> BB -> TS8 (0/50/100) -> Fusion ODS (Rock+PAB) -> Delay(Duck) -> Codex
+    // -------------------------------------------------------------------------
+    {
+        PresetData p;
+        p.name = "12 - Bethel Anthemic Codex Lead";
+        p.isFactory = true;
+        p.chainTopology = ChainTopology::makeDefaultSeries(true);
+        p.hpf80Enabled = true; p.gateEnabled = true; p.gateThresholdDb = -52.0f;
+
+        p.compEnabled = true; p.compType = 2; // 1176 FET energetic sustain
+        p.compSustain = 0.46f; p.compAttackMs = 12.0f; p.compReleaseMs = 130.0f; p.compAutoRelease = false;
+        p.compToneDb = 0.5f; p.compBlend = 0.50f; p.compLevelDb = 0.0f;
+
+        p.bbEnabled = true;  p.bbGain = 0.58f; p.bbVolume = 0.58f; p.bbBassDb = 0.5f; p.bbTrebleDb = 1.5f;
+        p.ts8Enabled = true; p.ts8Drive = 0.00f; p.ts8Tone = 0.50f; p.ts8Level = 1.00f;
+
+        p.ampEnabled = true; p.ampMode = static_cast<int>(AmpMode::Fusion);
+        p.ampGain = 0.52f; p.ampBass = 0.50f; p.ampMid = 0.62f; p.ampTreble = 0.60f; p.ampCutOrPresence = 0.54f;
+        p.ampFusionRock = true; p.ampFusionMidBoost = true; p.ampMaster = 0.70f;
+        applyDefaultCabAndMaster(p); p.cabLowCutHz = 85.0f; p.cabHighCutHz = 8600.0f;
+
+        p.bpm = 72.0f;
+        p.delayEnabled = true; p.delayMode = static_cast<int>(DelayMode::DualStereo);
+        p.delaySubdiv = static_cast<int>(DelaySubdivision::Eighth);
+        p.delaySubdivB = static_cast<int>(DelaySubdivision::TwoThirds);
+        p.delayFeedback = 0.44f; p.delayMix = 0.34f; p.delayMod = 0.28f; p.delaySpread = 0.86f;
+        p.delayDucking = 0.28f; p.delayDuckReleaseMs = 160.0f; p.delayTrails = true;
+
+        p.reverbEnabled = true; p.reverbMode = static_cast<int>(ReverbMode::Codex);
+        p.reverbPreDelayMs = 36.0f; p.reverbDecay = 0.74f; p.reverbTone = 0.58f; p.reverbMod = 0.32f;
+        p.reverbMix = 0.42f; p.reverbTrails = true;
+        p.codex = { 0.68f, 1.10f, 160.0f, 0.10f, 0.07f, 0.32f };
+
+        p.ensureDefaultScenesPopulated();
+        p.scenes[0].name = "Lead";
+        p.scenes[0].bbEnabled = true; p.scenes[0].ts8Enabled = true; p.scenes[0].soloBoostDb = 1.5f;
+        p.scenes[1].name = "Rhythm";
+        p.scenes[1].bbEnabled = true; p.scenes[1].ts8Enabled = false; p.scenes[1].soloBoostDb = 0.0f;
+        p.scenes[2].name = "Big Solo";
+        p.scenes[2].bbEnabled = true; p.scenes[2].ts8Enabled = true; p.scenes[2].soloBoostDb = 3.5f;
+        p.scenes[2].reverbMode = static_cast<int>(ReverbMode::Codex); p.scenes[2].reverbMix = 0.48f;
+        list.push_back(p);
+    }
+
+    // -------------------------------------------------------------------------
+    // 13. Hillsong Fat Tremolo Base (Victory VKX Voiced — Full & Chewy Rhythm)
+    //     Optical Comp -> BB(Bass+) -> TS8(0/50/100) -> Fusion ODS (VKX voice)
+    //     -> Harmonic Trem (BPM Sync 1/8) -> Delay(1/8 + 2/3) -> Codex(warm/sub)
+    // -------------------------------------------------------------------------
+    {
+        PresetData p;
+        p.name = "13 - Hillsong Fat Tremolo Base";
+        p.isFactory = true;
+        p.chainTopology = ChainTopology::makeDefaultSeries(true);
+        p.hpf80Enabled = true; p.gateEnabled = true; p.gateThresholdDb = -54.0f;
+
+        p.compEnabled = true; p.compType = 1; // OPTICAL for thick, glued chord base
+        p.compSustain = 0.48f; p.compAttackMs = 24.0f; p.compReleaseMs = 190.0f; p.compAutoRelease = true;
+        p.compToneDb = -0.5f; p.compBlend = 0.60f; p.compLevelDb = 0.5f;
+
+        p.bbEnabled = true;  p.bbGain = 0.54f; p.bbVolume = 0.58f; p.bbBassDb = 1.5f; p.bbTrebleDb = 0.5f;
+        p.ts8Enabled = false; p.ts8Drive = 0.00f; p.ts8Tone = 0.50f; p.ts8Level = 1.00f;
+
+        // Fusion ODS voiced for Victory VKX-style fat mids, chewy lows & warm top
+        p.ampEnabled = true; p.ampMode = static_cast<int>(AmpMode::Fusion);
+        p.ampGain = 0.48f; p.ampBass = 0.58f; p.ampMid = 0.64f; p.ampTreble = 0.54f; p.ampCutOrPresence = 0.46f;
+        p.ampFusionRock = true; p.ampFusionMidBoost = true; p.ampMaster = 0.72f;
+        applyDefaultCabAndMaster(p); p.cabLowCutHz = 72.0f; p.cabHighCutHz = 7900.0f;
+
+        // Lush Linkwitz-Riley Harmonic Tremolo synced to tempo
+        p.modEnabled = true; p.modMode = static_cast<int>(ModMode::HarmonicTrem);
+        p.modSync = true; p.modSubdiv = static_cast<int>(ModSubdivision::Eighth);
+        p.modRateHz = 2.6f; p.modDepth = 0.62f; p.modTone = 0.55f; p.modMix = 0.72f;
+
+        p.bpm = 76.0f;
+        p.delayEnabled = true; p.delayMode = static_cast<int>(DelayMode::DualStereo);
+        p.delaySubdiv = static_cast<int>(DelaySubdivision::Eighth);
+        p.delaySubdivB = static_cast<int>(DelaySubdivision::TwoThirds);
+        p.delayFeedback = 0.42f; p.delayMix = 0.30f; p.delayMod = 0.28f; p.delaySpread = 0.86f;
+        p.delayLowCutHz = 120.0f; p.delayHighCutHz = 4600.0f; p.delayTrails = true;
+
+        p.reverbEnabled = true; p.reverbMode = static_cast<int>(ReverbMode::Codex);
+        p.reverbPreDelayMs = 26.0f; p.reverbDecay = 0.68f; p.reverbTone = 0.52f; p.reverbMod = 0.35f;
+        p.reverbMix = 0.38f; p.reverbTrails = true;
+        p.codex = { 0.66f, 1.10f, 130.0f, 0.08f, 0.12f, 0.34f };
+
+        p.ensureDefaultScenesPopulated();
+        p.scenes[0].name = "Trem Base";
+        p.scenes[0].modEnabled = true; p.scenes[0].bbEnabled = true; p.scenes[0].ts8Enabled = false;
+        p.scenes[1].name = "Fat Dry";
+        p.scenes[1].modEnabled = false; p.scenes[1].bbEnabled = true; p.scenes[1].ts8Enabled = false;
+        p.scenes[2].name = "Big Push";
+        p.scenes[2].modEnabled = true; p.scenes[2].bbEnabled = true; p.scenes[2].ts8Enabled = true; p.scenes[2].soloBoostDb = 1.5f;
+        p.scenes[3].name = "Chorus";
+        p.scenes[3].modEnabled = false; p.scenes[3].bbEnabled = true; p.scenes[3].ts8Enabled = true; p.scenes[3].soloBoostDb = 2.0f;
+        p.scenes[3].reverbMode = static_cast<int>(ReverbMode::Codex); p.scenes[3].reverbMix = 0.44f;
+        list.push_back(p);
+    }
+
+    // -------------------------------------------------------------------------
+    // 14. Hillsong Dual Tremolo Swell (Stereo Fusion VKX || AC30 + Optical Trem)
+    //     Optical Comp -> PolyOctave POG -> BB -> TS8 -> [Fusion || AC30]
+    //     -> Optical Trem (BPM Sync) -> Dual Delay (1/8 + 2/3) -> Codex Reverb
+    // -------------------------------------------------------------------------
+    {
+        PresetData p;
+        p.name = "14 - Hillsong Dual Tremolo Swell";
+        p.isFactory = true;
+        p.chainTopology = ChainTopology::makeDualAmpStereo();
+        p.hpf80Enabled = true; p.gateEnabled = true; p.gateThresholdDb = -54.0f;
+
+        p.compEnabled = true; p.compType = 1; // OPTICAL
+        p.compSustain = 0.46f; p.compAttackMs = 26.0f; p.compReleaseMs = 210.0f; p.compAutoRelease = true;
+        p.compToneDb = 0.0f; p.compBlend = 0.58f; p.compLevelDb = 0.5f;
+
+        p.pogEnabled = false; p.pogDry = 0.90f; p.pogSubOct = 0.34f; p.pogOctUp = 0.36f; p.pogOct2Up = 0.14f;
+        p.pogToneHz = 4400.0f; p.pogAttackMs = 280.0f; p.pogSwellAll = false;
+
+        p.bbEnabled = true;  p.bbGain = 0.50f; p.bbVolume = 0.56f; p.bbBassDb = 1.2f; p.bbTrebleDb = 1.0f;
+        p.ts8Enabled = false; p.ts8Drive = 0.00f; p.ts8Tone = 0.50f; p.ts8Level = 1.00f;
+
+        // Dual Amp: Fusion (Victory VKX body) || AC30 (sparkle & width)
+        p.ampEnabled = true; p.ampMode = static_cast<int>(AmpMode::Fusion);
+        p.ampGain = 0.46f; p.ampBass = 0.56f; p.ampMid = 0.62f; p.ampTreble = 0.56f; p.ampCutOrPresence = 0.48f;
+        p.ampFusionRock = true; p.ampFusionMidBoost = true; p.ampMaster = 0.72f;
+        p.ampBEnabled = true; p.ampBMode = static_cast<int>(AmpMode::AC30);
+        p.ampBGain = 0.42f; p.ampBBass = 0.54f; p.ampBTreble = 0.60f; p.ampBCutOrPresence = 0.38f; p.ampBMaster = 0.70f;
+        applyDefaultCabAndMaster(p); p.cabLowCutHz = 74.0f; p.cabHighCutHz = 8200.0f;
+
+        // Deep Optical Tremolo synced to tempo
+        p.modEnabled = true; p.modMode = static_cast<int>(ModMode::OpticalTrem);
+        p.modSync = true; p.modSubdiv = static_cast<int>(ModSubdivision::Eighth);
+        p.modRateHz = 3.2f; p.modDepth = 0.68f; p.modTone = 0.60f; p.modMix = 0.78f;
+
+        p.bpm = 128.0f;
+        p.delayEnabled = true; p.delayMode = static_cast<int>(DelayMode::DualStereo);
+        p.delaySubdiv = static_cast<int>(DelaySubdivision::Eighth);
+        p.delaySubdivB = static_cast<int>(DelaySubdivision::TwoThirds);
+        p.delayFeedback = 0.48f; p.delayMix = 0.34f; p.delayMod = 0.32f; p.delaySpread = 0.90f;
+        p.delayLowCutHz = 130.0f; p.delayHighCutHz = 5000.0f; p.delayTrails = true;
+
+        p.reverbEnabled = true; p.reverbMode = static_cast<int>(ReverbMode::Codex);
+        p.reverbPreDelayMs = 30.0f; p.reverbDecay = 0.78f; p.reverbTone = 0.56f; p.reverbMod = 0.38f;
+        p.reverbMix = 0.44f; p.reverbTrails = true;
+        p.codex = { 0.72f, 1.15f, 140.0f, 0.12f, 0.10f, 0.36f };
+
+        p.ensureDefaultScenesPopulated();
+        p.scenes[0].name = "Trem Swell";
+        p.scenes[0].modEnabled = true; p.scenes[0].pogEnabled = false;
+        p.scenes[1].name = "POG Trem";
+        p.scenes[1].modEnabled = true; p.scenes[1].pogEnabled = true;
+        p.scenes[2].name = "Anthem";
+        p.scenes[2].modEnabled = false; p.scenes[2].bbEnabled = true; p.scenes[2].ts8Enabled = true;
+        p.scenes[2].reverbMode = static_cast<int>(ReverbMode::Codex); p.scenes[2].reverbMix = 0.48f;
+        p.scenes[3].name = "VKX Focus";
+        p.scenes[3].mergeBalance = 0.18f; p.scenes[3].mergePanA = 0.0f;
+        list.push_back(p);
+    }
+
     return list;
 }
 
