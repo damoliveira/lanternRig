@@ -3,6 +3,9 @@
 #include "DSP/DspUtils.h"
 #include "DSP/PitchSection.h"
 #include "DSP/CabSection.h"
+#include "DSP/AmpSection.h"
+#include "NAM/get_dsp.h"
+#include <filesystem>
 #include "Audio/CabRouting.h"
 #include "DSP/StereoReverb.h"
 #include "DSP/StereoDelay.h"
@@ -23,6 +26,65 @@ void check(bool ok, const char* message)
 {
     if (!ok)
         throw std::runtime_error(message);
+}
+
+// Null the loaded amp against an independent instance of the linked NAM core.
+// Both see identical mono samples at the capture rate, without cab or global EQ.
+void compareNam(const juce::File& file)
+{
+    constexpr int block = 64;
+    constexpr int maxBlock = 4096;
+    auto reference = nam::get_dsp(std::filesystem::path(file.getFullPathName().toWideCharPointer()));
+    check(reference && reference->NumInputChannels() == 1 && reference->NumOutputChannels() == 1,
+          "Expected a mono NAM");
+    double rate = reference->GetExpectedSampleRate();
+    if (rate <= 1000) rate = 48000;
+    reference->SetPrewarmOnReset(true);
+    reference->Reset(rate, maxBlock);
+
+    RigState state;
+    state.ampMode = int(AmpMode::NAM);
+    state.namNormalize = false;
+    state.namEqEnabled = true; // neutral post-EQ must be transparent
+    AmpSection amp;
+    amp.prepare(rate, maxBlock);
+    amp.loadNamFileAsync(file);
+    for (int i = 0; i < 5000 && amp.getNamStatusText().startsWith("Loading:"); ++i)
+        juce::Thread::sleep(2);
+    if (amp.getNamStatusText().startsWith("NAM Error:"))
+        throw std::runtime_error(amp.getNamStatusText().toStdString());
+
+    double signal = 0, residual = 0, peak = 0;
+    for (int b = 0; b < 224; ++b)
+    {
+        std::array<float, block> actual {};
+        std::array<double, block> input {}, output {};
+        // Silence during the intentional amp-switch fade, then a guitar-range multitone.
+        if (b >= 32)
+            for (int i = 0; i < block; ++i)
+            {
+                const double t = (b * block + i) * juce::MathConstants<double>::twoPi / rate;
+                actual[i] = float(0.08 * std::sin(82.41*t) + 0.04 * std::sin(196*t)
+                                + 0.02 * std::sin(659*t) + 0.01 * std::sin(3150*t));
+                input[i] = actual[i];
+            }
+        double* in = input.data();
+        double* out = output.data();
+        reference->process(&in, &out, block);
+        amp.process(actual.data(), block, state);
+        check(amp.isNamCurrentlyActive() && !state.namRateMismatch, "NAM not running natively");
+        if (b < 32) continue;
+        for (int i = 0; i < block; ++i)
+        {
+            const double diff = actual[i] - float(output[i]);
+            signal += output[i] * output[i];
+            residual += diff * diff;
+            peak = std::max(peak, std::abs(diff));
+        }
+    }
+    std::cout << file.getFileName() << " fullRig=" << amp.isFullRigActive()
+              << " peakError=" << peak << " relativeRMS=" << std::sqrt(residual / signal) << std::endl;
+    check(signal > 0 && std::isfinite(signal) && residual < 1.e-10 * signal, "NAM null test failed");
 }
 
 void cab()
@@ -919,6 +981,18 @@ int main(int argc, char** argv)
 {
     try
     {
+        if (argc == 3 && juce::String(argv[1]) == "nam")
+        {
+            const auto path = juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]);
+            if (path.isDirectory())
+            {
+                const auto files = path.findChildFiles(juce::File::findFiles, true, "*.nam");
+                check(!files.isEmpty(), "No NAM files");
+                for (const auto& file : files) compareNam(file);
+            }
+            else compareNam(path);
+            return 0;
+        }
         if (argc == 3 && juce::String(argv[1]) == "preview-codex")
         {
             juce::ScopedJuceInitialiser_GUI gui;
