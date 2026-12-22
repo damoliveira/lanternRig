@@ -1,4 +1,5 @@
 #include "Audio/PresetManager.h"
+#include "Audio/BlockSettings.h"
 #include "Audio/ChainTransition.h"
 #include "DSP/DspUtils.h"
 #include "DSP/PitchSection.h"
@@ -421,6 +422,30 @@ void pog()
 
 void presets()
 {
+    {
+        RigState src, dst;
+        src.shimmer.pitchB = 7;
+        src.codex.width = 1.32f;
+        src.delaySync = true;
+        src.delayTimeBMs = 612;
+        src.modSubdiv = 4;
+        dst.bpm = 117;
+        dst.reverb2Freeze = true;
+        using N = ChainNodeType;
+        for (auto node : {N::Delay, N::Mod, N::Reverb, N::Gate, N::Wah, N::Comp, N::SoloBoost})
+        {
+            auto data = juce::JSON::parse(juce::JSON::toString(blockSettings::capture(src,node)));
+            auto target = node == N::Delay ? N::Delay2 : node == N::Mod ? N::Mod2 : node == N::Reverb ? N::Reverb2 : node;
+            check(blockSettings::apply(dst,target,data), "Block settings JSON");
+        }
+        check(dst.shimmer2.pitchB == 7 && dst.codex2.width == 1.32f && dst.delay2Sync
+              && dst.delay2TimeBMs == 612 && dst.mod2Subdiv == 4 && dst.bpm == 117
+              && dst.reverb2Freeze && !dst.delay2Enabled, "Block isolation");
+        auto bad = blockSettings::capture(src,N::Delay);
+        bad.getDynamicObject()->setProperty("Feedback", 2);
+        check(!blockSettings::apply(dst,N::Delay,bad) && !dst.delaySync
+              && !blockSettings::apply(dst,N::Mod,bad), "Invalid block data");
+    }
     {
         RigState original, restored;
         AssignManager assigns;

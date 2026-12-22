@@ -42,7 +42,38 @@ public:
 
     void mouseEnter(const juce::MouseEvent& e) override { hovering = true;  repaint(); juce::Slider::mouseEnter(e); }
     void mouseExit(const juce::MouseEvent& e)  override { hovering = false; repaint(); juce::Slider::mouseExit(e); }
-    void mouseDown(const juce::MouseEvent& e)  override { dragging = true;  repaint(); juce::Slider::mouseDown(e); }
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        if (!e.mods.isPopupMenu() || customTextFormatter)
+        {
+            dragging = true;
+            repaint();
+            juce::Slider::mouseDown(e);
+            return;
+        }
+        auto* dialog = new juce::AlertWindow("Edit value",
+            juce::String(getMinimum(), decimals) + " ... " + juce::String(getMaximum(), decimals) + suffix,
+            juce::MessageBoxIconType::NoIcon, this);
+        dialog->addTextEditor("value", juce::String(getValue(), decimals));
+        dialog->getTextEditor("value")->selectAll();
+        dialog->addButton("Apply", 1, juce::KeyPress(juce::KeyPress::returnKey));
+        dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+        dialog->enterModalState(true, juce::ModalCallbackFunction::create(
+            [dialog, safe = juce::Component::SafePointer<StudioHardwareKnob>(this)](int result)
+            {
+                if (!safe || result != 1) return;
+                auto input = dialog->getTextEditorContents("value").trim().replaceCharacter(',', '.');
+                auto digits = input.substring(input.startsWithChar('-') || input.startsWithChar('+') ? 1 : 0);
+                const auto value = input.getDoubleValue();
+                if (digits.containsOnly("0123456789.") && digits.containsAnyOf("0123456789")
+                    && digits.indexOfChar('.') == digits.lastIndexOfChar('.')
+                    && value >= safe->getMinimum() && value <= safe->getMaximum())
+                    safe->setValue(value, juce::sendNotificationSync);
+                else
+                    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                        "Invalid value", "Enter a number within the displayed range.");
+            }), true);
+    }
     void mouseUp(const juce::MouseEvent& e)    override { dragging = false; repaint(); juce::Slider::mouseUp(e); }
 
     void paint(juce::Graphics& g) override

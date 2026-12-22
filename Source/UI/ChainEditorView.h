@@ -8,6 +8,7 @@
 #include <vector>
 #include "Audio/AudioEngine.h"
 #include "Audio/RigState.h"
+#include "Audio/BlockSettings.h"
 #include "Audio/SignalChainGraph.h"
 #include "UI/AmpFaceplateComponent.h"
 #include "UI/GlobalBpmCheckBox.h"
@@ -616,6 +617,12 @@ public:
             if (!nb.hitBounds.contains(pt))
                 continue;
 
+            if (e.mods.isPopupMenu())
+            {
+                showBlockMenu(nb.node);
+                return;
+            }
+
             // Floating top-right (×) remove icon
             if (nb.node == hoveredNode && nb.removeBtnBounds.expanded(2).contains(pt))
             {
@@ -632,8 +639,7 @@ public:
                 return;
             }
 
-            // Right-click OR clicking directly on stompbox footswitch -> toggle Bypass!
-            if (e.mods.isPopupMenu() || (nb.hasFootswitch && nb.footswitchBounds.expanded(3).contains(pt)))
+            if (nb.hasFootswitch && nb.footswitchBounds.expanded(3).contains(pt))
             {
                 toggleNodeBypass(nb.node);
                 selectionKind = SelectionKind::Node;
@@ -1077,8 +1083,112 @@ private:
         return m;
     }
 
-    void enableAddedNodeDefault(ChainNodeType n) noexcept
+    juce::var blockClipboard;
+
+    static juce::File blockFolder(ChainNodeType n)
     {
+        return AssetLibrary::getRootDirectory().getChildFile("BlockFavorites").getChildFile(blockSettings::family(n));
+    }
+
+    static void blockError()
+    {
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+            "Block settings", "Cannot read or save these settings. Check the file and folder permissions.");
+    }
+
+    static void saveBlock(juce::File file, const juce::var& data)
+    {
+        if (file.getParentDirectory().createDirectory().failed()
+            || !file.replaceWithText(juce::JSON::toString(data))) blockError();
+    }
+
+    void showBlockMenu(ChainNodeType node)
+    {
+        const auto family = blockSettings::family(node);
+        juce::PopupMenu menu;
+        menu.addSectionHeader(ChainTopology::getNodeFullName(node));
+        menu.addItem(1, isNodeEngaged(node) ? "Bypass" : "Enable");
+        juce::Array<juce::File> files;
+        if (family.isNotEmpty())
+        {
+            menu.addSeparator();
+            menu.addItem(2, "Copy settings");
+            menu.addItem(3, "Paste settings", blockClipboard.getProperty("family", "").toString() == family);
+            menu.addItem(4, "Save favorite...");
+            const auto folder = blockFolder(node);
+            files = folder.findChildFiles(juce::File::findFiles, false, "*.json");
+            files.sort();
+            juce::PopupMenu favorites;
+            for (int i = 0; i < files.size(); ++i)
+                favorites.addItem(100+i, files[i].getFileNameWithoutExtension());
+            if (!files.isEmpty()) menu.addSubMenu("Favorites", favorites);
+            menu.addSeparator();
+            menu.addItem(5, "Set default for new blocks");
+            menu.addItem(6, "Load my default", folder.getChildFile("default.settings").existsAsFile());
+            menu.addItem(7, "Reset settings");
+        }
+        menu.addSeparator();
+        menu.addItem(8, "Remove block");
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),
+            [safe = juce::Component::SafePointer<ChainEditorView>(this), files, node](int action)
+        {
+            if (!safe || !action || !safe->cachedTopology.contains(node)) return;
+            if (action == 8)
+            {
+                auto topo = safe->cachedTopology;
+                if (topo.removeNode(node)) safe->publishAndRefresh(topo);
+                return;
+            }
+            if (action == 1) safe->toggleNodeBypass(node);
+            else
+            {
+                auto current = blockSettings::capture(safe->rigState, node);
+                const auto folder = blockFolder(node);
+                const auto defaults = folder.getChildFile("default.settings");
+                if (action == 2) { safe->blockClipboard = current; return; }
+                if (action == 4)
+                {
+                    auto* dialog = new juce::AlertWindow("Save favorite", "Name", juce::MessageBoxIconType::NoIcon, safe.getComponent());
+                    dialog->addTextEditor("name", "");
+                    dialog->addButton("Save", 1, juce::KeyPress(juce::KeyPress::returnKey));
+                    dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+                    dialog->enterModalState(true, juce::ModalCallbackFunction::create([dialog, folder, current](int result)
+                    {
+                        if (!result) return;
+                        const auto name = juce::File::createLegalFileName(dialog->getTextEditorContents("name").trim()).substring(0,64);
+                        if (name.isEmpty()) { blockError(); return; }
+                        saveBlock(folder.getNonexistentChildFile(name, ".json", true), current);
+                    }), true);
+                    return;
+                }
+                if (action == 5) { saveBlock(defaults, current); return; }
+                juce::var data;
+                if (action == 3) data = safe->blockClipboard;
+                else if (action == 6) data = juce::JSON::parse(defaults);
+                else if (action == 7)
+                {
+                    RigState stock;
+                    data = blockSettings::capture(stock, node);
+                }
+                else if (action >= 100 && action-100 < files.size()) data = juce::JSON::parse(files[action-100]);
+                if (!blockSettings::apply(safe->rigState, node, data)) { blockError(); return; }
+                if (action == 3) safe->blockClipboard = data;
+            }
+            safe->selectionKind = SelectionKind::Node;
+            safe->selectedNode = node;
+            safe->rebuildInspectorControls();
+            safe->notifyEdited();
+            safe->repaint();
+        });
+    }
+
+    void enableAddedNodeDefault(ChainNodeType n)
+    {
+        if (blockSettings::family(n).isNotEmpty())
+        {
+            const auto file = blockFolder(n).getChildFile("default.settings");
+            if (file.existsAsFile() && !blockSettings::apply(rigState, n, juce::JSON::parse(file))) blockError();
+        }
         switch (n)
         {
             case ChainNodeType::Pog:    selectFx(fxSelection(), true); break;
