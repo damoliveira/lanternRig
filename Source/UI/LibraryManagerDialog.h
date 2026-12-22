@@ -65,6 +65,8 @@ public:
         };
 
         // Bank actions
+        setupBtn(restoreBankBtn, "Restore missing presets...", juce::Colour(0xFF1E2B48), PixelPalette::textGold, [this] { restoreMissing(); });
+        restoreBankBtn.setTooltip("Choose a factory bank. Existing files and custom presets are preserved.");
         setupBtn(newBankBtn,    "+ New Bank",  juce::Colour(0xFF14532D), PixelPalette::ts8Glow,       [this] { promptNewBank(); });
         setupBtn(renameBankBtn, "Rename",      juce::Colour(0xFF212B4A), PixelPalette::textPrimary,   [this] { promptRenameBank(); });
         setupBtn(dupBankBtn,    "Duplicate",   juce::Colour(0xFF212B4A), PixelPalette::inputCyan,     [this] { promptDuplicateBank(); });
@@ -140,6 +142,8 @@ public:
         {
             auto c = leftColBounds.reduced(10, 8);
             c.removeFromTop(26);
+            restoreBankBtn.setBounds(c.removeFromBottom(30));
+            c.removeFromBottom(5);
             auto bRow2 = c.removeFromBottom(30);
             c.removeFromBottom(5);
             auto bRow1 = c.removeFromBottom(30);
@@ -245,6 +249,7 @@ private:
             if (lastRow >= 0 && lastRow < owner.presetManager.getNumBanks())
             {
                 owner.selectedBankIdx  = lastRow;
+                owner.updateBankActions();
                 owner.selectedPatchIdx = 0;
                 owner.patchListBox.updateContent();
                 owner.patchListBox.selectRow(0);
@@ -316,6 +321,7 @@ private:
         selectedBankIdx = std::clamp(selectedBankIdx, 0, std::max(0, presetManager.getNumBanks() - 1));
         bankListBox.updateContent();
         bankListBox.selectRow(selectedBankIdx, true);
+        updateBankActions();
 
         const int pCount = getSelectedBankPatchCount();
         selectedPatchIdx = (pCount > 0) ? std::clamp(selectedPatchIdx, 0, pCount - 1) : 0;
@@ -404,6 +410,35 @@ private:
         });
     }
 
+    void updateBankActions()
+    {
+        const bool locked = presetManager.isFactoryBank(selectedBankIdx);
+        delBankBtn.setEnabled(!locked && presetManager.getNumBanks() > 1);
+        delBankBtn.setButtonText(locked ? "Protected" : "Delete");
+    }
+
+    void restoreMissing()
+    {
+        juce::PopupMenu menu;
+        menu.addSectionHeader("Add missing presets only");
+        menu.addItem(1, "01 - Worship");
+        menu.addItem(2, "02 - Gospel Groove");
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&restoreBankBtn),
+            [safe = juce::Component::SafePointer<LibraryManagerDialog>(this)](int choice)
+        {
+            if (!safe || !choice) return;
+            auto& manager = safe->presetManager;
+            const int count = manager.restoreMissingPresets(choice == 1 ? PresetManager::FactoryBank::Worship
+                                                                      : PresetManager::FactoryBank::Gospel);
+            const juce::String name = choice == 1 ? "01 - Worship" : "02 - Gospel Groove";
+            for (int i = 0; i < manager.getNumBanks(); ++i)
+                if (manager.getBanks()[static_cast<size_t>(i)].name.equalsIgnoreCase(name))
+                    safe->selectedBankIdx = i;
+            safe->notifyChanged(count < 0 ? juce::String("Restore incomplete. Check folder permissions.")
+                                          : name + "  |  Presets restored: " + juce::String(count));
+        });
+    }
+
     void deleteSelectedBank()
     {
         if (presetManager.getNumBanks() <= 1)
@@ -411,11 +446,24 @@ private:
             statusLabel.setText("Cannot delete the last remaining Bank.", juce::dontSendNotification);
             return;
         }
-        if (presetManager.deleteBank(selectedBankIdx))
+        const int idx = selectedBankIdx;
+        if (idx < 0 || idx >= presetManager.getNumBanks() || presetManager.isFactoryBank(idx)) return;
+        const auto folder = presetManager.getBanks()[static_cast<size_t>(idx)].folder;
+        auto* dialog = new juce::AlertWindow("Delete bank?",
+            "Move " + folder.getFileName() + " and all its presets to the Recycle Bin?",
+            juce::MessageBoxIconType::WarningIcon, this);
+        dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+        dialog->addButton("Delete", 1);
+        dialog->enterModalState(true, juce::ModalCallbackFunction::create(
+            [safe = juce::Component::SafePointer<LibraryManagerDialog>(this), idx, folder](int result)
         {
-            selectedBankIdx = std::max(0, selectedBankIdx - 1);
-            notifyChanged("Bank deleted.");
-        }
+            if (!safe || result != 1) return;
+            auto& manager = safe->presetManager;
+            if (idx >= manager.getNumBanks() || manager.getBanks()[static_cast<size_t>(idx)].folder != folder) return;
+            if (!manager.deleteBank(idx)) { safe->notifyChanged("Could not move bank to Recycle Bin."); return; }
+            safe->selectedBankIdx = std::max(0, idx - 1);
+            safe->notifyChanged("Bank moved to Recycle Bin.");
+        }), true);
     }
 
     void exportSelectedBank()
@@ -585,7 +633,7 @@ private:
     juce::Rectangle<int> leftColBounds;
     juce::Rectangle<int> rightColBounds;
 
-    juce::TextButton newBankBtn, renameBankBtn, dupBankBtn, delBankBtn, expBankBtn, impBankBtn;
+    juce::TextButton newBankBtn, renameBankBtn, dupBankBtn, delBankBtn, expBankBtn, impBankBtn, restoreBankBtn;
     juce::TextButton loadPatchBtn, newBlankBtn, saveOverBtn, saveAsBtn, copyPatchBtn, pastePatchBtn, renPatchBtn, delPatchBtn, expPatchBtn, impPatchBtn;
     juce::Label      statusLabel;
     std::unique_ptr<juce::FileChooser> chooser;

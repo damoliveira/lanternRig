@@ -41,6 +41,9 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 
 ### 1 • Edição básica e biblioteca de blocos
 
+- [x] Proteger exclusão de 01 - Worship e 02 - Gospel Groove pelo nome. Recuperar apenas arquivos ausentes pelo botão Restore missing presets na biblioteca. Outros bancos pedem confirmação e usam a Lixeira. CTest Release 11/11 com recuperação isolada e preservação de arquivo editado em Tests/Regression.cpp.
+- [ ] Conferir visualmente LibraryManagerDialog.h e cancelamento da exclusão. Avaliar proteção após renomear e revisar o comando antigo Restore Factory do Assign, que sobrescreve arquivos.
+
 - [ ] Menu de contexto com bypass, copiar, colar, salvar e carregar favoritos, padrão pessoal e reset. Núcleo em Source/Audio/BlockSettings.h. Testar entre slots, famílias incompatíveis, arquivos inválidos, reboot e mudança de preset. Não copiar BPM, bypass, Freeze ou roteamento por acidente.
 - [ ] Entrada numérica nos knobs, vírgula e ponto, unidades, limites, Esc, Enter e reset. Preservar o gesto atual de reset e tratar parâmetros com conversão não linear.
 - [ ] Validar no app o gerenciador de favoritos implementado em ChainEditorView.h. Buscar, renomear, apagar com confirmação e remover padrão.
@@ -98,4 +101,4 @@ Acrescentar em cada entrega data, branch, escopo, arquivos, testes, bloqueios e 
 ### 22/12/2026 • codex/lanternrig • gerenciador de favoritos
 
 - Menu junto ao clique aprovado pelo usuário (73549c8). Em Source/UI/ChainEditorView.h foram adicionados Manage favorites e Remove my default. A busca ignora maiúsculas e preserva a seleção quando possível. Exclusões solicitam confirmação e usam a lixeira.
-- CTest Release 11/11. Link aguardando liberação do EXE. Validar manualmente filtro sem resultados, escolha do segundo item filtrado, nome duplicado, cancelamento e remoção do padrão sem alterar o som atual.
+- CTest Release 11/11. EXE atualizado na entrega de proteção dos bancos. Validar manualmente filtro sem resultados, escolha do segundo item filtrado, nome duplicado, cancelamento e remoção do padrão sem alterar o som atual.

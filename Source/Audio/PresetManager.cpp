@@ -1502,11 +1502,42 @@ int PresetManager::duplicateBank(int bankIdx, const juce::String& newName)
     return -1;
 }
 
+bool PresetManager::isFactoryBank(int bankIdx) const
+{
+    if (bankIdx < 0 || bankIdx >= getNumBanks()) return false;
+    const auto& name = banks[static_cast<size_t>(bankIdx)].folder.getFileName();
+    return name.equalsIgnoreCase("01 - Worship") || name.equalsIgnoreCase("02 - Gospel Groove");
+}
+
+int PresetManager::restoreMissingPresets(FactoryBank bank)
+{
+    const bool gospel = bank == FactoryBank::Gospel;
+    const auto dir = libraryDir.getChildFile(gospel ? "02 - Gospel Groove" : "01 - Worship");
+    if (dir.createDirectory().failed()) return -1;
+    int added = 0;
+    const auto factory = buildFactoryPresets();
+    for (size_t i = 0; i < factory.size(); ++i)
+    {
+        if (gospel && i != 5 && i != 6) continue;
+        const auto& patch = factory[i];
+        const auto file = dir.getChildFile(sanitizeFileName(patch.name) + ".json");
+        if (file.existsAsFile()) continue;
+        if (!file.replaceWithText(juce::JSON::toString(toJsonVar(patch), false)))
+        {
+            added = -1;
+            break;
+        }
+        ++added;
+    }
+    scanLibrary();
+    return added;
+}
+
 bool PresetManager::deleteBank(int bankIdx)
 {
-    if (bankIdx < 0 || bankIdx >= static_cast<int>(banks.size()) || banks.size() <= 1)
+    if (bankIdx < 0 || bankIdx >= static_cast<int>(banks.size()) || banks.size() <= 1 || isFactoryBank(bankIdx))
         return false;
-    const bool ok = banks[static_cast<size_t>(bankIdx)].folder.deleteRecursively();
+    const bool ok = banks[static_cast<size_t>(bankIdx)].folder.moveToTrash();
     scanLibrary();
     activeBankIndex = std::clamp(activeBankIndex, 0, static_cast<int>(banks.size()) - 1);
     return ok;

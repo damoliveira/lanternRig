@@ -480,6 +480,19 @@ void presets()
     } temp;
     check(temp.root.createDirectory().wasOk(), "temp directory");
     PresetManager library(temp.root.getChildFile("legacy"), temp.root.getChildFile("library"));
+    check(library.isFactoryBank(0) && library.isFactoryBank(1)
+          && !library.deleteBank(0) && !library.deleteBank(1), "protect factory banks");
+    const auto edited = library.getPatch(0, 0)->file;
+    const auto editedJson = edited.loadFileAsString() + "  ";
+    const auto missing = library.getPatch(0, 1)->file;
+    const auto gospel = library.getPatch(1, 0)->file;
+    check(edited.replaceWithText(editedJson) && missing.deleteFile() && gospel.deleteFile(), "stage recovery");
+    check(library.restoreMissingPresets(PresetManager::FactoryBank::Worship) == 1
+          && missing.existsAsFile() && !gospel.exists() && edited.loadFileAsString() == editedJson,
+          "restore Worship alone without overwriting edits");
+    check(library.restoreMissingPresets(PresetManager::FactoryBank::Gospel) == 1
+          && gospel.existsAsFile() && library.getBanks()[1].patches.size() == 2
+          && library.restoreMissingPresets(PresetManager::FactoryBank::Gospel) == 0, "restore Gospel once");
     const int bank = library.createBank("Test");
     check(bank >= 0 && library.getBanks().at(static_cast<size_t>(bank)).name == "Test", "create bank");
     check(library.createBlankPatch(bank, "A"), "create A");

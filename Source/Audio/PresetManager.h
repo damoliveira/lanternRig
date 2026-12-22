@@ -460,6 +460,9 @@ public:
 
     void ensureFactoryPresetsInstalled();
     void restoreFactoryPresets();
+    enum class FactoryBank { Worship, Gospel };
+    bool isFactoryBank(int bankIdx) const;
+    int restoreMissingPresets(FactoryBank bank);
     void scanLibrary();
     void scanPresets() { scanLibrary(); }
 
