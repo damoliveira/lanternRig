@@ -1,5 +1,4 @@
 #include "MainComponent.h"
-#include "DSP/TransposeSection.h"
 #include "DSP/WorshipPadSynth.h"
 #include "UI/AssignMatrixDialog.h"
 #include "UI/AudioSettingsDialog.h"
@@ -913,28 +912,6 @@ MainComponent::MainComponent()
         sceneButtons[static_cast<size_t>(i)] = std::move(sb);
     }
 
-    // Virtual Capo / Transpose Stepper (-12 .. +12 st, 0 latency at 0 st)
-    capoMinusButton.setWantsKeyboardFocus(false);
-    capoMinusButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF12251E));
-    capoMinusButton.setColour(juce::TextButton::textColourOffId, PixelPalette::inputCyan);
-    capoMinusButton.setTooltip("Transpose Down 1 Semitone (Virtual Capo)");
-    capoMinusButton.onClick = [this] { stepTranspose(-1); };
-    addAndMakeVisible(capoMinusButton);
-
-    capoBadgeButton.setWantsKeyboardFocus(false);
-    capoBadgeButton.setColour(juce::TextButton::buttonColourId, PixelPalette::panelWell);
-    capoBadgeButton.setColour(juce::TextButton::textColourOffId, PixelPalette::textPrimary);
-    capoBadgeButton.setTooltip("Virtual Capo Transpose (0 st = ZERO latency / 0% CPU) — click to reset to 0");
-    capoBadgeButton.onClick = [this] { resetTranspose(); };
-    addAndMakeVisible(capoBadgeButton);
-
-    capoPlusButton.setWantsKeyboardFocus(false);
-    capoPlusButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF12251E));
-    capoPlusButton.setColour(juce::TextButton::textColourOffId, PixelPalette::inputCyan);
-    capoPlusButton.setTooltip("Transpose Up 1 Semitone (Virtual Capo)");
-    capoPlusButton.onClick = [this] { stepTranspose(+1); };
-    addAndMakeVisible(capoPlusButton);
-
     // Built-In 12-Key Worship Pad Synth Deck launcher
     padHudButton.setWantsKeyboardFocus(false);
     padHudButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF232544));
@@ -943,11 +920,11 @@ MainComponent::MainComponent()
     padHudButton.onClick = [this] { openWorshipPadDialog(); };
     addAndMakeVisible(padHudButton);
 
-    // Phase 8B Studio / Loop Practice & Tone-Lab Deck Toggle
+    // Metronome settings
     studioDeckButton.setWantsKeyboardFocus(false);
     studioDeckButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF152C23));
     studioDeckButton.setColour(juce::TextButton::textColourOffId, PixelPalette::inputCyan);
-    studioDeckButton.setTooltip("Open Studio / Practice Deck: Pre/Post 60s Looper [L/K], MP3/WAV Backing Track [P], & Metronome [M]");
+    studioDeckButton.setTooltip("Open metronome settings");
     studioDeckButton.onClick = [this] { toggleStudioDeckWindow(); };
     addAndMakeVisible(studioDeckButton);
 
@@ -1062,7 +1039,7 @@ MainComponent::MainComponent()
     };
     addAndMakeVisible(stageMenuButton);
 
-    hudStatusLabel.setText("[Space] Tap  [T] Tuner  [F] Freeze  [L/K] Loop  [P] Track  [M] Click  [Q-R] CTRL", juce::dontSendNotification);
+    hudStatusLabel.setText("[Space] Tap  [T] Tuner  [F] Freeze  [M] Click  [Q-R] CTRL", juce::dontSendNotification);
     hudStatusLabel.setFont(juce::FontOptions(13.5f, juce::Font::bold));
     hudStatusLabel.setColour(juce::Label::textColourId, PixelPalette::textSecondary);
     hudStatusLabel.setJustificationType(juce::Justification::centredRight);
@@ -1088,17 +1065,6 @@ MainComponent::MainComponent()
         addAndMakeVisible(*btn);
         ctrlButtons[static_cast<size_t>(i)] = std::move(btn);
     }
-
-    // Live Mini Studio Status Pills (always visible so you can monitor/trigger while tweaking in PRE Looper mode!)
-    loopMiniPill.setWantsKeyboardFocus(false);
-    loopMiniPill.setTooltip("Looper Rec/Play/Dub [Key: L] — Right-click or Studio button for full deck");
-    loopMiniPill.onClick = [this] { audioEngine.getLooper().triggerRecPlayDub(); };
-    addAndMakeVisible(loopMiniPill);
-
-    trackMiniPill.setWantsKeyboardFocus(false);
-    trackMiniPill.setTooltip("Backing Track Play/Pause [Key: P]");
-    trackMiniPill.onClick = [this] { audioEngine.getTrackPlayer().togglePlayPause(); };
-    addAndMakeVisible(trackMiniPill);
 
     metroMiniPill.setWantsKeyboardFocus(false);
     metroMiniPill.setTooltip("Metronome Click ON/OFF [Key: M]");
@@ -1197,9 +1163,7 @@ MainComponent::MainComponent()
         {
             int st = 0, ln = 0;
             bool isBot = false;
-            if (workingPatch.chainTopology.findNode(ChainNodeType::Transpose, st, isBot, ln))
-                workingPatch.chainTopology.insertSeriesAt(ChainNodeType::Comp, st + 1);
-            else if (workingPatch.chainTopology.findNode(ChainNodeType::Gate, st, isBot, ln))
+            if (workingPatch.chainTopology.findNode(ChainNodeType::Gate, st, isBot, ln))
                 workingPatch.chainTopology.insertSeriesAt(ChainNodeType::Comp, st + 1);
             else
                 workingPatch.chainTopology.insertSeriesAt(ChainNodeType::Comp, 0);
@@ -1860,10 +1824,11 @@ MainComponent::MainComponent()
         const int modeIdx = std::clamp(delayModeBox.getSelectedId() - 1, 0, 7);
         rigState.delayMode.store(modeIdx, std::memory_order_relaxed);
         updateDelayModeVisuals();
+        markPatchDirty();
     };
     addAndMakeVisible(delayModeBox);
 
-    for (int i = 0; i < static_cast<int>(DelaySubdivision::Count); ++i)
+    for (int i = 1; i < static_cast<int>(DelaySubdivision::Count); ++i)
         delaySubdivBox.addItem("A:" + juce::String(getDelaySubdivName(i)), i + 1);
     delaySubdivBox.setSelectedId(static_cast<int>(DelaySubdivision::Eighth) + 1, juce::dontSendNotification);
     delaySubdivBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
@@ -1872,11 +1837,11 @@ MainComponent::MainComponent()
     {
         const int selId = std::clamp(delaySubdivBox.getSelectedId(), 1, static_cast<int>(DelaySubdivision::Count));
         rigState.delaySubdiv.store(selId - 1, std::memory_order_relaxed);
-        updateDelayModeVisuals();
+        markPatchDirty();
     };
     addAndMakeVisible(delaySubdivBox);
 
-    for (int i = 0; i < static_cast<int>(DelaySubdivision::Count); ++i)
+    for (int i = 1; i < static_cast<int>(DelaySubdivision::Count); ++i)
         delaySubdivBBox.addItem("B:" + juce::String(getDelaySubdivName(i)), i + 1);
     delaySubdivBBox.setSelectedId(static_cast<int>(DelaySubdivision::TwoThirds) + 1, juce::dontSendNotification);
     delaySubdivBBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
@@ -1885,16 +1850,24 @@ MainComponent::MainComponent()
     {
         const int selId = std::clamp(delaySubdivBBox.getSelectedId(), 1, static_cast<int>(DelaySubdivision::Count));
         rigState.delaySubdivB.store(selId - 1, std::memory_order_relaxed);
-        updateDelayModeVisuals();
+        markPatchDirty();
     };
     addAndMakeVisible(delaySubdivBBox);
 
-    configureRotary(delayBpmSlider, delayBpmLabel, "BPM", 40.0, 240.0, 74.0, "", 0, PixelPalette::delayTeal,
-                    [this](float v)
-                    {
-                        rigState.bpm.store(v, std::memory_order_relaxed);
-                        bpmTopLabel.setText(juce::String(juce::roundToInt(v)) + " BPM", juce::dontSendNotification);
-                    });
+    delaySyncButton.setClickingTogglesState(true);
+    delaySyncButton.setColour(juce::TextButton::buttonOnColourId, PixelPalette::emeraldMint);
+    delaySyncButton.setColour(juce::TextButton::textColourOnId, PixelPalette::textDarkInk);
+    delaySyncButton.onClick = [this]
+    {
+        rigState.delaySync.store(delaySyncButton.getToggleState());
+        updateDelayModeVisuals();
+        markPatchDirty();
+    };
+    addAndMakeVisible(delaySyncButton);
+    configureRotary(delayTimeA, delayTimeALabel, "TIME A", 20, 2000, 375, " ms", 0, PixelPalette::delayTeal,
+                    [this](float v) { rigState.delayTimeAMs.store(v); });
+    configureRotary(delayTimeB, delayTimeBLabel, "TIME B", 20, 2000, 500, " ms", 0, PixelPalette::delayTeal,
+                    [this](float v) { rigState.delayTimeBMs.store(v); });
     configureRotary(delayFdbkSlider, delayFdbkLabel, "FDBK", 0.0, 95.0, 42.0, "%", 0, PixelPalette::delayTeal,
                     [this](float v) { rigState.delayFeedback.store(v * 0.01f, std::memory_order_relaxed); });
     configureRotary(delayMixSlider, delayMixLabel, "MIX", 0.0, 100.0, 30.0, "%", 0, PixelPalette::delayNeon,
@@ -2179,8 +2152,6 @@ MainComponent::MainComponent()
     footswitchDock->onSelectScene      = [this](int idx) { selectSceneByIndex(idx); };
     footswitchDock->onSceneRightClick  = [this](int idx) { showSceneContextMenu(idx); };
     footswitchDock->onTriggerCtrl      = [this](int idx) { triggerCtrlMacro(idx); };
-    footswitchDock->onLooperFootTap    = [this] { audioEngine.getLooper().triggerRecPlayDub(); };
-    footswitchDock->onToggleTrack      = [this] { audioEngine.getTrackPlayer().togglePlayPause(); };
     footswitchDock->onToggleMetronome  = [this]
     {
         const bool next = !rigState.metroEnabled.load(std::memory_order_relaxed);
@@ -2189,7 +2160,12 @@ MainComponent::MainComponent()
     footswitchDock->onOpenAssignMatrix = [this] { openAssignMatrixDialog(); };
     footswitchDock->onTapTempo         = [this] { registerTapTempo(); };
     footswitchDock->onToggleTuner      = [this] { toggleTuner(); };
-    footswitchDock->onSetBpm           = [this](float bpmVal) { setBpmValue(bpmVal); };
+    footswitchDock->onSetBpm           = [this](float bpmVal)
+    {
+        tapCount = 0;
+        beatAnchorMs = juce::Time::getMillisecondCounterHiRes();
+        setBpmValue(bpmVal);
+    };
     footswitchDock->onToggleTunerMute  = [this]
     {
         const bool next = !rigState.tunerMute.load(std::memory_order_relaxed);
@@ -2210,7 +2186,7 @@ MainComponent::MainComponent()
              &presetPcBadge, &presetSaveAsButton, &presetRevertButton,
              &midiLearnButton, &midiMapButton, &phoneRemoteButton, &hudStatusLabel,
              &sceneBarLabel, &ctrlDeckLabel,
-             &loopMiniPill, &trackMiniPill, &metroMiniPill })
+             &metroMiniPill })
     {
         hiddenLegacy->setVisible(false);
     }
@@ -2237,15 +2213,14 @@ MainComponent::MainComponent()
     refreshBankList();
     refreshPresetList();
 
-    // Restore previous session's preset & imported IRs/NAMs/Track (falls back to Preset #1 on first launch)
+    // Restore previous session's preset and imported IRs/NAMs.
     restoreLastSessionOnStartup();
 
     audioEngine.initialiseAudio();
     pollProcessMemoryUsageMb();
     applyTextSizeMode(rigState.textSizeMode.load(std::memory_order_relaxed), false);
-    updateCapoAndStageHudVisuals();
+    updateStageHudVisuals();
     updateStudioMiniPills();
-    pushTrackMetaToRemote();
     setViewMode(true); // Launch directly into the upgraded Visual Pedalboard CHAIN view!
     webRemote->startServer(8080);
 
@@ -2272,8 +2247,7 @@ bool MainComponent::isInterestedInFileDrag(const juce::StringArray& files)
     for (const auto& f : files)
     {
         const juce::File file(f);
-        if (AssetLibrary::isSupportedExtension(file, AssetType::Model)
-            || AssetLibrary::isSupportedExtension(file, AssetType::Track))
+        if (AssetLibrary::isSupportedExtension(file, AssetType::Model))
             return true;
     }
     return false;
@@ -2308,22 +2282,6 @@ void MainComponent::filesDropped(const juce::StringArray& files, int, int)
             break;
         }
 
-        if (AssetLibrary::isSupportedExtension(f, AssetType::Track))
-        {
-            const auto imported = AssetLibrary::importAssetToLibrary(f, AssetType::Track);
-            if (imported.success && imported.managedFile.existsAsFile())
-            {
-                audioEngine.getTrackPlayer().loadTrackFileAsync(imported.managedFile);
-                pushTrackMetaToRemote();
-                saveLastSessionState();
-                showAssetStatusToast(imported.statusMessage, false);
-            }
-            else
-            {
-                showAssetStatusToast(imported.statusMessage, true);
-            }
-            break;
-        }
     }
 }
 
@@ -2359,8 +2317,6 @@ void MainComponent::registerMidiLearnTargets()
         { &reverbFreezeButton,  MidiTarget::ReverbFreeze },
         { &padHudButton,        MidiTarget::PadToggle },
         { &outProfileButton,    MidiTarget::GlobalEqProfileToggle },
-        { &loopMiniPill,        MidiTarget::LooperRecPlayDub },
-        { &trackMiniPill,       MidiTarget::TrackPlayPause },
         { &metroMiniPill,       MidiTarget::MetronomeToggle },
         { &tunerButton,         MidiTarget::TunerToggle },
         { &tapTempoButton,      MidiTarget::TapTempo },
@@ -2551,19 +2507,11 @@ void MainComponent::handleRemoteCommand(const RemoteCommand& cmd)
         registerTapTempo();
         return;
     }
-    if (cmd.action == "transpose")
-    {
-        if (cmd.index == 0)
-            resetTranspose();
-        else
-            stepTranspose(cmd.index > 0 ? +1 : -1);
-        return;
-    }
     if (cmd.action == "padKey")
     {
         rigState.padKey.store(std::clamp(cmd.index, 0, 11), std::memory_order_relaxed);
         rigState.padEnabled.store(true, std::memory_order_relaxed);
-        updateCapoAndStageHudVisuals();
+        updateStageHudVisuals();
         return;
     }
     if (cmd.action == "textSize")
@@ -2576,33 +2524,6 @@ void MainComponent::handleRemoteCommand(const RemoteCommand& cmd)
         const int mode = std::clamp(cmd.index, 0, 1);
         rigState.audioQualityMode.store(mode, std::memory_order_relaxed);
         audioEngine.getGlobalOutputEq().saveToDisk(rigState);
-        return;
-    }
-    if (cmd.action == "looper")
-    {
-        if      (cmd.id == "rec")   audioEngine.getLooper().triggerRecPlayDub();
-        else if (cmd.id == "stop")  audioEngine.getLooper().triggerStop();
-        else if (cmd.id == "undo")  audioEngine.getLooper().triggerUndoRedo();
-        else if (cmd.id == "clear") audioEngine.getLooper().triggerClear();
-        else if (cmd.id == "mode")
-        {
-            const bool next = !rigState.looperPostMode.load(std::memory_order_relaxed);
-            rigState.looperPostMode.store(next, std::memory_order_relaxed);
-        }
-        return;
-    }
-    if (cmd.action == "track")
-    {
-        if      (cmd.id == "play")    audioEngine.getTrackPlayer().togglePlayPause();
-        else if (cmd.id == "rewind")  audioEngine.getTrackPlayer().stopAndRewind();
-        else if (cmd.id == "setA")    audioEngine.getTrackPlayer().setPointAToCurrent(rigState);
-        else if (cmd.id == "setB")    audioEngine.getTrackPlayer().setPointBToCurrent(rigState);
-        else if (cmd.id == "clearAB") audioEngine.getTrackPlayer().clearLoopAB(rigState);
-        else if (cmd.id == "loopAB")
-        {
-            const bool next = !rigState.trackLoopAB.load(std::memory_order_relaxed);
-            rigState.trackLoopAB.store(next, std::memory_order_relaxed);
-        }
         return;
     }
     if (cmd.action == "metroSig")
@@ -2634,7 +2555,7 @@ void MainComponent::handleRemoteCommand(const RemoteCommand& cmd)
         else if (cmd.id == "reverb")          flip(rigState.reverbEnabled);
         else if (cmd.id == "freeze")          toggleReverbFreeze();
         else if (cmd.id == "tuner")           toggleTuner();
-        else if (cmd.id == "pad")             { flip(rigState.padEnabled); updateCapoAndStageHudVisuals(); }
+        else if (cmd.id == "pad")             { flip(rigState.padEnabled); updateStageHudVisuals(); }
         else if (cmd.id == "metro")           { flip(rigState.metroEnabled); updateStudioMiniPills(); }
         else if (cmd.id == "globalEqProfile") { toggleGlobalEqProfile(); return; }
 
@@ -2663,14 +2584,8 @@ void MainComponent::handleRemoteCommand(const RemoteCommand& cmd)
             rigState.padTone.store(std::clamp(cmd.value, 0.0f, 1.0f), std::memory_order_relaxed);
         else if (cmd.id == "padShimmer")
             rigState.padShimmer.store(std::clamp(cmd.value, 0.0f, 1.0f), std::memory_order_relaxed);
-        else if (cmd.id == "trackSpeed")
-            rigState.trackSpeed.store(std::clamp(cmd.value, 0.50f, 1.25f), std::memory_order_relaxed);
-        else if (cmd.id == "trackVol")
-            rigState.trackVolumeDb.store(std::clamp(cmd.value, -36.0f, 0.0f), std::memory_order_relaxed);
         else if (cmd.id == "metroVol")
             rigState.metroVolumeDb.store(std::clamp(cmd.value, -36.0f, 0.0f), std::memory_order_relaxed);
-        else if (cmd.id == "looperLevel")
-            rigState.looperLevelDb.store(std::clamp(cmd.value, -36.0f, 6.0f), std::memory_order_relaxed);
 
         syncUiFromRigState();
     }
@@ -3174,9 +3089,10 @@ void MainComponent::setAllInOneBoardVisible(bool show)
         &modRateLabel, &modDepthLabel, &modToneLabel, &modMixLabel,
 
         &delayEnableButton, &delayTrailsButton, &delayModeBox, &delaySubdivBox, &delaySubdivBBox,
+        &delaySyncButton, &delayTimeA, &delayTimeB, &delayTimeALabel, &delayTimeBLabel,
         &delayDuckLabel, &delayDuckSlider, &delayDuckRelLabel, &delayDuckRelSlider, &delayDuckBar,
-        &delayBpmSlider, &delayFdbkSlider, &delayMixSlider, &delayModSlider, &delayLoCutSlider, &delayHiCutSlider,
-        &delayBpmLabel, &delayFdbkLabel, &delayMixLabel, &delayModLabel, &delayLoCutLabel, &delayHiCutLabel,
+        &delayFdbkSlider, &delayMixSlider, &delayModSlider, &delayLoCutSlider, &delayHiCutSlider,
+        &delayFdbkLabel, &delayMixLabel, &delayModLabel, &delayLoCutLabel, &delayHiCutLabel,
 
         &reverbEnableButton, &reverbTrailsButton, &reverbModeBox, &reverbFreezeButton, &reverbFreezeModeButton,
         &reverbDuckLabel, &reverbDuckSlider, &reverbDuckRelLabel, &reverbDuckRelSlider, &reverbDuckBar,
@@ -3363,9 +3279,9 @@ void MainComponent::syncUiFromRigState()
     delayEnableButton.setToggleState(rigState.delayEnabled.load(std::memory_order_relaxed), juce::dontSendNotification);
     delayTrailsButton.setToggleState(rigState.delayTrails.load(std::memory_order_relaxed), juce::dontSendNotification);
     delayModeBox.setSelectedId(std::clamp(rigState.delayMode.load(std::memory_order_relaxed), 0, 7) + 1, juce::dontSendNotification);
-    const int subdivId = std::clamp(rigState.delaySubdiv.load(std::memory_order_relaxed), 0, 16) + 1;
+    const int subdivId = (rigState.delaySubdiv.load() > 0 ? rigState.delaySubdiv.load() : int(DelaySubdivision::Eighth)) + 1;
     delaySubdivBox.setSelectedId(subdivId, juce::dontSendNotification);
-    const int subdivBId = std::clamp(rigState.delaySubdivB.load(std::memory_order_relaxed), 0, 16) + 1;
+    const int subdivBId = (rigState.delaySubdivB.load() > 0 ? rigState.delaySubdivB.load() : int(DelaySubdivision::Quarter)) + 1;
     delaySubdivBBox.setSelectedId(subdivBId, juce::dontSendNotification);
     updateDelayModeVisuals();
     setBpmValue(rigState.bpm.load(std::memory_order_relaxed));
@@ -3395,7 +3311,7 @@ void MainComponent::syncUiFromRigState()
 
     // Output & Stage HUD
     masterVolSlider.setValue(rigState.masterVolumeDb.load(std::memory_order_relaxed), juce::dontSendNotification);
-    updateCapoAndStageHudVisuals();
+    updateStageHudVisuals();
 
     resized();
     repaint();
@@ -3489,7 +3405,6 @@ void MainComponent::setBpmValue(float newBpm)
 {
     const float clamped = std::clamp(newBpm, 40.0f, 240.0f);
     rigState.bpm.store(clamped, std::memory_order_relaxed);
-    delayBpmSlider.setValue(std::round(clamped), juce::dontSendNotification);
     bpmTopLabel.setText(juce::String(juce::roundToInt(clamped)) + " BPM", juce::dontSendNotification);
     if (footswitchDock != nullptr)
         footswitchDock->repaint();
@@ -3559,9 +3474,6 @@ bool MainComponent::keyPressed(const juce::KeyPress& key)
         toggleReverbFreeze();
         return true;
     }
-    if (ch == 'L') { audioEngine.getLooper().triggerRecPlayDub(); return true; }
-    if (ch == 'K') { audioEngine.getLooper().triggerStop();       return true; }
-    if (ch == 'P') { audioEngine.getTrackPlayer().togglePlayPause(); return true; }
     if (ch == 'M')
     {
         const bool next = !rigState.metroEnabled.load(std::memory_order_relaxed);
@@ -3751,8 +3663,6 @@ void MainComponent::saveLastSessionState()
     if (s.cabUseCustomIr && irA.existsAsFile())  s.irAPath = AssetLibrary::toPortablePath(irA);
     if (s.cabUseCustomIrB && irB.existsAsFile()) s.irBPath = AssetLibrary::toPortablePath(irB);
 
-    const auto trk    = audioEngine.getTrackPlayer().getCurrentTrackFile();
-    if (trk.existsAsFile()) s.trackPath = AssetLibrary::toPortablePath(trk);
 
     AssetLibrary::saveLastSession(s);
 }
@@ -3817,7 +3727,7 @@ void MainComponent::restoreLastSessionOnStartup()
         updateReverbModeVisuals();
     }
 
-    // 2. Overlay any unsaved session-imported NAM / IR / Track selections from last_session.json
+    // 2. Overlay unsaved session-imported NAM and IR selections from last_session.json
     if (session.valid)
     {
         juce::String missingMsg;
@@ -3899,14 +3809,6 @@ void MainComponent::restoreLastSessionOnStartup()
             audioEngine.getCabSection().clearIrB();
         }
 
-        if (session.trackPath.isNotEmpty())
-        {
-            const auto resT = AssetLibrary::resolveAssetPath(session.trackPath, AssetType::Track, true);
-            if (resT.exists)
-                audioEngine.getTrackPlayer().loadTrackFileAsync(resT.file);
-            else if (missingMsg.isEmpty())
-                missingMsg = resT.missingLabel;
-        }
 
         syncUiFromRigState();
         if (chainEditorView != nullptr)
@@ -4035,18 +3937,8 @@ void MainComponent::updateModSyncVisibility()
     }
 }
 
-void MainComponent::updateCapoAndStageHudVisuals()
+void MainComponent::updateStageHudVisuals()
 {
-    const int semi = std::clamp(rigState.transposeSemitones.load(std::memory_order_relaxed), -12, 12);
-    setButtonIfChanged(capoBadgeButton,
-                       semi == 0 ? "CAPO 0" : ("CAPO " + juce::String(semi > 0 ? "+" : "") + juce::String(semi)),
-                       semi == 0 ? PixelPalette::panelWell : juce::Colour(0xFF3F2E14),
-                       semi == 0 ? PixelPalette::textMuted : PixelPalette::textGold);
-    const auto capoTip = "Virtual Capo: " + TransposeSection::formatSemitoneBadge(semi)
-                       + " — click to reset to 0 st (zero latency)";
-    if (capoBadgeButton.getTooltip() != capoTip)
-        capoBadgeButton.setTooltip(capoTip);
-
     const bool padOn = rigState.padEnabled.load(std::memory_order_relaxed);
     const int  pKey  = std::clamp(rigState.padKey.load(std::memory_order_relaxed), 0, 11);
     setButtonIfChanged(padHudButton,
@@ -4067,19 +3959,6 @@ void MainComponent::updateCapoAndStageHudVisuals()
                        eqByp ? PixelPalette::textMuted : PixelPalette::textGold);
 }
 
-void MainComponent::stepTranspose(int delta)
-{
-    const int cur  = rigState.transposeSemitones.load(std::memory_order_relaxed);
-    const int next = std::clamp(cur + delta, -12, 12);
-    rigState.transposeSemitones.store(next, std::memory_order_relaxed);
-    updateCapoAndStageHudVisuals();
-}
-
-void MainComponent::resetTranspose()
-{
-    rigState.transposeSemitones.store(0, std::memory_order_relaxed);
-    updateCapoAndStageHudVisuals();
-}
 
 void MainComponent::toggleGlobalEqProfile()
 {
@@ -4088,7 +3967,7 @@ void MainComponent::toggleGlobalEqProfile()
     const int next = (rigState.globalEqProfile.load(std::memory_order_relaxed) == 0) ? 1 : 0;
     eq.selectProfile(next, rigState);
     eq.saveToDisk(rigState);
-    updateCapoAndStageHudVisuals();
+    updateStageHudVisuals();
 }
 
 void MainComponent::cycleTextSizeMode()
@@ -4120,13 +3999,13 @@ void MainComponent::applyTextSizeMode(int mode, bool saveToDisk)
 
 void MainComponent::openWorshipPadDialog()
 {
-    WorshipPadDialog::show(pixelAssets, rigState, this, [this] { updateCapoAndStageHudVisuals(); });
+    WorshipPadDialog::show(pixelAssets, rigState, this, [this] { updateStageHudVisuals(); });
 }
 
 void MainComponent::openGlobalEqDialog()
 {
     GlobalEqDialog::show(pixelAssets, audioEngine.getGlobalOutputEq(), rigState, this,
-                         [this] { updateCapoAndStageHudVisuals(); });
+                         [this] { updateStageHudVisuals(); });
 }
 
 void MainComponent::openSystemTelemetryDialog()
@@ -4179,12 +4058,8 @@ void MainComponent::toggleStudioDeckWindow()
             std::function<void()> onCloseCb;
         };
 
-        studioDeckWindow = std::make_unique<StudioFloatingWindow>("LanternRig - Studio & Practice Suite (Looper / Track / Click)", nullptr);
-        auto* content = new StudioSuiteDialog(pixelAssets, audioEngine, rigState, [this]
-        {
-            pushTrackMetaToRemote();
-            saveLastSessionState();
-        });
+        studioDeckWindow = std::make_unique<StudioFloatingWindow>("LanternRig - Metronome", nullptr);
+        auto* content = new StudioSuiteDialog(pixelAssets, rigState, footswitchDock->onSetBpm);
         content->setLookAndFeel(&pixelLnf);
         studioDeckWindow->setContentOwned(content, true);
         studioDeckWindow->setResizable(true, true);
@@ -4195,42 +4070,8 @@ void MainComponent::toggleStudioDeckWindow()
     studioDeckWindow->toFront(true);
 }
 
-void MainComponent::pushTrackMetaToRemote()
-{
-    if (webRemote == nullptr)
-        return;
-
-    const auto files = AssetLibrary::scanLibraryFolder(AssetType::Track);
-    std::vector<juce::String> names;
-    names.reserve(static_cast<size_t>(files.size()));
-    for (const auto& f : files)
-        names.push_back(AssetLibrary::getDisplayName(f, AssetType::Track));
-
-    webRemote->updateTrackMetadata(names, audioEngine.getTrackPlayer().getTrackName());
-}
-
 void MainComponent::updateStudioMiniPills()
 {
-    const auto ls = static_cast<LooperState>(rigState.looperState.load(std::memory_order_relaxed));
-    const bool blink = ((animFrameCounter / 6) % 2 == 0);
-    if (ls == LooperState::Recording)
-        setButtonIfChanged(loopMiniPill, "REC", blink ? PixelPalette::whammyRed : juce::Colour(0xFF7F1D1D), PixelPalette::textPrimary);
-    else if (ls == LooperState::Waiting)
-        setButtonIfChanged(loopMiniPill, "WAIT", PixelPalette::bbGold, PixelPalette::textDarkInk);
-    else if (ls == LooperState::Playing)
-        setButtonIfChanged(loopMiniPill, "LOOP", PixelPalette::ts8Emerald, PixelPalette::textDarkInk);
-    else if (ls == LooperState::Overdub)
-        setButtonIfChanged(loopMiniPill, "DUB", PixelPalette::bbGold, PixelPalette::textDarkInk);
-    else
-        setButtonIfChanged(loopMiniPill, ls == LooperState::Stopped ? "STOP" : "LOOP", PixelPalette::panelWell, PixelPalette::textMuted);
-
-    const bool trkPlay = rigState.trackPlaying.load(std::memory_order_relaxed);
-    const bool trkLoad = rigState.trackLoaded.load(std::memory_order_relaxed);
-    setButtonIfChanged(trackMiniPill,
-                       trkPlay ? "TRK >" : "TRACK",
-                       trkPlay ? PixelPalette::bbGold : PixelPalette::panelWell,
-                       trkPlay ? PixelPalette::textDarkInk : (trkLoad ? PixelPalette::textSecondary : PixelPalette::textMuted));
-
     const bool mOn = rigState.metroEnabled.load(std::memory_order_relaxed);
     const float mPulse = rigState.metroBeatPulse.load(std::memory_order_relaxed);
     const int mBeat = rigState.metroCurrentBeat.load(std::memory_order_relaxed);
@@ -4394,13 +4235,20 @@ void MainComponent::updateAmpModeVisibility()
 void MainComponent::updateDelayModeVisuals()
 {
     const auto mode = static_cast<DelayMode>(std::clamp(rigState.delayMode.load(std::memory_order_relaxed), 0, 7));
-    const bool usesB = (mode == DelayMode::DualStereo || mode == DelayMode::PingPong || mode == DelayMode::MultiHead);
-    delaySubdivBox.setEnabled(true);
-    delaySubdivBox.setAlpha(1.0f);
-    delaySubdivBox.setTooltip("Delay Line A Subdivision (Left / Primary — 17 rhythmic figures)");
-    delaySubdivBBox.setEnabled(usesB);
-    delaySubdivBBox.setAlpha(usesB ? 1.0f : 0.38f);
-    delaySubdivBBox.setTooltip("Delay Line B Subdivision (Right / Secondary — active in Dual Stereo, Ping-Pong & Multi-Head)");
+    const bool dual = mode == DelayMode::DualStereo;
+    const bool sync = rigState.delaySync.load();
+    const bool board = !chainEditorMode;
+    delaySyncButton.setToggleState(sync, juce::dontSendNotification);
+    delayTimeALabel.setText(dual ? "TIME A" : "TIME", juce::dontSendNotification);
+    delayTimeA.setValue(rigState.delayTimeAMs.load(), juce::dontSendNotification);
+    delayTimeB.setValue(rigState.delayTimeBMs.load(), juce::dontSendNotification);
+    delaySubdivBox.setVisible(board && sync);
+    delaySubdivBBox.setVisible(board && sync && dual);
+    delayTimeA.setVisible(board && !sync);
+    delayTimeALabel.setVisible(board && !sync);
+    delayTimeB.setVisible(board && !sync && dual);
+    delayTimeBLabel.setVisible(board && !sync && dual);
+    if (board) resized();
 }
 
 void MainComponent::openCodex(bool second)
@@ -4481,17 +4329,6 @@ void MainComponent::timerCallback()
 
     if (midiMgr.consumePendingGlobalEqProfileToggle())
         toggleGlobalEqProfile();
-
-    const uint32_t studioMask = midiMgr.consumePendingStudioCmdMask();
-    if (studioMask != 0u)
-    {
-        if (studioMask & (1u << 0)) audioEngine.getLooper().triggerRecPlayDub();
-        if (studioMask & (1u << 1)) audioEngine.getLooper().triggerStop();
-        if (studioMask & (1u << 2)) audioEngine.getLooper().triggerUndoRedo();
-        if (studioMask & (1u << 3)) audioEngine.getLooper().triggerClear();
-        if (studioMask & (1u << 4)) audioEngine.getTrackPlayer().togglePlayPause();
-        if (studioMask & (1u << 5)) audioEngine.getTrackPlayer().stopAndRewind();
-    }
 
     // Poll lock-free CTRL 1..4 MIDI Toggle & Switch triggers
     const uint32_t ctrlTogMask = midiMgr.consumePendingCtrlToggleMask();
@@ -4752,12 +4589,10 @@ void MainComponent::timerCallback()
     delayDuckBar.setReductionDb(rigState.delayDuckGrDb.load(std::memory_order_relaxed));
     reverbDuckBar.setReductionDb(rigState.reverbDuckGrDb.load(std::memory_order_relaxed));
 
-    // Refresh Stage HUD badges (Capo, Worship Pad, PHONES/PA, Studio Mini Pills)
+    // Refresh Stage HUD badges (Worship Pad, PHONES/PA, Studio Mini Pills)
     updateStudioMiniPills();
     if (slowTick4Hz)
-        updateCapoAndStageHudVisuals();
-    if ((animFrameCounter % 50) == 0)
-        pushTrackMetaToRemote();
+        updateStageHudVisuals();
 
     if (slowTick4Hz)
     {
@@ -4792,11 +4627,8 @@ void MainComponent::timerCallback()
                           : (totLat < 35.0f ? PixelPalette::textGold : PixelPalette::whammyRed);
         setLabelColourIfChanged(latencyLabel, juce::Label::textColourId, latCol);
         juce::String dspSources;
-        if (audioEngine.getTransposeSection().isCurrentlyActive())
-            dspSources += "Capo +" + juce::String(audioEngine.getTransposeSection().getLatencyMs(), 1) + " ms";
         if (audioEngine.getPitchSection().isWhammyShiftingNow())
         {
-            if (dspSources.isNotEmpty()) dspSources += " | ";
             dspSources += "Whammy +" + juce::String(audioEngine.getPitchSection().getWhammyLatencyMs(), 1) + " ms";
         }
         if (dspSources.isEmpty())
@@ -4964,7 +4796,6 @@ void MainComponent::resized()
         component.setBounds(pBar.removeFromLeft(narrow ? w*90/100 : w));
         pBar.removeFromLeft(gapAfter);
     };
-    place(capoMinusButton,26,3); place(capoBadgeButton,76,3); place(capoPlusButton,26,14);
     place(padHudButton,87,5); place(studioDeckButton,108,14);
     place(outProfileButton,74,4); place(globalEqButton,38,14);
     place(assignMatrixButton,75,5); place(stageMenuButton,86,5); place(callModeButton,88,8);
@@ -5346,13 +5177,9 @@ void MainComponent::resized()
     delArea.removeFromTop(3);
 
     auto delSelectors = delArea.removeFromTop(22);
-    const int modeW = std::max(72, static_cast<int>(delSelectors.getWidth() * 0.40f));
-    delayModeBox.setBounds(delSelectors.removeFromLeft(modeW));
-    delSelectors.removeFromLeft(3);
-    const int subAW = (delSelectors.getWidth() - 3) / 2;
-    delaySubdivBox.setBounds(delSelectors.removeFromLeft(subAW));
-    delSelectors.removeFromLeft(3);
-    delaySubdivBBox.setBounds(delSelectors);
+    delaySyncButton.setBounds(delSelectors.removeFromRight(78));
+    delSelectors.removeFromRight(4);
+    delayModeBox.setBounds(delSelectors);
     delArea.removeFromTop(3);
 
     auto delDuckRow = delArea.removeFromTop(18);
@@ -5369,8 +5196,21 @@ void MainComponent::resized()
     auto dl1 = delArea.removeFromTop(delRowH);
     auto dl2 = delArea;
     const int delColW = dl1.getWidth() / 3;
-    placeKnob(dl1.removeFromLeft(delColW), delayBpmLabel, delayBpmSlider);
-    placeKnob(dl1.removeFromLeft(delColW), delayFdbkLabel, delayFdbkSlider);
+    const bool dual = rigState.delayMode.load() == int(DelayMode::DualStereo);
+    if (rigState.delaySync.load())
+    {
+        auto rhythm = dl1.removeFromLeft(delColW).reduced(1, 2);
+        delaySubdivBox.setBounds(dual ? rhythm.removeFromTop(rhythm.getHeight() / 2).reduced(0, 1)
+                                      : rhythm.withSizeKeepingCentre(rhythm.getWidth(), std::min(26, rhythm.getHeight())));
+        delaySubdivBBox.setBounds(rhythm.reduced(0, 1));
+    }
+    else
+    {
+        const int width = dual ? dl1.getWidth() / 4 : delColW;
+        placeKnob(dl1.removeFromLeft(width), delayTimeALabel, delayTimeA);
+        if (dual) placeKnob(dl1.removeFromLeft(width), delayTimeBLabel, delayTimeB);
+    }
+    placeKnob(dl1.removeFromLeft(dl1.getWidth() / 2), delayFdbkLabel, delayFdbkSlider);
     placeKnob(dl1, delayMixLabel, delayMixSlider);
     placeKnob(dl2.removeFromLeft(delColW), delayModLabel, delayModSlider);
     placeKnob(dl2.removeFromLeft(delColW), delayLoCutLabel, delayLoCutSlider);

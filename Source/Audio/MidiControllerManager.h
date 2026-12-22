@@ -53,12 +53,6 @@ enum class MidiTarget : int
     PadToggle,
     PadNextKey,
     GlobalEqProfileToggle,
-    LooperRecPlayDub,
-    LooperStop,
-    LooperUndo,
-    LooperClear,
-    TrackPlayPause,
-    TrackRewind,
     MetronomeToggle,
     WahBypass,
     SoloBoostToggle,
@@ -90,8 +84,6 @@ enum class MidiTarget : int
     ModMix,
     PadLevel,
     PadTone,
-    LooperLevel,
-    TrackVolume,
     MetronomeVolume,
     PogSub2,
     PogDetune,
@@ -198,7 +190,6 @@ public:
     int      consumePendingSceneStep() noexcept        { return pendingSceneStep.exchange(0, std::memory_order_acq_rel); }
     bool     consumePendingTunerToggle() noexcept          { return pendingTunerToggle.exchange(false, std::memory_order_acq_rel); }
     bool     consumePendingGlobalEqProfileToggle() noexcept { return pendingGlobalEqProfileToggle.exchange(false, std::memory_order_acq_rel); }
-    uint32_t consumePendingStudioCmdMask() noexcept         { return pendingStudioCmdMask.exchange(0u, std::memory_order_acq_rel); }
     uint32_t consumePendingCtrlToggleMask() noexcept   { return pendingCtrlToggleMask.exchange(0u, std::memory_order_acq_rel); }
     uint32_t consumePendingCtrlSwitchMask() noexcept   { return pendingCtrlSwitchMask.exchange(0u, std::memory_order_acq_rel); }
     uint32_t consumePendingInternalTrigMask() noexcept { return pendingInternalTrigMask.exchange(0u, std::memory_order_acq_rel); }
@@ -275,7 +266,6 @@ private:
     std::atomic<int>      pendingSceneStep             { 0 };  // -1 / +1
     std::atomic<bool>     pendingTunerToggle           { false };
     std::atomic<bool>     pendingGlobalEqProfileToggle { false };
-    std::atomic<uint32_t> pendingStudioCmdMask         { 0u };
     std::atomic<uint32_t> pendingCtrlToggleMask        { 0u };
     std::atomic<uint32_t> pendingCtrlSwitchMask        { 0u };
     std::atomic<uint32_t> pendingInternalTrigMask      { 0u };

@@ -438,19 +438,18 @@ private:
 
         g.setFont(assets.makeMonoFont(13.0f, true));
         g.setColour(PixelPalette::inputCyan);
-        g.drawText("ACTIVE: " + juce::String(activeCount) + "/17  |  SLEEP: " + juce::String(17 - activeCount),
+        g.drawText("ACTIVE: " + juce::String(activeCount) + "/13  |  SLEEP: " + juce::String(13 - activeCount),
                    hdr, juce::Justification::centredRight, false);
 
         area.removeFromTop(6);
 
         struct ModuleEntry { const char* name; uint32_t bit; };
-        static constexpr std::array<ModuleEntry, 16> kModules = {{
+        static constexpr std::array<ModuleEntry, 13> kModules = {{
             { "NAM Neural",     ActiveModuleBit::Nam },
             { "DSP Amp",        ActiveModuleBit::DspAmp },
             { "Drives TS8/BB",  ActiveModuleBit::Drives },
             { "POG Octaves",    ActiveModuleBit::Pog },
             { "Whammy Pitch",   ActiveModuleBit::Whammy },
-            { "Virtual Capo",   ActiveModuleBit::Transpose },
             { "Wah / Env",      ActiveModuleBit::Wah },
             { "Parallel Comp",  ActiveModuleBit::Comp },
             { "Cab IR",    ActiveModuleBit::DualIr },
@@ -459,8 +458,6 @@ private:
             { "FDN Reverb",     ActiveModuleBit::Reverb },
             { "Shimmer Pitch",  ActiveModuleBit::Shimmer },
             { "Worship Pad",    ActiveModuleBit::Pad },
-            { "Pre/Post Loop",  ActiveModuleBit::Looper },
-            { "Backing Track",  ActiveModuleBit::Track }
         }};
 
         constexpr int kCols = 4;

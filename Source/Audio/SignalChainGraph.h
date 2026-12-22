@@ -19,7 +19,6 @@ enum class ChainNodeType : uint8_t
 {
     None = 0,
     Gate,
-    Transpose,
     Comp,
     Pog,
     Whammy,

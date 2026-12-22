@@ -182,7 +182,7 @@ private:
         return fastSin01(q);
     }
 
-    // Modulated fractional allpass diffuser (used exclusively by SUPERNOVA!)
+    // Modulated fractional allpass diffuser shared by Cloud and Supernova.
     struct ModAllpassLine
     {
         std::vector<float> buf;
@@ -252,6 +252,9 @@ private:
     std::vector<float> preDelayR;
     int                preDelayMask  { 0 };
     int                preDelayWrite { 0 };
+    ReverbMode previousSpace { ReverbMode::Hall };
+    ReverbMode currentSpace { ReverbMode::Hall };
+    std::array<ModAllpassLine, kNumDiffusers> cloudLeft, cloudRight;
 
     // 4-stage stereo input diffusers + 8-channel pitch-locked Walsh-Hadamard FDN tank
     std::array<AllpassLine, kNumDiffusers> diffL;
@@ -268,6 +271,10 @@ private:
 
     // Dedicated Shimmer +1 Octave Pitch Shifter (pre-allocated, pitch-locked, zero LFO!)
     signalsmith::stretch::SignalsmithStretch<float> shimmerStretch;
+    signalsmith::stretch::SignalsmithStretch<float> shimmerStretchB;
+    juce::SmoothedValue<float> voiceBalance, shimmerRegen;
+    std::vector<float> shimmerVoiceB;
+    int lastShimmerBlock = 0;
     std::vector<float> shimmerFeedBuf;
     std::vector<float> shimmerOutBuf;
     BiquadFilter       shimmerHpf;

@@ -138,6 +138,32 @@ enum class ReverbMode : int
 
 inline constexpr int lastReverbMode = static_cast<int>(ReverbMode::Count) - 1;
 
+struct ShimmerSettings
+{
+    int pitchA = 12, pitchB = 19;
+    float balance = 0.24f, regen = 0.55f, colour = 0.52f;
+};
+
+struct ShimmerControls
+{
+    std::atomic<int> pitchA { 12 }, pitchB { 19 };
+    std::atomic<float> balance { 0.24f }, regen { 0.55f }, colour { 0.52f };
+
+    ShimmerSettings read() const noexcept
+    {
+        return { pitchA.load(), pitchB.load(), balance.load(), regen.load(), colour.load() };
+    }
+
+    void set(ShimmerSettings v) noexcept
+    {
+        pitchA = v.pitchA;
+        pitchB = v.pitchB;
+        balance = v.balance;
+        regen = v.regen;
+        colour = v.colour;
+    }
+};
+
 struct CodexSettings
 {
     float bloom = 0.68f, width = 1.09f, lowCutHz = 155.0f;
@@ -215,16 +241,6 @@ enum class ModSubdivision : int
     Sixteenth = 4  // 1/16
 };
 
-enum class LooperState : int
-{
-    Empty     = 0,
-    Waiting   = 1, // Armed & waiting for Metronome Beat 1 when Sync is ON
-    Recording = 2,
-    Playing   = 3,
-    Overdub   = 4,
-    Stopped   = 5
-};
-
 enum class MetroTimeSig : int
 {
     FourFour  = 0, // 4/4
@@ -262,7 +278,6 @@ namespace ActiveModuleBit
     constexpr uint32_t Drives    = 1u << 2;
     constexpr uint32_t Pog       = 1u << 3;
     constexpr uint32_t Whammy    = 1u << 4;
-    constexpr uint32_t Transpose = 1u << 5;
     constexpr uint32_t Wah       = 1u << 6;
     constexpr uint32_t Comp      = 1u << 7;
     constexpr uint32_t DualIr    = 1u << 8;
@@ -271,8 +286,6 @@ namespace ActiveModuleBit
     constexpr uint32_t Reverb    = 1u << 11;
     constexpr uint32_t Shimmer   = 1u << 12;
     constexpr uint32_t Pad       = 1u << 13;
-    constexpr uint32_t Looper    = 1u << 14;
-    constexpr uint32_t Track     = 1u << 15;
     constexpr uint32_t AmpB      = 1u << 16;
 }
 
@@ -312,11 +325,6 @@ struct RigState
     std::atomic<float> tunerRefA4Hz    { 440.0f }; // 432.0 .. 445.0 Hz reference pitch
 
     // -------------------------------------------------------------------------
-    // Section 1B: Virtual Capo / Transpose (-12 .. +12 st, 0 latency at 0 st)
-    // -------------------------------------------------------------------------
-    std::atomic<int>   transposeSemitones { 0 };   // -12 .. +12
-
-    // -------------------------------------------------------------------------
     // Section 1C: 4-Topology Studio & Stompbox Parallel Compressor
     // -------------------------------------------------------------------------
     std::atomic<bool>  compEnabled     { false };
@@ -333,6 +341,12 @@ struct RigState
     // Section 2: Polyphonic Pitch & Octave (Zero-Latency When Bypassed)
     // -------------------------------------------------------------------------
     // POG (Polyphonic Octave Generator)
+    std::atomic<int> fxMode { 0 };
+    std::atomic<bool> octaveEnabled { false };
+    std::atomic<float> octaveDry { 0.85f };
+    std::atomic<float> octaveSub { 0.70f };
+    std::atomic<float> octaveSub2 { 0.15f };
+    std::atomic<float> octaveTone { 0.45f };
     std::atomic<bool>  pogEnabled      { false };
     std::atomic<float> pogDry          { 1.0f };   // 0.0 .. 1.0 (parallel zero-latency dry)
     std::atomic<float> pogSub2Oct     { 0.0f };   // -24 st
@@ -522,6 +536,7 @@ struct RigState
     // Default: DUAL STEREO with SUBDIV A = 1/8 and SUBDIV B = 2/3
     std::atomic<bool>  delayEnabled       { true };
     std::atomic<int>   delayMode          { static_cast<int>(DelayMode::DualStereo) };
+    std::atomic<bool> delaySync { false };
     std::atomic<int>   delaySubdiv        { static_cast<int>(DelaySubdivision::Eighth) };    // SUBDIV A (default 1/8)
     std::atomic<int>   delaySubdivB       { static_cast<int>(DelaySubdivision::TwoThirds) }; // SUBDIV B (default 2/3)
     std::atomic<float> delayTimeAMs       { 375.0f };  // 20 .. 2000 ms (when SUBDIV A == FREE)
@@ -540,6 +555,7 @@ struct RigState
     // Secondary Stereo Delay Pool Slot (Delay 2 — sleeps 0% CPU when not on chain!)
     std::atomic<bool>  delay2Enabled        { false };
     std::atomic<int>   delay2Mode           { static_cast<int>(DelayMode::Digital) };
+    std::atomic<bool> delay2Sync { false };
     std::atomic<int>   delay2Subdiv         { static_cast<int>(DelaySubdivision::Quarter) };
     std::atomic<int>   delay2SubdivB        { static_cast<int>(DelaySubdivision::EighthDot) };
     std::atomic<float> delay2TimeAMs        { 500.0f };
@@ -556,6 +572,7 @@ struct RigState
 
     // Independent controls for the two reverb slots.
     CodexControls codex, codex2;
+    ShimmerControls shimmer, shimmer2;
     std::atomic<bool>  reverbEnabled       { true };
     std::atomic<int>   reverbMode          { static_cast<int>(ReverbMode::Hall) };
     std::atomic<float> reverbPreDelayMs    { 28.0f };   // 0 .. 250 ms
@@ -628,32 +645,7 @@ struct RigState
     std::atomic<bool>  dspOverloadActive   { false }; // Flashing HUD warning state
 
     // -------------------------------------------------------------------------
-    // Section 8B: Practice & Tone-Lab Suite (100% Preset-Independent!)
-    // -------------------------------------------------------------------------
-    // 8B-1: Pre/Post Looper (60s Stereo + Undo/Redo)
-    std::atomic<bool>  looperPostMode      { false };  // false = PRE (Tone Lab DI), true = POST (Stereo Jam)
-    std::atomic<bool>  looperSyncToClick   { false };  // Quantize start/end to Metronome Beat 1
-    std::atomic<float> looperLevelDb       { 0.0f };   // -36.0 .. +6.0 dB
-    std::atomic<int>   looperState         { static_cast<int>(LooperState::Empty) };
-    std::atomic<float> looperLengthSec     { 0.0f };
-    std::atomic<float> looperPosSec        { 0.0f };
-    std::atomic<bool>  looperCanUndo       { false };
-    std::atomic<bool>  looperIsUndone      { false };
-
-    // 8B-2: MP3/WAV Backing Track Player (Pitch-Preserving Speed + A-B Loop)
-    std::atomic<bool>  trackPlaying        { false };
-    std::atomic<float> trackSpeed          { 1.0f };   // 0.50 .. 1.25 (pitch-preserving)
-    std::atomic<int>   trackPitchSemitones { 0 };      // -6 .. +6 st
-    std::atomic<float> trackVolumeDb       { -6.0f };  // -36.0 .. 0.0 dB
-    std::atomic<bool>  trackLoopAB         { false };
-    std::atomic<float> trackPointANorm     { 0.0f };   // 0.0 .. 1.0
-    std::atomic<float> trackPointBNorm     { 1.0f };   // 0.0 .. 1.0
-    std::atomic<float> trackPosSec         { 0.0f };
-    std::atomic<float> trackDurationSec    { 0.0f };
-    std::atomic<bool>  trackLoaded         { false };
-    std::atomic<bool>  trackLoading        { false };
-
-    // 8B-3: BPM-Synced Practice Metronome
+    // BPM-synced practice metronome
     std::atomic<bool>  metroEnabled        { false };
     std::atomic<int>   metroTimeSig        { static_cast<int>(MetroTimeSig::FourFour) };
     std::atomic<int>   metroSubdiv         { static_cast<int>(MetroSubdiv::Quarter) };
@@ -717,7 +709,7 @@ struct RigState
     std::atomic<float>    processRamMb     { 0.0f };  // Polled at 1 Hz on UI thread via GetProcessMemoryInfo
     std::atomic<uint32_t> reapedObjCount   { 0 };     // Lifetime count of safely freed off-RT NAM/Track objects
     std::atomic<float>    driverLatencyMs  { 0.0f };  // (inputLatency + outputLatency) / sr * 1000
-    std::atomic<float>    dspLatencyMs     { 0.0f };  // Live added DSP latency (0.0 ms when pitch/capo off!)
+    std::atomic<float>    dspLatencyMs     { 0.0f };  // Live added DSP latency (0.0 ms when pitch off!)
     std::atomic<float>    latencyMs        { 0.0f };  // Total Rig Latency = driverLatencyMs + dspLatencyMs
     std::atomic<double>   sampleRate       { 48000.0 };
     std::atomic<int>      bufferSize       { 128 };

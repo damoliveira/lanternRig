@@ -44,6 +44,9 @@ void PitchSection::prepare(double sampleRate, int maxBlockSize)
     whammyStretchBal.setTransposeSemitones(0.0f, 0.25f);
 
     // Clickless 12 ms bypass crossfades + 10 ms zero-shift heel bypass crossfade
+    octaveBypass.prepare(fs, 0.012);
+    for (auto* control : { &directLevel, &subLevel, &deepLevel, &toneCoeff })
+        control->reset(fs, 0.012);
     pogBypass.prepare(fs, 0.012);
     whammyBypass.prepare(fs, 0.012);
     whammyShiftFade.prepare(fs, 0.010);
@@ -79,6 +82,7 @@ void PitchSection::reset() noexcept
 {
     whammyStretch.reset();
     whammyStretchBal.reset();
+    resetOctave();
     pogBypass.reset(true);
     pogWasBypassed = true;
     bankRunning = false;
@@ -164,6 +168,54 @@ float PitchSection::nextSwell(float dry, float attackMs) noexcept
     swellOutSmooth = target + (target < swellOutSmooth ? swellDownSlewC : swellFastAtkC)
                             * (swellOutSmooth - target);
     return swellOutSmooth;
+}
+
+// Monophonic analogue-style divider. Count one positive crossing per cycle
+// after suppressing upper harmonics, then shape both subvoices with the input envelope.
+void PitchSection::processOctave(float* samples, int count, RigState& state) noexcept
+{
+    constexpr auto order = std::memory_order_relaxed;
+    octaveBypass.setEngaged(state.octaveEnabled.load(order) && !state.autoProtectTripped.load(order));
+    if (octaveBypass.isFullyBypassed())
+    {
+        divider = {};
+        return;
+    }
+
+    const auto coefficient = [this](float hz)
+    {
+        return float(1.0 - std::exp(-juce::MathConstants<double>::twoPi * hz / fs));
+    };
+    const float track = coefficient(340), attack = coefficient(120);
+    const float release = coefficient(5), highPass = coefficient(12);
+    const float tone = std::clamp(state.octaveTone.load(order), 0.f, 1.f);
+    toneCoeff.setTargetValue(coefficient(105 + 2000 * tone * tone));
+    directLevel.setTargetValue(std::clamp(state.octaveDry.load(order), 0.f, 1.f));
+    subLevel.setTargetValue(std::clamp(state.octaveSub.load(order), 0.f, 1.f));
+    deepLevel.setTargetValue(std::clamp(state.octaveSub2.load(order), 0.f, 1.f));
+
+    auto& d = divider;
+    for (int i = 0; i < count; ++i)
+    {
+        const float input = samples[i];
+        d.low += track * (input - d.low);
+        d.fundamental += track * (d.low - d.fundamental);
+        const float delta = std::abs(d.fundamental) - d.envelope;
+        d.envelope += (delta > 0 ? attack : release) * delta;
+        const float threshold = std::max(0.00015f, 0.32f * d.envelope);
+        if (d.fundamental < -threshold) d.armed = true;
+        if (d.armed && d.fundamental > threshold)
+        {
+            ++d.phase;
+            d.armed = false;
+        }
+        const float voices = ((d.phase & 1u) ? 1.f : -1.f) * subLevel.getNextValue()
+                           + ((d.phase & 2u) ? 1.f : -1.f) * deepLevel.getNextValue();
+        d.wet += toneCoeff.getNextValue() * (voices * d.envelope - d.wet);
+        d.dc += highPass * (d.wet - d.dc);
+        const float mix = input * directLevel.getNextValue() + d.wet - d.dc;
+        samples[i] = input + octaveBypass.getNextWetGain() * (softSafetyLimit(mix) - input);
+    }
 }
 
 void PitchSection::processPog(float* monoSamples, int numSamples, RigState& state) noexcept
@@ -380,6 +432,7 @@ void PitchSection::process(float* monoSamples, int numSamples, RigState& state) 
         return;
 
     processPog(monoSamples, numSamples, state);
+    processOctave(monoSamples, numSamples, state);
     processWhammy(monoSamples, numSamples, state);
 }
 

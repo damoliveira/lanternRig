@@ -233,7 +233,7 @@ public:
     bool keyPressed(const juce::KeyPress& key) override;
     void mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
 
-    // Drag-and-drop MP3/WAV/FLAC/OGG onto main window to load into Backing Track Player
+    // Drag-and-drop NAM models onto the main window.
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void filesDropped(const juce::StringArray& files, int x, int y) override;
 
@@ -274,9 +274,7 @@ private:
     void updateCabBypassButtonVisual();
     void updateWahModeVisibility();
     void updateModSyncVisibility();
-    void updateCapoAndStageHudVisuals();
-    void stepTranspose(int delta);
-    void resetTranspose();
+    void updateStageHudVisuals();
     void toggleGlobalEqProfile();
     void cycleTextSizeMode();
     void applyTextSizeMode(int mode, bool saveToDisk);
@@ -285,7 +283,6 @@ private:
     void openSystemTelemetryDialog();
     void pollProcessMemoryUsageMb();
     void toggleStudioDeckWindow();
-    void pushTrackMetaToRemote();
     void updateStudioMiniPills();
     void refreshBankList();
     void refreshPresetList(const juce::String& selectName = {});
@@ -398,11 +395,8 @@ private:
     juce::TextButton   presetRevertButton   { "REV" };
     juce::TextButton   libraryManagerButton { "LIB" };
     juce::TextButton   presetDelButton      { "DEL" };
-    juce::TextButton   capoMinusButton  { "-" };
-    juce::TextButton   capoBadgeButton  { "CAPO 0" };
-    juce::TextButton   capoPlusButton   { "+" };
     juce::TextButton   padHudButton     { "PAD: OFF" };
-    juce::TextButton   studioDeckButton { "Studio / Loop" };
+    juce::TextButton   studioDeckButton { "Metronome" };
     juce::TextButton   outProfileButton { "PHONES" };
     juce::TextButton   globalEqButton   { "EQ" };
     juce::TextButton   midiLearnButton  { "MIDI LEARN" };
@@ -419,8 +413,6 @@ private:
     // Boss-Style COMBO / CTRL DECK Bar ([Q] [W] [E] [R] + Studio Mini Pills + Assign Matrix + Solo Boost)
     juce::Label        ctrlDeckLabel;
     std::array<std::unique_ptr<CtrlMacroButton>, AssignManager::kNumCtrlMacros> ctrlButtons;
-    juce::TextButton   loopMiniPill     { "LOOP" };
-    juce::TextButton   trackMiniPill    { "TRACK" };
     juce::TextButton   metroMiniPill    { "CLICK" };
     juce::TextButton   assignMatrixButton { "ASSIGN MATRIX" };
     juce::TextButton   soloBoostBadge     { "SOLO +0.0 DB" };
@@ -532,6 +524,7 @@ private:
     juce::ToggleButton delayEnableButton { "ON" };
     juce::ToggleButton delayTrailsButton { "TRAILS" };
     juce::ComboBox     delayModeBox;
+    juce::TextButton   delaySyncButton { "TAP SYNC" };
     juce::ComboBox     delaySubdivBox;
     juce::ComboBox     delaySubdivBBox;
     juce::Label        delayDuckLabel;
@@ -539,8 +532,8 @@ private:
     juce::Label        delayDuckRelLabel;
     juce::Slider       delayDuckRelSlider;
     PixelGrBar         delayDuckBar { 18.0f, PixelPalette::delayNeon };
-    juce::Slider       delayBpmSlider, delayFdbkSlider, delayMixSlider, delayModSlider, delayLoCutSlider, delayHiCutSlider;
-    juce::Label        delayBpmLabel,  delayFdbkLabel,  delayMixLabel,  delayModLabel,  delayLoCutLabel,  delayHiCutLabel;
+    juce::Slider       delayTimeA, delayTimeB, delayFdbkSlider, delayMixSlider, delayModSlider, delayLoCutSlider, delayHiCutSlider;
+    juce::Label        delayTimeALabel, delayTimeBLabel,  delayFdbkLabel,  delayMixLabel,  delayModLabel,  delayLoCutLabel,  delayHiCutLabel;
 
     // Section 6B: Worship Stereo Reverb
     juce::ToggleButton reverbEnableButton { "ON" };

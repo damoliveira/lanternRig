@@ -39,6 +39,8 @@ public:
     void reset() noexcept;
 
     void process(float* monoSamples, int numSamples, RigState& state) noexcept;
+    void processOctave(float* samples, int count, RigState& state) noexcept;
+    void resetOctave() noexcept { divider = {}; octaveBypass.reset(false); }
     void processPog(float* monoSamples, int numSamples, RigState& state) noexcept;
     void processWhammy(float* monoSamples, int numSamples, RigState& state) noexcept;
 
@@ -74,6 +76,15 @@ private:
     std::vector<float> voiceScratch;
 
     // Clickless 12 ms zero-latency bypass crossfaders
+    struct Divider
+    {
+        float low = 0, fundamental = 0, envelope = 0, wet = 0, dc = 0;
+        unsigned phase = 0;
+        bool armed = false;
+    } divider;
+    BypassCrossfade octaveBypass;
+    juce::SmoothedValue<float> directLevel, subLevel, deepLevel, toneCoeff;
+
     BypassCrossfade pogBypass;
     BypassCrossfade whammyBypass;
     BypassCrossfade whammyShiftFade; // Clickless 10 ms zero-latency heel-bypass when Treadle = 0% (+0.0 st)

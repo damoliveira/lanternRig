@@ -28,6 +28,12 @@ struct SceneSnapshot
     // Bypass states for every modular block
     bool gateEnabled   { true };
     bool compEnabled   { false };
+    int fxMode { 0 };
+    bool octaveEnabled { false };
+    float octaveDry { 0.85f };
+    float octaveSub { 0.70f };
+    float octaveSub2 { 0.15f };
+    float octaveTone { 0.45f };
     bool pogEnabled    { false };
     bool whammyEnabled { false };
     bool wahEnabled    { false };
@@ -47,7 +53,6 @@ struct SceneSnapshot
     bool reverb2Freeze { false };
 
     // Pitch / Comp / Wah / Drives / Solo Boost
-    int   transposeSemitones { 0 };
     float compSustain        { 0.45f };
     float compBlend          { 0.65f };
     float pogDry             { 1.0f };
@@ -120,15 +125,20 @@ struct SceneSnapshot
     int   delayMode          { static_cast<int>(DelayMode::DualStereo) };
     int   delaySubdiv        { static_cast<int>(DelaySubdivision::Eighth) };
     int   delaySubdivB       { static_cast<int>(DelaySubdivision::TwoThirds) };
+    bool delaySync { true };
+    float delayTimeAMs { 375.0f }, delayTimeBMs { 500.0f };
     float delayFeedback      { 0.42f };
     float delayMix           { 0.30f };
     float delayDucking       { 0.0f };
     int   delay2Mode         { static_cast<int>(DelayMode::Digital) };
     int   delay2Subdiv       { static_cast<int>(DelaySubdivision::Quarter) };
     int   delay2SubdivB      { static_cast<int>(DelaySubdivision::EighthDot) };
+    bool delay2Sync { true };
+    float delay2TimeAMs { 500.0f }, delay2TimeBMs { 375.0f };
     float delay2Feedback     { 0.36f };
     float delay2Mix          { 0.26f };
     CodexSettings codex, codex2;
+    ShimmerSettings shimmer, shimmer2;
     int   reverbMode         { static_cast<int>(ReverbMode::Hall) };
     float reverbDecay        { 0.58f };
     float reverbTone         { 0.55f };
@@ -174,8 +184,6 @@ struct PresetData
     float gateHoldMs      { 60.0f };
     float gateReleaseMs   { 160.0f };
 
-    // Section 1B & 1C: Virtual Capo / Transpose + 4-Topology Parallel Compressor
-    int   transposeSemitones { 0 };
     bool  compEnabled        { false };
     int   compType           { static_cast<int>(CompType::DynaOta) };
     float compSustain        { 0.45f };
@@ -187,6 +195,12 @@ struct PresetData
     float compLevelDb        { 0.0f };
 
     // Section 2: POG & Whammy
+    int fxMode { 0 };
+    bool octaveEnabled { false };
+    float octaveDry { 0.85f };
+    float octaveSub { 0.70f };
+    float octaveSub2 { 0.15f };
+    float octaveTone { 0.45f };
     bool  pogEnabled      { false };
     float pogDry          { 1.0f };
     float pogSub2Oct      { 0.0f };
@@ -343,6 +357,7 @@ struct PresetData
     int   delayMode         { static_cast<int>(DelayMode::DualStereo) };
     int   delaySubdiv       { static_cast<int>(DelaySubdivision::Eighth) };
     int   delaySubdivB      { static_cast<int>(DelaySubdivision::TwoThirds) };
+    bool delaySync { true };
     float delayTimeAMs      { 375.0f };
     float delayTimeBMs      { 500.0f };
     float bpm               { 74.0f };
@@ -360,6 +375,7 @@ struct PresetData
     int   delay2Mode          { static_cast<int>(DelayMode::Digital) };
     int   delay2Subdiv        { static_cast<int>(DelaySubdivision::Quarter) };
     int   delay2SubdivB       { static_cast<int>(DelaySubdivision::EighthDot) };
+    bool delay2Sync { true };
     float delay2TimeAMs       { 500.0f };
     float delay2TimeBMs       { 375.0f };
     float delay2Feedback      { 0.36f };
@@ -374,6 +390,7 @@ struct PresetData
 
     bool  reverbEnabled       { true };
     CodexSettings codex, codex2;
+    ShimmerSettings shimmer, shimmer2;
     int   reverbMode          { static_cast<int>(ReverbMode::Hall) };
     float reverbPreDelayMs    { 28.0f };
     float reverbDecay         { 0.58f };

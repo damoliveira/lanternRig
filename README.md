@@ -38,7 +38,7 @@ Ele combina o melhor de dois mundos em uma interface unificada inspirada na est�
 
 - **`CHAIN` (Editor Modular + Amp de Estúdio):** cadeia visual livre com cabos curvos, drag-and-drop para **múltiplos splits paralelos**, **Amp A e B montados manualmente** e **cabeçote de estúdio realista** (AC30 / Fender / Marshall / Fusion / NAM) com knobs 3D.
 - **`BOARD` (Pedalboard All-In-One):** todos os 13 blocos simultâneos na tela com sprites pixel art 16x16, válvulas animadas e medidores estilo RPG.
-- **Dock Inferior Unificado (fixo em `CHAIN` e `BOARD`):** 8 footswitches quadrados (**`CENAS A..H`** `0 ms` com trails ou aba **`CTRL` `Q/W/E/R + LOOP + TRACK + CLICK + ASSIGN`**), **`TAP XX BPM`** e **`AFINADOR`** cromático inline com **`MUTE`** e **`440/432/442 Hz`**.
+- **Dock Inferior Unificado (fixo em `CHAIN` e `BOARD`):** 8 footswitches quadrados (**`CENAS A..H`** `0 ms` com trails ou aba **`CTRL` `Q/W/E/R + CLICK + ASSIGN`**), **`TAP XX BPM`** e **`AFINADOR`** cromático inline com **`MUTE`** e **`440/432/442 Hz`**.
 
 ---
 
@@ -52,7 +52,7 @@ Ele combina o melhor de dois mundos em uma interface unificada inspirada na est�
 | :--- | :--- |
 | **Zero Alocações &amp; Zero Locks** | Nenhum `new`, `malloc`, mutex ou acesso a disco dentro do `processBlock`. Modelos `.nam`, IRs `.wav` e músicas carregam em threads separadas com swap atômico lock-free. |
 | **True Smart-Sleep (`0% CPU`)** | Todo bloco em bypass ou fora da cadeia entra em repouso total. `Delay` e `Reverb` com `Trails ON` dormem automaticamente após `500 ms` abaixo de `-90 dBFS`. |
-| **Zero-Latency Pitch Bypass** | `Capo = 0 ST`, `POG Dry` e `Whammy` estacionado em `0%` (`+0.0 ST`) operam em passagem direta **`0.0 ms` / `0% CPU`**. |
+| **Zero-Latency Pitch Bypass** | `POG Dry` e `Whammy` estacionado em `0%` (`+0.0 ST`) operam em passagem direta **`0.0 ms` / `0% CPU`**. |
 | **Convolução** | Um IR por bloco de Cab, com corte em 45 ms ou arquivo completo. |
 | **Escudo de Segurança de Ouvidos** | Sanitizador bit-exato IEEE-754 (NaN/Inf/denormais) + **Brickwall Safety Limiter em `-1.0 dBFS`** + Master padrão travado em `-18.0 dB`. |
 | **Prioridade Máxima Windows** | MMCSS `"Pro Audio"` (`avrt.lib`) + `THREAD_PRIORITY_TIME_CRITICAL` + build MSVC **Release `/O2 /arch:AVX2 /GL /LTCG`**. |
@@ -121,9 +121,8 @@ Na primeira execução, o `LanternRig` cria automaticamente suas pastas de traba
 | :--- | :--- |
 | `Models/` | Suas capturas neurais **`.nam`** (importadas automaticamente via `LOAD` ou Drag & Drop; scan recursivo de subpastas). |
 | `IRs/` | Seus Impulse Responses **`.wav`** de gabinete (padrão de fábrica: `TJ 69MARSH412 GRN 121-545.wav`; cópia automática + caminhos relativos portáteis). |
-| `Tracks/` | Músicas **`.mp3` / `.wav` / `.flac` / `.ogg`** para o Backing Track Player *(ou apenas arraste e solte na janela!)*. |
 | `Library/` e `Presets/` | Seus Bancos e Patches `.json` (4 Bancos + 9 Patches de fábrica gerados automaticamente). |
-| `last_session.json` | Restaura automaticamente seu último preset, IRs, NAMs e Backing Track ao reabrir o app. |
+| `last_session.json` | Restaura automaticamente seu último preset, IRs e NAMs ao reabrir o app. |
 | `assets/amps/` *(opcional)* | PNGs customizados (`ac30_head.png`, `fender_head.png`, `marshall_head.png`, `fusion_head.png`, `nam_head.png`) para personalizar os cabeçotes no `CHAIN`. |
 
 ---
@@ -135,12 +134,12 @@ A cadeia modular suporta até **16 estágios**, reordenação livre, **múltiplo
 | Categoria | Módulos Disponíveis | Destaques Técnicos |
 | :--- | :--- | :--- |
 | **Entrada &amp; Dinâmica** | **Input/Gate**, **4-Topology Comp** | Entrada `IN 1/2`, Trim `-12..+24 dB`, HPF `80 Hz`, Gate no DI limpo; **Compressor 4 Topologias** (`DYNA / OTA`, `OPTICAL`, `1176 FET`, `VCA STUDIO`) com `SC HPF 90 Hz`, `REL` + `AUTO`, `Tone`, `Blend` paralelo, soft-clipper `-1.0 dBFS` e medidor `COMP GR` até `-20 dB`. |
-| **Pitch Polifônico** | **Virtual Capo**, **POG**, **Whammy** | Capo `-12..+12 st` (`0.0 ms` em `0`); **POG** com quatro oitavas, Detune ajustável, Dry direto e Swell; Whammy 5 modos com **Smart Heel-Bypass `0.0 ms`** em `0%`. |
+| **Pitch Polifônico** | **POG**, **Whammy** | **POG** com quatro oitavas, Detune ajustável, Dry direto e Swell; Whammy 5 modos com **Smart Heel-Bypass `0.0 ms`** em `0%`. |
 | **Expressão &amp; Overdrive** | **Wah / Auto-Wah**, **`OD 1` &amp; `OD 2`** | Auto-Wah (pré-Comp) + Manual Wah (`Auto-Engage` Helix); **Pool unificado `OD` (Overdrive)** com 2 instâncias independentes (`TS8` ou `BB` em cada slot), cadeia padrão **`OD 1 (BB: 50%/55%/+0.5/+1.5 dB)` → `OD 2 (TS8: 0%/50%/100%)` → `AMP`** em oversampling 4x IIR. |
 | **Dual Amp Engine** | **`Amp A`** &amp; **`Amp B`** (Independentes) | **`NAM`** (WaveNet/LSTM/Feather com auto-resample, `Normalize` e EQ 3 bandas) + 4 amps DSP 4x: **`AC30 Top Boost`**, **`Fender Blackface`**, **`Marshall Plexi`** e **`Boutique Fusion ODS`** (`Jazz/Rock` + `PAB`). |
 | **Gabinetes e Boost** | **Cab A**, **Cab B**, **Solo Boost** | Cada Cab tem um IR, bypass, filtros e nível independentes. A Chain controla o paralelo. |
 | **Modulação Estéreo** | **`Mod 1`** &amp; **`Mod 2`** | 5 modos True Stereo: **`Chorus`**, **`Harmonic Trem`** (Linkwitz-Riley 800 Hz), **`Optical Trem`**, **`H3000 MicroPitch Detune`** e **`Phaser 4-Stage`** + `BPM Sync`. |
-| **Ambiência Estéreo** | **`Delay 1/2`** &amp; **`Reverb 1/2`** | **Stereo Delay (8 Modelos + Modulação `0–100%`):** `Dual Stereo` (padrão **`1/8 + 2/3`**), `Digital`, `Analog BBD`, `Tape Echo`, `Multi-Head`, `Ping-Pong`, `Ducking`, `Reverse` + matriz de **17 figuras rítmicas** (`SUBDIV A` + `SUBDIV B`) + LFO estéreo em quadratura (`0%` = 100% pitch-locked). **Worship Reverb (6 Espaços + Modulação `0–100%`):** `Spring` (tank mecânico com `DRIP`), `Cloud`, `Shimmer`, `Plate`, `Hall`, `Room`, FDN 8 fases, `Pre-Delay 0–250 ms`, `Ducking`, `Freeze/Pad` e `Trails Auto-Sleep`. |
+| **Ambiência Estéreo** | **`Delay 1/2`** &amp; **`Reverb 1/2`** | **Stereo Delay (8 Modelos + Modulação `0–100%`):** `Dual Stereo` (padrão **`1/8 + 2/3`**), `Digital`, `Analog BBD`, `Tape Echo`, `Multi-Head`, `Ping-Pong`, `Ducking`, `Reverse` + `TAP SYNC` ou tempo livre em ms (A/B no Dual Stereo) + LFO estéreo em quadratura (`0%` = 100% pitch-locked). **Worship Reverb (6 Espaços + Modulação `0–100%`):** `Spring` (tank mecânico com `DRIP`), `Cloud`, `Shimmer`, `Plate`, `Hall`, `Room`, FDN 8 fases, `Pre-Delay 0–250 ms`, `Ducking`, `Freeze/Pad` e `Trails Auto-Sleep`. |
 
 <details>
 <summary><b>📖 Expandir Resumo Rápido de Parâmetros por Módulo</b></summary>
@@ -154,7 +153,7 @@ A cadeia modular suporta até **16 estágios**, reordenação livre, **múltiplo
 - **Amps (`A` &amp; `B`):** Modo `NAM` (`IN ±18 dB`, `OUT ±24 dB`, `NORM`, `EQ 3-Band ±12 dB`) ou DSP (`GAIN`, `BASS`, `MID`, `TREBLE`, `CUT/PRES`, `MASTER`, `Bright`, `Jazz/Rock`, `PAB`).
 - **Cab A / Cab B** — Um IR por bloco na Chain. Para duas caixas, monte dois caminhos com Split. NAM marcado como `amp_cab` coloca o Cab seguinte em bypass automático no mesmo caminho.
 - **Mod (`1` &amp; `2`):** `FREE / SYNC (1/2..1/16)`, `RATE (0.15..8 Hz)`, `DEPTH`, `TONE/RES`, `MIX`.
-- **Delay (`1` &amp; `2`):** 8 modos (`Dual Stereo`, `Digital`, `Analog BBD`, `Tape Echo`, `Multi-Head`, `Ping-Pong`, `Ducking`, `Reverse`), `SUBDIV A` + `SUBDIV B` (17 figuras: `FREE`, `1/1`..`1/16T`, `2/3`, `3/4`, `GOLDEN`; padrão `1/8` + `2/3`), `BPM (40..240)`, `FDBK (0..95%)`, `MIX`, `MOD (0..100%, 0% = pitch-locked)`, `SPREAD (0..100%)`, `LO CUT (40..600 Hz)`, `HI CUT (1.5..16 kHz)`, `DUCK`, `REL (50..400 ms)`, `TRAILS`.
+- **Delay (`1` &amp; `2`):** 8 modos (`Dual Stereo`, `Digital`, `Analog BBD`, `Tape Echo`, `Multi-Head`, `Ping-Pong`, `Ducking`, `Reverse`), `TAP SYNC` com 16 opções de subdivisão ou tempo livre de 20 a 2000 ms (A/B no Dual Stereo), `BPM (40..240)`, `FDBK (0..95%)`, `MIX`, `MOD (0..100%, 0% = pitch-locked)`, `SPREAD (0..100%)`, `LO CUT (40..600 Hz)`, `HI CUT (1.5..16 kHz)`, `DUCK`, `REL (50..400 ms)`, `TRAILS`.
 - **Reverb (`1` &amp; `2`):** 6 modos (`Spring`, `Cloud`, `Shimmer`, `Plate`, `Hall`, `Room`), `PRE (0..250 ms)`, `DECAY`, `TONE`, `MOD (0..100%, 0% = tank estático)`, `DRIP (Spring)`, `SHIM (Shimmer)`, `MIX`, `DUCK`, `REL`, `FREEZE (LATCH/MOM)`, `TRAILS`.
 
 Para todas as tabelas detalhadas e receitas de timbres, consulte o [**Manual PDF Oficial**](LanternRig_Manual_Oficial.pdf).
@@ -169,10 +168,7 @@ Todos os recursos globais abaixo são **independentes de Patch** e sobrevivem à
 
 - **🎹 12-Key Worship Pad Synth (`PAD`):** Drone analógico quente em 12 tons (`C` a `B`), 8 osciladores Chebyshev por voz e crossfade suave de `2.5 s` ao mudar de tonalidade.
 - **🎚️ Global Output EQ (`PA/FOH` vs. `PHONES`):** Console paramétrico 5 bandas + HPF/LPF salvo em `global_settings.json` para alternar em 1 clique entre fones e PA de igreja.
-- **🔁 Studio &amp; Practice Suite (`Studio / Loop`):**
-  - **Pre/Post Looper Estéreo (60 s + Undo/Redo):** modo `PRE` grava DI limpo para soltar a guitarra e testar `.nam`/IRs; modo `POST` grava estéreo final para solar com outro patch por cima; suporta `Sync to Click`.
-  - **Backing Track Player (`MP3 / WAV / FLAC / OGG`):** Drag &amp; Drop direto na janela, **`Speed 50–125%`** mantendo o tom, **`Pitch ±6 st`** e **`Loop A–B`** (toca pós-EQ e pós-Tuner Mute!).
-  - **Metrônomo Sincronizado (`M`):** `4/4`, `3/4`, `6/8`, `2/4`, subdivisões até `1/16`, **`Swing 50–67%`** (gospel-funk) e 3 timbres (`Woodblock`, `Digital`, `ShakerHat`).
+- **Metrônomo sincronizado (`M`):** `4/4`, `3/4`, `6/8`, `2/4`, subdivisões até `1/16`, **`Swing 50–67%`** (gospel-funk) e 3 timbres (`Woodblock`, `Digital`, `ShakerHat`).
 - **🎧 CALL MODE (`CALL` — Discord / Google Meet / Zoom):**
   - Envia cópia estéreo lock-free (`AbstractFifo` + limiter `-1.0 dBFS`) para **`CABLE Input (VB-Cable)`**.
   - **Auto-Switch Inteligente:** salva seu ASIO e muda temporariamente para `WASAPI Shared` para você ouvir seus amigos + guitarra no fone da Teyun Q12; ao desligar `CALL`, restaura seu ASIO automaticamente!
@@ -200,7 +196,7 @@ Nos testes ao vivo em **Windows 11 + Ryzen 7 + Teyun Q12 (`64 samples @ 48 kHz`)
 > 1. Clique em **`Audio`** → selecione **`ASIO`** → **`ASIO4ALL v2`** → **`48000 Hz`** → **`64`** ou **`128 samples`**.
 > 2. Clique em **`Open ASIO Control Panel`** → clique na **Chave Inglesa (Advanced)** no canto inferior direito do ASIO4ALL.
 > 3. Reduza **`Buffer Offset`** de `10 ms` (padrão oculto do ASIO4ALL) para **`2–4 ms`** e mantenha **`Kernel Buffers = 2`**.
-> 4. Em **`CPU` (Telemetria)**, mantenha **`IR: 45ms Trim`** ativado (e use **`BALANCED`** se quiser pitch ativo ainda mais rápido: Whammy `10.7 ms`, Capo `13.3 ms`, POG com menos harmônicos simultâneos e mesma janela de análise).
+> 4. Em **`CPU` (Telemetria)**, mantenha **`IR: 45ms Trim`** ativado (e use **`BALANCED`** se quiser pitch ativo ainda mais rápido: Whammy `10.7 ms`, POG com menos harmônicos simultâneos e mesma janela de análise).
 
 ---
 
@@ -209,8 +205,8 @@ Nos testes ao vivo em **Windows 11 + Ryzen 7 + Teyun Q12 (`64 samples @ 48 kHz`)
 | Tecla | Ação | Tecla | Ação |
 | :---: | :--- | :---: | :--- |
 | **`V`** | Alternar **`CHAIN` ↔ `BOARD`** | **`F`** | **Reverb Freeze / Pad** |
-| **`F1`–`F8`** | **8 Cenas Gapless (`A`..`H`, `0 ms`)** | **`L` / `K`** | Looper **`REC/PLAY/DUB`** / **`STOP`** |
-| **`1`–`8`** | Carregar **Patches 1..8** do banco | **`P` / `M`** | **Backing Track** / **Metrônomo** |
+| **`F1`–`F8`** | **8 Cenas Gapless (`A`..`H`, `0 ms`)** |  |  |
+| **`1`–`8`** | Carregar **Patches 1..8** do banco | **`M`** | **Metrônomo** |
 | **`Q` `W` `E` `R`** | Macros **`CTRL 1`..`CTRL 4`** | **`Esc`** | Sair do **MIDI Learn** |
 | **`Espaço`** | **Tap Tempo** global | **`2x Clique`** | Resetar qualquer knob ao padrão |
 | **`T`** | Liga / desliga **Afinador** | **Clique Direito** | Menu de Cena / Menu rápido de BPM |

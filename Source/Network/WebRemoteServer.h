@@ -68,8 +68,6 @@ public:
     void updateCtrlMetadata(const std::array<CtrlMacroConfig, AssignManager::kNumCtrlMacros>& macros,
                             const std::array<int, AssignManager::kNumCtrlMacros>& assignCounts);
 
-    /** Called on UI thread whenever Tracks/ folder list or loaded track changes. */
-    void updateTrackMetadata(const std::vector<juce::String>& trackNames, const juce::String& activeTrackName);
 
 private:
     void run() override;
@@ -99,8 +97,6 @@ private:
     int                           cachedActiveScene  { 0 };
     std::array<CtrlMacroConfig, AssignManager::kNumCtrlMacros> cachedCtrlMacros { AssignManager::makeDefaultCtrlMacros() };
     std::array<int, AssignManager::kNumCtrlMacros>             cachedCtrlCounts { 0, 0, 0, 0 };
-    std::vector<juce::String>     cachedTrackNames;
-    juce::String                  cachedActiveTrackName { "No Track Loaded" };
     juce::String                  cachedLanIp { "127.0.0.1" };
 };
 

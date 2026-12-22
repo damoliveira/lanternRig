@@ -7,6 +7,37 @@ namespace worship
 
 namespace
 {
+juce::var encodeShimmer(ShimmerSettings s)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty("pitchA", s.pitchA);
+    o->setProperty("pitchB", s.pitchB);
+    o->setProperty("balance", s.balance);
+    o->setProperty("regen", s.regen);
+    o->setProperty("colour", s.colour);
+    return juce::var(o);
+}
+
+ShimmerSettings decodeShimmer(const juce::var& value)
+{
+    ShimmerSettings s;
+    if (auto* o = value.getDynamicObject())
+    {
+        const auto read = [o](const char* key, float fallback, float lo = 0, float hi = 1)
+        {
+            if (!o->hasProperty(key)) return fallback;
+            const float v = static_cast<float>(o->getProperty(key));
+            return std::isfinite(v) ? std::clamp(v, lo, hi) : fallback;
+        };
+        s.pitchA = juce::roundToInt(read("pitchA", 12, -12, 24));
+        s.pitchB = juce::roundToInt(read("pitchB", 19, -12, 24));
+        s.balance = read("balance", s.balance);
+        s.regen = read("regen", s.regen);
+        s.colour = read("colour", s.colour);
+    }
+    return s;
+}
+
 juce::var encodeCodex(CodexSettings c)
 {
     auto* o = new juce::DynamicObject();
@@ -77,6 +108,12 @@ SceneSnapshot SceneSnapshot::captureFromState(const RigState& s, const juce::Str
 
     sc.gateEnabled   = s.gateEnabled.load(std::memory_order_relaxed);
     sc.compEnabled   = s.compEnabled.load(std::memory_order_relaxed);
+    sc.fxMode = s.fxMode.load(std::memory_order_relaxed);
+    sc.octaveEnabled = s.octaveEnabled.load(std::memory_order_relaxed);
+    sc.octaveDry = s.octaveDry.load(std::memory_order_relaxed);
+    sc.octaveSub = s.octaveSub.load(std::memory_order_relaxed);
+    sc.octaveSub2 = s.octaveSub2.load(std::memory_order_relaxed);
+    sc.octaveTone = s.octaveTone.load(std::memory_order_relaxed);
     sc.pogEnabled    = s.pogEnabled.load(std::memory_order_relaxed);
     sc.whammyEnabled = s.whammyEnabled.load(std::memory_order_relaxed);
     sc.wahEnabled    = s.wahEnabled.load(std::memory_order_relaxed);
@@ -95,7 +132,6 @@ SceneSnapshot SceneSnapshot::captureFromState(const RigState& s, const juce::Str
     sc.reverbFreeze   = s.reverbFreeze.load(std::memory_order_relaxed);
     sc.reverb2Freeze  = s.reverb2Freeze.load(std::memory_order_relaxed);
 
-    sc.transposeSemitones = s.transposeSemitones.load(std::memory_order_relaxed);
     sc.compSustain        = s.compSustain.load(std::memory_order_relaxed);
     sc.compBlend          = s.compBlend.load(std::memory_order_relaxed);
     sc.pogDry             = s.pogDry.load(std::memory_order_relaxed);
@@ -164,17 +200,25 @@ SceneSnapshot SceneSnapshot::captureFromState(const RigState& s, const juce::Str
     sc.delayMode          = s.delayMode.load(std::memory_order_relaxed);
     sc.delaySubdiv        = s.delaySubdiv.load(std::memory_order_relaxed);
     sc.delaySubdivB       = s.delaySubdivB.load(std::memory_order_relaxed);
+    sc.delaySync = s.delaySync.load();
+    sc.delayTimeAMs = s.delayTimeAMs.load();
+    sc.delayTimeBMs = s.delayTimeBMs.load();
     sc.delayFeedback      = s.delayFeedback.load(std::memory_order_relaxed);
     sc.delayMix           = s.delayMix.load(std::memory_order_relaxed);
     sc.delayDucking       = s.delayDucking.load(std::memory_order_relaxed);
     sc.delay2Mode         = s.delay2Mode.load(std::memory_order_relaxed);
     sc.delay2Subdiv       = s.delay2Subdiv.load(std::memory_order_relaxed);
     sc.delay2SubdivB      = s.delay2SubdivB.load(std::memory_order_relaxed);
+    sc.delay2Sync = s.delay2Sync.load();
+    sc.delay2TimeAMs = s.delay2TimeAMs.load();
+    sc.delay2TimeBMs = s.delay2TimeBMs.load();
     sc.delay2Feedback     = s.delay2Feedback.load(std::memory_order_relaxed);
     sc.delay2Mix          = s.delay2Mix.load(std::memory_order_relaxed);
     sc.reverbMode         = s.reverbMode.load(std::memory_order_relaxed);
     sc.codex = s.codex.read();
+    sc.shimmer = s.shimmer.read();
     sc.codex2 = s.codex2.read();
+    sc.shimmer2 = s.shimmer2.read();
     sc.reverbDecay        = s.reverbDecay.load(std::memory_order_relaxed);
     sc.reverbTone         = s.reverbTone.load(std::memory_order_relaxed);
     sc.reverbShimmer      = s.reverbShimmer.load(std::memory_order_relaxed);
@@ -203,6 +247,12 @@ void SceneSnapshot::applyToStateGapless(const SceneSnapshot& sc, RigState& s) no
     // Pure lock-free atomic updates -> SmoothedValues handle 0 ms clickless morph with Trails intact!
     s.gateEnabled.store(sc.gateEnabled, std::memory_order_relaxed);
     s.compEnabled.store(sc.compEnabled, std::memory_order_relaxed);
+    s.fxMode.store(sc.fxMode, std::memory_order_relaxed);
+    s.octaveEnabled.store(sc.octaveEnabled, std::memory_order_relaxed);
+    s.octaveDry.store(sc.octaveDry, std::memory_order_relaxed);
+    s.octaveSub.store(sc.octaveSub, std::memory_order_relaxed);
+    s.octaveSub2.store(sc.octaveSub2, std::memory_order_relaxed);
+    s.octaveTone.store(sc.octaveTone, std::memory_order_relaxed);
     s.pogEnabled.store(sc.pogEnabled, std::memory_order_relaxed);
     s.whammyEnabled.store(sc.whammyEnabled, std::memory_order_relaxed);
     s.wahEnabled.store(sc.wahEnabled, std::memory_order_relaxed);
@@ -221,7 +271,6 @@ void SceneSnapshot::applyToStateGapless(const SceneSnapshot& sc, RigState& s) no
     s.reverbFreeze.store(sc.reverbFreeze, std::memory_order_relaxed);
     s.reverb2Freeze.store(sc.reverb2Freeze, std::memory_order_relaxed);
 
-    s.transposeSemitones.store(std::clamp(sc.transposeSemitones, -12, 12), std::memory_order_relaxed);
     s.compSustain.store(sc.compSustain, std::memory_order_relaxed);
     s.compBlend.store(sc.compBlend, std::memory_order_relaxed);
     s.pogDry.store(sc.pogDry, std::memory_order_relaxed);
@@ -293,17 +342,25 @@ void SceneSnapshot::applyToStateGapless(const SceneSnapshot& sc, RigState& s) no
     s.delayMode.store(sc.delayMode, std::memory_order_relaxed);
     s.delaySubdiv.store(sc.delaySubdiv, std::memory_order_relaxed);
     s.delaySubdivB.store(sc.delaySubdivB, std::memory_order_relaxed);
+    s.delaySync.store(sc.delaySync);
+    s.delayTimeAMs.store(sc.delayTimeAMs);
+    s.delayTimeBMs.store(sc.delayTimeBMs);
     s.delayFeedback.store(sc.delayFeedback, std::memory_order_relaxed);
     s.delayMix.store(sc.delayMix, std::memory_order_relaxed);
     s.delayDucking.store(sc.delayDucking, std::memory_order_relaxed);
     s.delay2Mode.store(sc.delay2Mode, std::memory_order_relaxed);
     s.delay2Subdiv.store(sc.delay2Subdiv, std::memory_order_relaxed);
     s.delay2SubdivB.store(sc.delay2SubdivB, std::memory_order_relaxed);
+    s.delay2Sync.store(sc.delay2Sync);
+    s.delay2TimeAMs.store(sc.delay2TimeAMs);
+    s.delay2TimeBMs.store(sc.delay2TimeBMs);
     s.delay2Feedback.store(sc.delay2Feedback, std::memory_order_relaxed);
     s.delay2Mix.store(sc.delay2Mix, std::memory_order_relaxed);
     s.reverbMode.store(sc.reverbMode, std::memory_order_relaxed);
     s.codex.set(sc.codex);
+    s.shimmer.set(sc.shimmer);
     s.codex2.set(sc.codex2);
+    s.shimmer2.set(sc.shimmer2);
     s.reverbDecay.store(sc.reverbDecay, std::memory_order_relaxed);
     s.reverbTone.store(sc.reverbTone, std::memory_order_relaxed);
     s.reverbShimmer.store(sc.reverbShimmer, std::memory_order_relaxed);
@@ -334,6 +391,12 @@ juce::var SceneSnapshot::toJsonVar() const
 
     o->setProperty("gateEnabled", gateEnabled);
     o->setProperty("compEnabled", compEnabled);
+    o->setProperty("fxMode", fxMode);
+    o->setProperty("octaveEnabled", octaveEnabled);
+    o->setProperty("octaveDry", octaveDry);
+    o->setProperty("octaveSub", octaveSub);
+    o->setProperty("octaveSub2", octaveSub2);
+    o->setProperty("octaveTone", octaveTone);
     o->setProperty("pogEnabled", pogEnabled);
     o->setProperty("whammyEnabled", whammyEnabled);
     o->setProperty("wahEnabled", wahEnabled);
@@ -352,7 +415,6 @@ juce::var SceneSnapshot::toJsonVar() const
     o->setProperty("reverbFreeze", reverbFreeze);
     o->setProperty("reverb2Freeze", reverb2Freeze);
 
-    o->setProperty("transposeSemitones", transposeSemitones);
     o->setProperty("compSustain", compSustain);
     o->setProperty("compBlend", compBlend);
     o->setProperty("pogDry", pogDry);
@@ -421,12 +483,18 @@ juce::var SceneSnapshot::toJsonVar() const
     o->setProperty("delayMode", delayMode);
     o->setProperty("delaySubdiv", delaySubdiv);
     o->setProperty("delaySubdivB", delaySubdivB);
+    o->setProperty("delaySync", delaySync);
+    o->setProperty("delayTimeAMs", delayTimeAMs);
+    o->setProperty("delayTimeBMs", delayTimeBMs);
     o->setProperty("delayFeedback", delayFeedback);
     o->setProperty("delayMix", delayMix);
     o->setProperty("delayDucking", delayDucking);
     o->setProperty("delay2Mode", delay2Mode);
     o->setProperty("delay2Subdiv", delay2Subdiv);
     o->setProperty("delay2SubdivB", delay2SubdivB);
+    o->setProperty("delay2Sync", delay2Sync);
+    o->setProperty("delay2TimeAMs", delay2TimeAMs);
+    o->setProperty("delay2TimeBMs", delay2TimeBMs);
     o->setProperty("delay2Feedback", delay2Feedback);
     o->setProperty("delay2Mix", delay2Mix);
     o->setProperty("reverbMode", reverbMode);
@@ -450,7 +518,9 @@ juce::var SceneSnapshot::toJsonVar() const
     o->setProperty("reverb2DuckReleaseMs", reverb2DuckReleaseMs);
     o->setProperty("reverb2Trails", reverb2Trails);
     o->setProperty("codex", encodeCodex(codex));
+    o->setProperty("shimmer", encodeShimmer(shimmer));
     o->setProperty("codex2", encodeCodex(codex2));
+    o->setProperty("shimmer2", encodeShimmer(shimmer2));
 
     return juce::var(o);
 }
@@ -471,6 +541,12 @@ bool SceneSnapshot::fromJsonVar(const juce::var& v, SceneSnapshot& out)
 
     out.gateEnabled   = gB("gateEnabled", true);
     out.compEnabled   = gB("compEnabled", false);
+    out.fxMode = gI("fxMode", 0);
+    out.octaveEnabled = gB("octaveEnabled", false);
+    out.octaveDry = gF("octaveDry", 0.85f);
+    out.octaveSub = gF("octaveSub", 0.70f);
+    out.octaveSub2 = gF("octaveSub2", 0.15f);
+    out.octaveTone = gF("octaveTone", 0.45f);
     out.pogEnabled    = gB("pogEnabled", false);
     out.whammyEnabled = gB("whammyEnabled", false);
     out.wahEnabled    = gB("wahEnabled", false);
@@ -489,7 +565,6 @@ bool SceneSnapshot::fromJsonVar(const juce::var& v, SceneSnapshot& out)
     out.reverbFreeze   = gB("reverbFreeze", false);
     out.reverb2Freeze  = gB("reverb2Freeze", false);
 
-    out.transposeSemitones = std::clamp(gI("transposeSemitones", 0), -12, 12);
     out.compSustain        = gF("compSustain", 0.45f);
     out.compBlend          = gF("compBlend", 0.65f);
     out.pogDry             = gF("pogDry", 1.0f);
@@ -555,6 +630,17 @@ bool SceneSnapshot::fromJsonVar(const juce::var& v, SceneSnapshot& out)
     out.delayMode          = gI("delayMode", static_cast<int>(DelayMode::DualStereo));
     out.delaySubdiv        = gI("delaySubdiv", static_cast<int>(DelaySubdivision::Eighth));
     out.delaySubdivB       = gI("delaySubdivB", static_cast<int>(DelaySubdivision::TwoThirds));
+    out.delaySync = gB("delaySync", out.delaySubdiv != 0);
+    out.delayTimeAMs = std::clamp(gF("delayTimeAMs", 375.0f), 20.0f, 2000.0f);
+    out.delayTimeBMs = std::clamp(gF("delayTimeBMs", 500.0f), 20.0f, 2000.0f);
+    out.delay2Mode = std::clamp(gI("delay2Mode", 1), 0, 7);
+    out.delay2Subdiv = gI("delay2Subdiv", static_cast<int>(DelaySubdivision::Quarter));
+    out.delay2SubdivB = gI("delay2SubdivB", static_cast<int>(DelaySubdivision::EighthDot));
+    out.delay2Sync = gB("delay2Sync", out.delay2Subdiv != 0);
+    out.delay2TimeAMs = std::clamp(gF("delay2TimeAMs", 500.0f), 20.0f, 2000.0f);
+    out.delay2TimeBMs = std::clamp(gF("delay2TimeBMs", 375.0f), 20.0f, 2000.0f);
+    out.delay2Feedback = gF("delay2Feedback", 0.36f);
+    out.delay2Mix = gF("delay2Mix", 0.26f);
     out.delayFeedback      = gF("delayFeedback", 0.42f);
     out.delayMix           = gF("delayMix", 0.30f);
     out.delayDucking       = gF("delayDucking", 0.0f);
@@ -574,7 +660,9 @@ bool SceneSnapshot::fromJsonVar(const juce::var& v, SceneSnapshot& out)
     out.reverb2DuckReleaseMs = std::clamp(gF("reverb2DuckReleaseMs", 180.0f), 50.0f, 400.0f);
     out.reverb2Trails = gB("reverb2Trails", true);
     out.codex = decodeCodex(o->getProperty("codex"));
+    out.shimmer = decodeShimmer(o->getProperty("shimmer"));
     out.codex2 = decodeCodex(o->getProperty("codex2"));
+    out.shimmer2 = decodeShimmer(o->getProperty("shimmer2"));
     out.reverbDecay        = gF("reverbDecay", 0.58f);
     out.reverbTone         = gF("reverbTone", 0.55f);
     out.reverbShimmer      = gF("reverbShimmer", 0.35f);
@@ -605,10 +693,15 @@ void PresetData::ensureDefaultScenesPopulated()
         sc.cabEnabled = cabEnabled; sc.cabBEnabled = cabBEnabled;
         sc.modEnabled = modEnabled; sc.delayEnabled = delayEnabled; sc.reverbEnabled = reverbEnabled;
         sc.reverbFreeze = false;
-        sc.transposeSemitones = transposeSemitones;
         sc.compSustain = compSustain; sc.compBlend = compBlend;
         sc.pogToneHz = pogToneHz; sc.pogSwellAll = pogSwellAll;
         sc.pogSub2Oct = pogSub2Oct; sc.pogDetune = pogDetune;
+        sc.fxMode = fxMode;
+        sc.octaveEnabled = octaveEnabled;
+        sc.octaveDry = octaveDry;
+        sc.octaveSub = octaveSub;
+        sc.octaveSub2 = octaveSub2;
+        sc.octaveTone = octaveTone;
         sc.pogDry = pogDry; sc.pogSubOct = pogSubOct; sc.pogOctUp = pogOctUp; sc.pogOct2Up = pogOct2Up; sc.pogAttackMs = pogAttackMs;
         sc.whammyMode = whammyMode; sc.whammyPosition = whammyPosition; sc.whammyMix = whammyMix;
         sc.wahMode = wahMode; sc.wahPosition = wahPosition; sc.wahMix = wahMix;
@@ -627,8 +720,22 @@ void PresetData::ensureDefaultScenesPopulated()
         sc.mergeLevelADb = mergeLevelADb; sc.mergeLevelBDb = mergeLevelBDb; sc.mergePhaseInvertB = mergePhaseInvertB;
         sc.modMode = modMode; sc.modDepth = modDepth; sc.modMix = modMix;
         sc.delayMode = delayMode; sc.delaySubdiv = delaySubdiv; sc.delayFeedback = delayFeedback;
+        sc.delaySubdivB = delaySubdivB;
+        sc.delaySync = delaySync;
+        sc.delayTimeAMs = delayTimeAMs;
+        sc.delayTimeBMs = delayTimeBMs;
+        sc.delay2Mode = delay2Mode;
+        sc.delay2Enabled = delay2Enabled;
+        sc.delay2Feedback = delay2Feedback;
+        sc.delay2Mix = delay2Mix;
+        sc.delay2Subdiv = delay2Subdiv;
+        sc.delay2SubdivB = delay2SubdivB;
+        sc.delay2Sync = delay2Sync;
+        sc.delay2TimeAMs = delay2TimeAMs;
+        sc.delay2TimeBMs = delay2TimeBMs;
         sc.delayMix = delayMix; sc.delayDucking = delayDucking;
         sc.codex = codex; sc.codex2 = codex2;
+        sc.shimmer = shimmer; sc.shimmer2 = shimmer2;
         sc.reverbPreDelayMs = reverbPreDelayMs;
         sc.reverbMod = reverbMod;
         sc.reverbDuckReleaseMs = reverbDuckReleaseMs;
@@ -1652,7 +1759,6 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.gateHoldMs         = s.gateHoldMs.load(std::memory_order_relaxed);
     p.gateReleaseMs      = s.gateReleaseMs.load(std::memory_order_relaxed);
 
-    p.transposeSemitones = s.transposeSemitones.load(std::memory_order_relaxed);
     p.compEnabled        = s.compEnabled.load(std::memory_order_relaxed);
     p.compType           = s.compType.load(std::memory_order_relaxed);
     p.compSustain        = s.compSustain.load(std::memory_order_relaxed);
@@ -1663,6 +1769,12 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.compBlend          = s.compBlend.load(std::memory_order_relaxed);
     p.compLevelDb        = s.compLevelDb.load(std::memory_order_relaxed);
 
+    p.fxMode = s.fxMode.load(std::memory_order_relaxed);
+    p.octaveEnabled = s.octaveEnabled.load(std::memory_order_relaxed);
+    p.octaveDry = s.octaveDry.load(std::memory_order_relaxed);
+    p.octaveSub = s.octaveSub.load(std::memory_order_relaxed);
+    p.octaveSub2 = s.octaveSub2.load(std::memory_order_relaxed);
+    p.octaveTone = s.octaveTone.load(std::memory_order_relaxed);
     p.pogEnabled       = s.pogEnabled.load(std::memory_order_relaxed);
     p.pogDry           = s.pogDry.load(std::memory_order_relaxed);
     p.pogSub2Oct        = s.pogSub2Oct.load(std::memory_order_relaxed);
@@ -1814,6 +1926,7 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.delayMode          = s.delayMode.load(std::memory_order_relaxed);
     p.delaySubdiv        = s.delaySubdiv.load(std::memory_order_relaxed);
     p.delaySubdivB       = s.delaySubdivB.load(std::memory_order_relaxed);
+    p.delaySync = s.delaySync.load();
     p.delayTimeAMs       = s.delayTimeAMs.load(std::memory_order_relaxed);
     p.delayTimeBMs       = s.delayTimeBMs.load(std::memory_order_relaxed);
     p.bpm                = s.bpm.load(std::memory_order_relaxed);
@@ -1831,6 +1944,7 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.delay2Mode          = s.delay2Mode.load(std::memory_order_relaxed);
     p.delay2Subdiv        = s.delay2Subdiv.load(std::memory_order_relaxed);
     p.delay2SubdivB       = s.delay2SubdivB.load(std::memory_order_relaxed);
+    p.delay2Sync = s.delay2Sync.load();
     p.delay2TimeAMs       = s.delay2TimeAMs.load(std::memory_order_relaxed);
     p.delay2TimeBMs       = s.delay2TimeBMs.load(std::memory_order_relaxed);
     p.delay2Feedback      = s.delay2Feedback.load(std::memory_order_relaxed);
@@ -1846,7 +1960,9 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.reverbEnabled       = s.reverbEnabled.load(std::memory_order_relaxed);
     p.reverbMode          = s.reverbMode.load(std::memory_order_relaxed);
     p.codex = s.codex.read();
+    p.shimmer = s.shimmer.read();
     p.codex2 = s.codex2.read();
+    p.shimmer2 = s.shimmer2.read();
     p.reverbPreDelayMs    = s.reverbPreDelayMs.load(std::memory_order_relaxed);
     p.reverbDecay         = s.reverbDecay.load(std::memory_order_relaxed);
     p.reverbTone          = s.reverbTone.load(std::memory_order_relaxed);
@@ -1893,7 +2009,6 @@ void PresetManager::applyToState(const PresetData& p,
     s.gateHoldMs.store(p.gateHoldMs, std::memory_order_relaxed);
     s.gateReleaseMs.store(p.gateReleaseMs, std::memory_order_relaxed);
 
-    s.transposeSemitones.store(std::clamp(p.transposeSemitones, -12, 12), std::memory_order_relaxed);
     s.compEnabled.store(p.compEnabled, std::memory_order_relaxed);
     s.compType.store(std::clamp(p.compType, 0, 3), std::memory_order_relaxed);
     s.compSustain.store(p.compSustain, std::memory_order_relaxed);
@@ -1904,6 +2019,12 @@ void PresetManager::applyToState(const PresetData& p,
     s.compBlend.store(p.compBlend, std::memory_order_relaxed);
     s.compLevelDb.store(p.compLevelDb, std::memory_order_relaxed);
 
+    s.fxMode.store(p.fxMode, std::memory_order_relaxed);
+    s.octaveEnabled.store(p.octaveEnabled, std::memory_order_relaxed);
+    s.octaveDry.store(p.octaveDry, std::memory_order_relaxed);
+    s.octaveSub.store(p.octaveSub, std::memory_order_relaxed);
+    s.octaveSub2.store(p.octaveSub2, std::memory_order_relaxed);
+    s.octaveTone.store(p.octaveTone, std::memory_order_relaxed);
     s.pogEnabled.store(p.pogEnabled, std::memory_order_relaxed);
     s.pogDry.store(p.pogDry, std::memory_order_relaxed);
     s.pogSub2Oct.store(p.pogSub2Oct, std::memory_order_relaxed);
@@ -2047,6 +2168,7 @@ void PresetManager::applyToState(const PresetData& p,
     s.delayMode.store(std::clamp(p.delayMode, 0, 7), std::memory_order_relaxed);
     s.delaySubdiv.store(std::clamp(p.delaySubdiv, 0, 16), std::memory_order_relaxed);
     s.delaySubdivB.store(std::clamp(p.delaySubdivB, 0, 16), std::memory_order_relaxed);
+    s.delaySync.store(p.delaySync);
     s.delayTimeAMs.store(p.delayTimeAMs, std::memory_order_relaxed);
     s.delayTimeBMs.store(p.delayTimeBMs, std::memory_order_relaxed);
     s.bpm.store(p.bpm, std::memory_order_relaxed);
@@ -2064,6 +2186,7 @@ void PresetManager::applyToState(const PresetData& p,
     s.delay2Mode.store(std::clamp(p.delay2Mode, 0, 7), std::memory_order_relaxed);
     s.delay2Subdiv.store(std::clamp(p.delay2Subdiv, 0, 16), std::memory_order_relaxed);
     s.delay2SubdivB.store(std::clamp(p.delay2SubdivB, 0, 16), std::memory_order_relaxed);
+    s.delay2Sync.store(p.delay2Sync);
     s.delay2TimeAMs.store(p.delay2TimeAMs, std::memory_order_relaxed);
     s.delay2TimeBMs.store(p.delay2TimeBMs, std::memory_order_relaxed);
     s.delay2Feedback.store(p.delay2Feedback, std::memory_order_relaxed);
@@ -2079,7 +2202,9 @@ void PresetManager::applyToState(const PresetData& p,
     s.reverbEnabled.store(p.reverbEnabled, std::memory_order_relaxed);
     s.reverbMode.store(p.reverbMode, std::memory_order_relaxed);
     s.codex.set(p.codex);
+    s.shimmer.set(p.shimmer);
     s.codex2.set(p.codex2);
+    s.shimmer2.set(p.shimmer2);
     s.reverbPreDelayMs.store(p.reverbPreDelayMs, std::memory_order_relaxed);
     s.reverbDecay.store(p.reverbDecay, std::memory_order_relaxed);
     s.reverbTone.store(p.reverbTone, std::memory_order_relaxed);
@@ -2126,7 +2251,6 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("gateHoldMs",        p.gateHoldMs);
     obj->setProperty("gateReleaseMs",     p.gateReleaseMs);
 
-    obj->setProperty("transposeSemitones",p.transposeSemitones);
     obj->setProperty("compEnabled",       p.compEnabled);
     obj->setProperty("compType",          p.compType);
     obj->setProperty("compSustain",       p.compSustain);
@@ -2137,6 +2261,12 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("compBlend",         p.compBlend);
     obj->setProperty("compLevelDb",       p.compLevelDb);
 
+    obj->setProperty("fxMode", p.fxMode);
+    obj->setProperty("octaveEnabled", p.octaveEnabled);
+    obj->setProperty("octaveDry", p.octaveDry);
+    obj->setProperty("octaveSub", p.octaveSub);
+    obj->setProperty("octaveSub2", p.octaveSub2);
+    obj->setProperty("octaveTone", p.octaveTone);
     obj->setProperty("pogEnabled",        p.pogEnabled);
     obj->setProperty("pogDry",            p.pogDry);
     obj->setProperty("pogSub2Oct",         p.pogSub2Oct);
@@ -2283,6 +2413,7 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("delayMode",          p.delayMode);
     obj->setProperty("delaySubdiv",        p.delaySubdiv);
     obj->setProperty("delaySubdivB",       p.delaySubdivB);
+    obj->setProperty("delaySync", p.delaySync);
     obj->setProperty("delayTimeAMs",       p.delayTimeAMs);
     obj->setProperty("delayTimeBMs",       p.delayTimeBMs);
     obj->setProperty("bpm",                p.bpm);
@@ -2300,6 +2431,7 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("delay2Mode",          p.delay2Mode);
     obj->setProperty("delay2Subdiv",        p.delay2Subdiv);
     obj->setProperty("delay2SubdivB",       p.delay2SubdivB);
+    obj->setProperty("delay2Sync", p.delay2Sync);
     obj->setProperty("delay2TimeAMs",       p.delay2TimeAMs);
     obj->setProperty("delay2TimeBMs",       p.delay2TimeBMs);
     obj->setProperty("delay2Feedback",      p.delay2Feedback);
@@ -2315,7 +2447,9 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("reverbEnabled",       p.reverbEnabled);
     obj->setProperty("reverbMode",          p.reverbMode);
     obj->setProperty("codex", encodeCodex(p.codex));
+    obj->setProperty("shimmer", encodeShimmer(p.shimmer));
     obj->setProperty("codex2", encodeCodex(p.codex2));
+    obj->setProperty("shimmer2", encodeShimmer(p.shimmer2));
     obj->setProperty("reverbPreDelayMs",    p.reverbPreDelayMs);
     obj->setProperty("reverbDecay",         p.reverbDecay);
     obj->setProperty("reverbTone",          p.reverbTone);
@@ -2375,7 +2509,6 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.gateHoldMs        = getF("gateHoldMs", 60.0f);
     out.gateReleaseMs     = getF("gateReleaseMs", 160.0f);
 
-    out.transposeSemitones = std::clamp(getI("transposeSemitones", 0), -12, 12);
     out.compEnabled        = getB("compEnabled", false);
     out.compType           = std::clamp(getI("compType", static_cast<int>(CompType::DynaOta)), 0, 3);
     out.compSustain        = getF("compSustain", 0.45f);
@@ -2386,6 +2519,12 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.compBlend          = getF("compBlend", 0.65f);
     out.compLevelDb        = getF("compLevelDb", 0.0f);
 
+    out.fxMode = getI("fxMode", 0);
+    out.octaveEnabled = getB("octaveEnabled", false);
+    out.octaveDry = getF("octaveDry", 0.85f);
+    out.octaveSub = getF("octaveSub", 0.70f);
+    out.octaveSub2 = getF("octaveSub2", 0.15f);
+    out.octaveTone = getF("octaveTone", 0.45f);
     out.pogEnabled        = getB("pogEnabled", false);
     out.pogDry            = getF("pogDry", 1.0f);
     out.pogSub2Oct         = getF("pogSub2Oct", 0.0f);
@@ -2532,6 +2671,7 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.delayMode          = std::clamp(getI("delayMode", static_cast<int>(DelayMode::DualStereo)), 0, 7);
     out.delaySubdiv        = std::clamp(getI("delaySubdiv", static_cast<int>(DelaySubdivision::Eighth)), 0, 16);
     out.delaySubdivB       = std::clamp(getI("delaySubdivB", static_cast<int>(DelaySubdivision::TwoThirds)), 0, 16);
+    out.delaySync = getB("delaySync", out.delaySubdiv != 0);
     out.delayTimeAMs       = std::clamp(getF("delayTimeAMs", 375.0f), 20.0f, 2000.0f);
     out.delayTimeBMs       = std::clamp(getF("delayTimeBMs", 500.0f), 20.0f, 2000.0f);
     out.bpm                = getF("bpm", 74.0f);
@@ -2549,6 +2689,7 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.delay2Mode          = std::clamp(getI("delay2Mode", static_cast<int>(DelayMode::Digital)), 0, 7);
     out.delay2Subdiv        = std::clamp(getI("delay2Subdiv", static_cast<int>(DelaySubdivision::Quarter)), 0, 16);
     out.delay2SubdivB       = std::clamp(getI("delay2SubdivB", static_cast<int>(DelaySubdivision::EighthDot)), 0, 16);
+    out.delay2Sync = getB("delay2Sync", out.delay2Subdiv != 0);
     out.delay2TimeAMs       = std::clamp(getF("delay2TimeAMs", 500.0f), 20.0f, 2000.0f);
     out.delay2TimeBMs       = std::clamp(getF("delay2TimeBMs", 375.0f), 20.0f, 2000.0f);
     out.delay2Feedback      = getF("delay2Feedback", 0.36f);
@@ -2563,7 +2704,9 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
 
     out.reverbEnabled       = getB("reverbEnabled", true);
     out.codex = decodeCodex(obj->getProperty("codex"));
+    out.shimmer = decodeShimmer(obj->getProperty("shimmer"));
     out.codex2 = decodeCodex(obj->getProperty("codex2"));
+    out.shimmer2 = decodeShimmer(obj->getProperty("shimmer2"));
     out.reverbMode          = std::clamp(getI("reverbMode", static_cast<int>(ReverbMode::Hall)), 0, lastReverbMode);
     out.reverbPreDelayMs    = std::clamp(getF("reverbPreDelayMs", 28.0f), 0.0f, 250.0f);
     out.reverbDecay         = getF("reverbDecay", 0.58f);
@@ -2623,8 +2766,14 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
                 auto& sc = out.scenes[static_cast<size_t>(i)];
                 if (SceneSnapshot::fromJsonVar((*arr)[i], sc))
                 {
+                    if (!(*arr)[i].hasProperty("delayTimeAMs")) sc.delayTimeAMs = out.delayTimeAMs;
+                    if (!(*arr)[i].hasProperty("delayTimeBMs")) sc.delayTimeBMs = out.delayTimeBMs;
+                    if (!(*arr)[i].hasProperty("delay2TimeAMs")) sc.delay2TimeAMs = out.delay2TimeAMs;
+                    if (!(*arr)[i].hasProperty("delay2TimeBMs")) sc.delay2TimeBMs = out.delay2TimeBMs;
                     if (!(*arr)[i].hasProperty("codex")) sc.codex = out.codex;
+                    if (!(*arr)[i].hasProperty("shimmer")) sc.shimmer = out.shimmer;
                     if (!(*arr)[i].hasProperty("codex2")) sc.codex2 = out.codex2;
+                    if (!(*arr)[i].hasProperty("shimmer2")) sc.shimmer2 = out.shimmer2;
                     if (!(*arr)[i].hasProperty("reverb2Shimmer")) sc.reverb2Shimmer = out.reverb2Shimmer;
                     if (!(*arr)[i].hasProperty("reverbPreDelayMs")) sc.reverbPreDelayMs = out.reverbPreDelayMs;
                     if (!(*arr)[i].hasProperty("reverbMod")) sc.reverbMod = out.reverbMod;

@@ -587,8 +587,6 @@ void MidiControllerManager::applyContinuousTarget(MidiTarget target, float norm0
         case MidiTarget::ModMix:        state.modMix.store(n, std::memory_order_relaxed); break;
         case MidiTarget::PadLevel:        state.padLevelDb.store(-36.0f + n * 36.0f, std::memory_order_relaxed); break;
         case MidiTarget::PadTone:         state.padTone.store(n, std::memory_order_relaxed); break;
-        case MidiTarget::LooperLevel:     state.looperLevelDb.store(-36.0f + n * 42.0f, std::memory_order_relaxed); break;
-        case MidiTarget::TrackVolume:     state.trackVolumeDb.store(-36.0f + n * 36.0f, std::memory_order_relaxed); break;
         case MidiTarget::MetronomeVolume: state.metroVolumeDb.store(-36.0f + n * 36.0f, std::memory_order_relaxed); break;
         default: return;
     }
@@ -723,24 +721,6 @@ void MidiControllerManager::applyButtonTarget(MidiTarget target,
             }
             break;
 
-        case MidiTarget::LooperRecPlayDub:
-            if (risingEdge) pendingStudioCmdMask.fetch_or(1u << 0, std::memory_order_release);
-            break;
-        case MidiTarget::LooperStop:
-            if (risingEdge) pendingStudioCmdMask.fetch_or(1u << 1, std::memory_order_release);
-            break;
-        case MidiTarget::LooperUndo:
-            if (risingEdge) pendingStudioCmdMask.fetch_or(1u << 2, std::memory_order_release);
-            break;
-        case MidiTarget::LooperClear:
-            if (risingEdge) pendingStudioCmdMask.fetch_or(1u << 3, std::memory_order_release);
-            break;
-        case MidiTarget::TrackPlayPause:
-            if (risingEdge) pendingStudioCmdMask.fetch_or(1u << 4, std::memory_order_release);
-            break;
-        case MidiTarget::TrackRewind:
-            if (risingEdge) pendingStudioCmdMask.fetch_or(1u << 5, std::memory_order_release);
-            break;
         case MidiTarget::MetronomeToggle:
             applyBool(state.metroEnabled);
             break;
@@ -801,13 +781,7 @@ bool MidiControllerManager::isActionOnlyTarget(MidiTarget target) noexcept
         || target == MidiTarget::BankPrev
         || target == MidiTarget::BankNext
         || target == MidiTarget::PadNextKey
-        || target == MidiTarget::SoloBoostToggle
-        || target == MidiTarget::LooperRecPlayDub
-        || target == MidiTarget::LooperStop
-        || target == MidiTarget::LooperUndo
-        || target == MidiTarget::LooperClear
-        || target == MidiTarget::TrackPlayPause
-        || target == MidiTarget::TrackRewind;
+        || target == MidiTarget::SoloBoostToggle;
 }
 
 juce::String MidiControllerManager::getTargetDisplayName(MidiTarget target)
@@ -851,12 +825,6 @@ juce::String MidiControllerManager::getTargetDisplayName(MidiTarget target)
         case MidiTarget::PadToggle:             return "Worship Pad ON/OFF";
         case MidiTarget::PadNextKey:            return "Worship Pad Next Key";
         case MidiTarget::GlobalEqProfileToggle: return "Global EQ PHONES/PA";
-        case MidiTarget::LooperRecPlayDub:      return "Looper Rec/Play/Dub";
-        case MidiTarget::LooperStop:            return "Looper Stop";
-        case MidiTarget::LooperUndo:            return "Looper Undo/Redo";
-        case MidiTarget::LooperClear:           return "Looper Clear";
-        case MidiTarget::TrackPlayPause:        return "Track Play/Pause";
-        case MidiTarget::TrackRewind:           return "Track Rewind";
         case MidiTarget::MetronomeToggle:       return "Metronome ON/OFF";
         case MidiTarget::WahBypass:             return "Wah / Auto-Wah Bypass";
         case MidiTarget::SoloBoostToggle:       return "Solo Boost (+3 dB)";
@@ -888,8 +856,6 @@ juce::String MidiControllerManager::getTargetDisplayName(MidiTarget target)
         case MidiTarget::ModMix:                return "Mod Mix";
         case MidiTarget::PadLevel:              return "Worship Pad Level";
         case MidiTarget::PadTone:               return "Worship Pad Tone";
-        case MidiTarget::LooperLevel:           return "Looper Level";
-        case MidiTarget::TrackVolume:           return "Backing Track Volume";
         case MidiTarget::MetronomeVolume:       return "Metronome Volume";
         default:                                return "None";
     }
@@ -936,12 +902,6 @@ juce::String MidiControllerManager::getTargetKey(MidiTarget target)
         case MidiTarget::PadToggle:             return "PadToggle";
         case MidiTarget::PadNextKey:            return "PadNextKey";
         case MidiTarget::GlobalEqProfileToggle: return "GlobalEqProfileToggle";
-        case MidiTarget::LooperRecPlayDub:      return "LooperRecPlayDub";
-        case MidiTarget::LooperStop:            return "LooperStop";
-        case MidiTarget::LooperUndo:            return "LooperUndo";
-        case MidiTarget::LooperClear:           return "LooperClear";
-        case MidiTarget::TrackPlayPause:        return "TrackPlayPause";
-        case MidiTarget::TrackRewind:           return "TrackRewind";
         case MidiTarget::MetronomeToggle:       return "MetronomeToggle";
         case MidiTarget::WahBypass:             return "WahBypass";
         case MidiTarget::SoloBoostToggle:       return "SoloBoostToggle";
@@ -973,8 +933,6 @@ juce::String MidiControllerManager::getTargetKey(MidiTarget target)
         case MidiTarget::ModMix:                return "ModMix";
         case MidiTarget::PadLevel:              return "PadLevel";
         case MidiTarget::PadTone:               return "PadTone";
-        case MidiTarget::LooperLevel:           return "LooperLevel";
-        case MidiTarget::TrackVolume:           return "TrackVolume";
         case MidiTarget::MetronomeVolume:       return "MetronomeVolume";
         default:                                return "None";
     }

@@ -10,7 +10,6 @@
 #include "Audio/RigState.h"
 #include "Audio/ChainTransition.h"
 #include "DSP/AmpSection.h"
-#include "DSP/BackingTrackPlayer.h"
 #include "DSP/CabSection.h"
 #include "DSP/DriveSection.h"
 #include "DSP/DspUtils.h"
@@ -22,9 +21,7 @@
 #include "DSP/StereoDelay.h"
 #include "DSP/StereoModulation.h"
 #include "DSP/StereoReverb.h"
-#include "DSP/TransposeSection.h"
 #include "DSP/Tuner.h"
-#include "DSP/WorshipLooper.h"
 #include "DSP/WorshipMetronome.h"
 #include "DSP/WorshipPadSynth.h"
 
@@ -72,7 +69,6 @@ public:
     const juce::AudioDeviceManager& getDeviceManager() const noexcept { return deviceManager; }
 
     ChromaticTuner&        getTuner() noexcept            { return tuner; }
-    TransposeSection&      getTransposeSection() noexcept { return transposeSection; }
     PitchSection&          getPitchSection() noexcept     { return pitchSection; }
     AmpSection& getOdNam(int index) noexcept { return odNam[index]; }
     AmpSection&            getAmpSection() noexcept     { return ampSection; }
@@ -80,8 +76,6 @@ public:
     CabSection&            getCabSection() noexcept     { return cabSection; }
     SignalChainGraph&      getSignalChainGraph() noexcept { return chainGraph; }
     GlobalOutputEq&        getGlobalOutputEq() noexcept { return globalOutputEq; }
-    WorshipLooper&         getLooper() noexcept         { return looper; }
-    BackingTrackPlayer&    getTrackPlayer() noexcept    { return backingTrackPlayer; }
     WorshipMetronome&      getMetronome() noexcept      { return metronome; }
     MidiControllerManager& getMidiController() noexcept { return midiController; }
     AssignManager&         getAssignManager() noexcept  { return assignManager; }
@@ -94,7 +88,6 @@ public:
     static juce::File getIrsDirectory();
     static juce::File getPresetsDirectory();
     static juce::File getLibraryDirectory();
-    static juce::File getTracksDirectory();
     static juce::File getMidiMapFile();
     static juce::File getGlobalSettingsFile();
 
@@ -155,8 +148,6 @@ private:
     // Signal-chain DSP modules (Dual Amp A & Amp B!)
     InputSection           inputSection;
     ChromaticTuner         tuner;
-    WorshipLooper          looper;
-    TransposeSection       transposeSection;
     ParallelCompressor     parallelComp;
     PitchSection           pitchSection;
     WahSection             wahSection;
@@ -173,7 +164,6 @@ private:
     StereoReverb           stereoReverb2{ true };
     WorshipPadSynth        worshipPadSynth;
     GlobalOutputEq         globalOutputEq;
-    BackingTrackPlayer     backingTrackPlayer;
     WorshipMetronome       metronome;
     BrickwallSafetyLimiter safetyLimiter;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> soloBoostSmoothed  { 1.0f };

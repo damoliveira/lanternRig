@@ -217,8 +217,6 @@ target_sources(WorshipRig PRIVATE
     Source/DSP/InputSection.cpp
     Source/DSP/Tuner.h
     Source/DSP/Tuner.cpp
-    Source/DSP/TransposeSection.h
-    Source/DSP/TransposeSection.cpp
     Source/DSP/ParallelCompressor.h
     Source/DSP/ParallelCompressor.cpp
     Source/DSP/PolyOctave.h
@@ -245,10 +243,6 @@ target_sources(WorshipRig PRIVATE
     Source/DSP/GlobalOutputEq.cpp
     Source/DSP/WorshipMetronome.h
     Source/DSP/WorshipMetronome.cpp
-    Source/DSP/WorshipLooper.h
-    Source/DSP/WorshipLooper.cpp
-    Source/DSP/BackingTrackPlayer.h
-    Source/DSP/BackingTrackPlayer.cpp
     Source/UI/AmpFaceplateComponent.h
     Source/UI/AudioSettingsDialog.h
     Source/UI/AssignMatrixDialog.h
@@ -330,6 +324,7 @@ if(BUILD_TESTING)
     juce_generate_juce_header(LanternRigTests)
     target_sources(LanternRigTests PRIVATE
         Tests/Regression.cpp
+        Source/DSP/StereoDelay.cpp
         Source/DSP/CabSection.cpp
         Source/Audio/CabRouting.h
         Source/DSP/PitchSection.cpp
@@ -338,7 +333,6 @@ if(BUILD_TESTING)
         Source/Audio/PresetManager.cpp
         Source/Audio/AssetLibraryManager.cpp
         Source/Audio/AssignManager.cpp
-        Source/DSP/TransposeSection.cpp
     )
     target_include_directories(LanternRigTests PRIVATE Source)
     target_compile_definitions(LanternRigTests PRIVATE

@@ -56,11 +56,10 @@ private:
     void updateFiltersIfNeeded(float smoothLoHz, float smoothHiHz, DelayMode mode) noexcept;
 
     double fs { 48000.0 };
-    int    maxDelaySamples { 242400 }; // 5.05 s @ 48 kHz (fits 1/1 @ 50 BPM cleanly!)
+    int    maxDelaySamples { 0 }; // Set by prepare() for the current sample rate.
 
-    // Pre-allocated Lagrange 3rd-order fractional stereo delay lines (5.05 s each)
-    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Lagrange3rd> delayLineL { 242400 };
-    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Lagrange3rd> delayLineR { 242400 };
+    // Pre-allocated Lagrange 3rd-order fractional stereo delay lines
+    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Lagrange3rd> delayLineL, delayLineR;
 
     // Pre-allocated circular reverse buffers for pitch-locked Reverse mode (ZERO RT allocs)
     std::vector<float> revBufL;

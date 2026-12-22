@@ -22,7 +22,7 @@ inline float flushDenormal(float x) noexcept
 
 /**
  * Bounded lock-free deferred garbage collector for audio-thread-owned heap objects
- * (e.g., nam::DSP slots, decoded BackingTrack buffers).
+ * (e.g., nam::DSP slots).
  *
  * Audio thread calls retireFromAudioThread(ptr) — O(1), ZERO allocations, ZERO locks.
  * UI / background housekeeping calls collectAll() to delete retired objects promptly off-RT.

@@ -92,7 +92,8 @@ void StereoReverb::prepare(double sampleRate, int maxBlockSize)
     maxBlock = std::max(64, maxBlockSize);
 
     // Pre-delay up to 250 ms (+ safety headroom, power-of-2 ring buffer)
-    const int minPre = static_cast<int>(std::ceil(fs * 0.27));
+    // Maximum pre-delay plus the last hall reflection and interpolation guard.
+    const int minPre = static_cast<int>(std::ceil(fs * 0.32)) + 2;
     int prePow2 = 1;
     while (prePow2 < minPre) prePow2 <<= 1;
     preDelayMask = prePow2 - 1;
@@ -101,6 +102,24 @@ void StereoReverb::prepare(double sampleRate, int maxBlockSize)
 
     // Diffuser prime times (up to ~35 ms at any SR)
     const double srScale = fs / 48000.0;
+    // Independent stereo diffusion before the late field. Delay lengths in samples at 48 kHz.
+    constexpr int cloudLengthsL[] = { 283, 499, 827, 1301 };
+    constexpr int cloudLengthsR[] = { 337, 571, 941, 1459 };
+    constexpr float cloudRates[] = { 0.19f, 0.31f, 0.43f, 0.59f };
+    for (size_t stage = 0; stage < cloudLeft.size(); ++stage)
+    {
+        const auto prepareCloudLine = [&](ModAllpassLine& line, int length, float phase)
+        {
+            line.baseDelay = static_cast<float>(length * srScale);
+            line.modDepth = static_cast<float>((14.0 + 4.0 * stage) * srScale);
+            line.lfoPhase = phase;
+            line.lfoInc = static_cast<float>(cloudRates[stage] / fs);
+            line.allocate(static_cast<int>(std::ceil(line.baseDelay + line.modDepth)));
+        };
+        const float phase = 0.17f * static_cast<float>(stage);
+        prepareCloudLine(cloudLeft[stage], cloudLengthsL[stage], phase);
+        prepareCloudLine(cloudRight[stage], cloudLengthsR[stage], phase + 0.25f);
+    }
     const int maxDiffL[kNumDiffusers] = { 211, 353, 563, 887 };
     const int maxDiffR[kNumDiffusers] = { 229, 379, 599, 929 };
     for (int d = 0; d < kNumDiffusers; ++d)
@@ -141,7 +160,10 @@ void StereoReverb::prepare(double sampleRate, int maxBlockSize)
     const int shimBlock    = std::max(512, static_cast<int>(std::round(fs * (1536.0 / 48000.0))));
     const int shimInterval = std::max(128, static_cast<int>(std::round(fs * (384.0  / 48000.0))));
     shimmerStretch.configure(1, shimBlock, shimInterval, false);
-    shimmerStretch.setTransposeSemitones(+12.0f, 0.18f);
+    shimmerStretchB.configure(1, shimBlock, shimInterval, false);
+    shimmerVoiceB.assign(static_cast<size_t>(maxBlock), 0.0f);
+    voiceBalance.reset(fs, 0.035);
+    shimmerRegen.reset(fs, 0.045);
 
     shimmerFeedBuf.assign(static_cast<size_t>(maxBlock), 0.0f);
     shimmerOutBuf.assign(static_cast<size_t>(maxBlock), 0.0f);
@@ -347,6 +369,8 @@ void StereoReverb::reset() noexcept
     std::fill(preDelayL.begin(), preDelayL.end(), 0.0f);
     std::fill(preDelayR.begin(), preDelayR.end(), 0.0f);
     preDelayWrite = 0;
+    for (auto& line : cloudLeft) line.clear();
+    for (auto& line : cloudRight) line.clear();
 
     for (auto& d : diffL) d.clear();
     for (auto& d : diffR) d.clear();
@@ -417,6 +441,8 @@ void StereoReverb::configureModeGeometry(ReverbMode mode, bool crossfadeFromCurr
     static constexpr int kBaseDiffR[4] = { 191, 317, 499, 769 };
 
     const float* primes = kHallPrimes;
+    previousSpace = crossfadeFromCurrent ? currentSpace : mode;
+    currentSpace = mode;
     float diffScale = 1.0f;
 
     switch (mode)
@@ -515,6 +541,14 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
     {
         const bool wasInitialized = (activeModeInt >= 0);
         activeModeInt = modeInt;
+        // Codex and Supernova also set the shared pitch activity indicator.
+        if (mode == ReverbMode::Shimmer)
+            shimmerWasActive = false;
+        if (wasInitialized && mode == ReverbMode::Cloud)
+        {
+            for (auto& line : cloudLeft) line.clear();
+            for (auto& line : cloudRight) line.clear();
+        }
         if (mode == ReverbMode::Codex && codexBlend.getCurrentValue() == 0.0f)
             codexTank.reset();
         if (mode != ReverbMode::Supernova && mode != ReverbMode::Codex)
@@ -571,14 +605,18 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
     {
         case ReverbMode::Hall:      minRt60 = 0.55f; maxRt60 = 10.5f; break;
         case ReverbMode::Plate:     minRt60 = 0.45f; maxRt60 =  5.5f; break;
-        case ReverbMode::Cloud:     minRt60 = 0.85f; maxRt60 = 20.0f; break;
+        case ReverbMode::Cloud:     minRt60 = 1.60f; maxRt60 = 22.0f; break;
         case ReverbMode::Shimmer:   minRt60 = 0.75f; maxRt60 = 20.0f; break;
         case ReverbMode::TightRoom: minRt60 = 0.22f; maxRt60 =  1.8f; break;
         case ReverbMode::Spring:    minRt60 = 0.45f; maxRt60 =  4.8f; break;
         case ReverbMode::Supernova: minRt60 = 1.20f; maxRt60 = 24.0f; break;
         default: break;
     }
-    const float rt60Sec = minRt60 * std::pow(maxRt60 / minRt60, decayN);
+    // Give the middle of the Supernova decay control more sustain at the same endpoints.
+    const float decayLift = mode == ReverbMode::Cloud ? 0.48f
+                          : mode == ReverbMode::Supernova ? 0.32f : 0.0f;
+    const float decayCurve = decayN + decayLift * decayN * (1.0f - decayN);
+    const float rt60Sec = minRt60 * std::pow(maxRt60 / minRt60, decayCurve);
 
     const float activeMeanSec = (mode == ReverbMode::Supernova) ? snMeanLineSec
                               : (mode == ReverbMode::Spring)    ? springMeanSec
@@ -611,7 +649,9 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
     const double targetTankHpHz = (mode == ReverbMode::TightRoom) ? 180.0
                                 : (mode == ReverbMode::Plate)     ? 150.0
                                 : (mode == ReverbMode::Spring)    ? 160.0
-                                : (mode == ReverbMode::Cloud)     ? 135.0
+                                : (mode == ReverbMode::Cloud)     ?  68.0
+                                : (mode == ReverbMode::Hall)      ?  96.0
+                                : (mode == ReverbMode::Supernova) ?  76.0
                                                                   : 120.0;
     tankHpCoeffSmooth.setTargetValue(static_cast<float>(std::exp(-2.0 * juce::MathConstants<double>::pi * targetTankHpHz / fs)));
 
@@ -629,39 +669,55 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
     diffGSmooth.setTargetValue(targetDiffG);
     crossSinSmooth.setTargetValue(targetCrossSin);
 
-    // Block-wise +1 Octave Shimmer generation ONLY when Mode == Shimmer AND Shimmer > 0.5% AND not Auto-Protected
+    // Both voices share the same excitation and remain idle outside Shimmer.
     const int n = std::min(numSamples, maxBlock);
     const bool runShimmer = !autoProtected && (mode == ReverbMode::Shimmer)
         && (shimN > 0.005f || shimmerSmooth.getCurrentValue() > 0.005f);
 
     if (runShimmer)
     {
+        const auto settings = (secondarySlot ? state.shimmer2 : state.shimmer).read();
+        shimmerStretch.setTransposeSemitones(static_cast<float>(settings.pitchA), 0.18f);
+        shimmerStretchB.setTransposeSemitones(static_cast<float>(settings.pitchB), 0.18f);
         if (!shimmerWasActive)
         {
             shimmerStretch.reset();
+            shimmerStretchB.reset();
+            voiceBalance.setCurrentAndTargetValue(settings.balance);
+            shimmerRegen.setCurrentAndTargetValue(settings.regen);
+            lastShimmerBlock = 0;
             shimmerHpf.reset();
             shimmerLpf.reset();
             juce::FloatVectorOperations::clear(shimmerFeedBuf.data(), n);
             juce::FloatVectorOperations::clear(shimmerOutBuf.data(), n);
         }
 
-        // Musical worship shimmer tone window (3.6 kHz .. 5.2 kHz warmth LPF)
-        const float shimCutHz = 3600.0f + 1600.0f * toneN;
+        voiceBalance.setTargetValue(settings.balance);
+        shimmerRegen.setTargetValue(settings.regen);
+        const float shimCutHz = std::min(0.42f * static_cast<float>(fs),
+                                         1800.0f * std::pow(4.5f, settings.colour));
         if (std::abs(shimCutHz - cachedShimmerLpfHz) > 15.0f)
         {
             shimmerLpf.setLowPass(fs, static_cast<double>(shimCutHz), 0.7071);
             cachedShimmerLpfHz = shimCutHz;
         }
 
+        if (n > lastShimmerBlock)
+            juce::FloatVectorOperations::clear(shimmerFeedBuf.data() + lastShimmerBlock, n - lastShimmerBlock);
+        lastShimmerBlock = n;
         float* inArr[1]  = { shimmerFeedBuf.data() };
         float* outArr[1] = { shimmerOutBuf.data() };
+        float* outB[1] = { shimmerVoiceB.data() };
         shimmerStretch.process(inArr, n, outArr, n);
+        shimmerStretchB.process(inArr, n, outB, n);
 
         for (int i = 0; i < n; ++i)
         {
-            float sh = shimmerHpf.processSample(shimmerOutBuf[static_cast<size_t>(i)]);
+            const float blend = voiceBalance.getNextValue();
+            const float voices = outArr[0][i] * (1.0f - blend) + outB[0][i] * blend;
+            float sh = shimmerHpf.processSample(voices);
             sh = shimmerLpf.processSample(sh);
-            shimmerOutBuf[static_cast<size_t>(i)] = fastTanh(sh * 0.85f);
+            shimmerOutBuf[static_cast<size_t>(i)] = fastTanh(sh * 1.08f);
         }
     }
     else
@@ -717,10 +773,10 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
     float  worstDuckGrDb = 0.0f;
     const float maxPreSafe = static_cast<float>(preDelayMask - 2);
     const float srRatio    = static_cast<float>(fs / 48000.0);
-    const float modeModSmp = (mode == ReverbMode::Cloud || mode == ReverbMode::Shimmer) ? (18.0f * srRatio)
-                           : (mode == ReverbMode::Hall  || mode == ReverbMode::Plate)   ? (13.0f * srRatio)
-                           : (mode == ReverbMode::TightRoom)                            ? (6.0f  * srRatio)
-                                                                                        : (3.0f  * srRatio);
+    const float modeModSmp = srRatio * (mode == ReverbMode::Cloud ? 8.0f
+                                      : mode == ReverbMode::Shimmer ? 15.0f
+                                      : mode == ReverbMode::Hall ? 10.0f
+                                      : mode == ReverbMode::Plate ? 5.0f : 3.0f);
 
     for (int i = 0; i < n; ++i)
     {
@@ -772,12 +828,31 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
         float snWetL  = 0.0f, snWetR  = 0.0f;
 
         // ---------------------------------------------------------------------
-        // 2A. 8-Channel Zero-Modulation FDN Tank (CLOUD / SHIMMER / PLATE / HALL / ROOM)
+        // 2A. Shared diffuse field with mode-specific stereo pickups.
         // ---------------------------------------------------------------------
         if (needFdn)
         {
-            float diffInL = diffL[0].process(preL, diffG, modeXf);
-            float diffInR = diffR[0].process(preR, diffG, modeXf);
+            const float cloudBlend = currentSpace == ReverbMode::Cloud ? modeXf
+                                   : previousSpace == ReverbMode::Cloud ? 1.0f - modeXf : 0.0f;
+            float sourceL = preL, sourceR = preR;
+            if (cloudBlend > 0.0f)
+            {
+                float bloomL = preL, bloomR = preR;
+                const float depth = modVal * (0.65f + 0.35f * modVal);
+                for (size_t stage = 0; stage < cloudLeft.size(); ++stage)
+                {
+                    const float l = cloudLeft[stage].process(bloomL, 0.68f, depth);
+                    const float r = cloudRight[stage].process(bloomR, 0.68f, depth);
+                    // Alternate the stereo rotation to spread echoes without adding energy.
+                    const float cross = (stage & 1) ? -0.28f : 0.28f;
+                    bloomL = 0.96f * l + cross * r;
+                    bloomR = 0.96f * r - cross * l;
+                }
+                sourceL += cloudBlend * (bloomL - preL);
+                sourceR += cloudBlend * (bloomR - preR);
+            }
+            float diffInL = diffL[0].process(sourceL, diffG, modeXf);
+            float diffInR = diffR[0].process(sourceR, diffG, modeXf);
             diffInL = diffL[1].process(diffInL, diffG, modeXf);
             diffInR = diffR[1].process(diffInR, diffG, modeXf);
 
@@ -825,7 +900,60 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             fdnWetR = (fdnRead[1] - fdnRead[3] + fdnRead[5] + fdnRead[7]) * 0.42f;
 
             if (runShimmer)
-                shimmerFeedBuf[static_cast<size_t>(i)] = (fdnWetL + fdnWetR) * 0.55f;
+            {
+                const float regen = shimmerRegen.getNextValue();
+                const float input = (diffInL + diffInR) * 0.24f;
+                const float tail = (fdnWetL + fdnWetR) * 0.55f;
+                shimmerFeedBuf[static_cast<size_t>(i)] = input + regen * (tail - input);
+            }
+
+            // Pickups sit outside both feedback paths. Read reflections relative
+            // to the moving pre-delay so that zero and maximum settings both work.
+            const auto pickup = [&](ReverbMode space, bool rightChannel)
+            {
+                const auto& nearEar = rightChannel ? preDelayR : preDelayL;
+                const auto& farEar = rightChannel ? preDelayL : preDelayR;
+                const auto reflection = [&](const auto& buffer, int samples48)
+                {
+                    const int offset = juce::roundToInt(samples48 * srRatio);
+                    const float a = buffer[static_cast<size_t>((p0 - offset) & preDelayMask)];
+                    const float b = buffer[static_cast<size_t>((p1 - offset) & preDelayMask)];
+                    return a + pFr * (b - a);
+                };
+                const float field = rightChannel ? fdnWetR : fdnWetL;
+                const float opposite = rightChannel ? fdnWetL : fdnWetR;
+                switch (space)
+                {
+                    case ReverbMode::TightRoom:
+                        return 0.83f * field + 0.19f * reflection(nearEar, rightChannel ? 239 : 151)
+                             - 0.13f * reflection(farEar, rightChannel ? 397 : 463)
+                             + 0.09f * reflection(nearEar, rightChannel ? 809 : 677);
+                    case ReverbMode::Hall:
+                        return 1.16f * field + 0.10f * reflection(nearEar, rightChannel ? 911 : 727)
+                             + 0.08f * reflection(farEar, rightChannel ? 1481 : 1699)
+                             - 0.06f * reflection(nearEar, rightChannel ? 2719 : 2381);
+                    case ReverbMode::Plate:
+                        return 1.12f * field + 0.18f * (rightChannel ? diffInR : diffInL);
+                    case ReverbMode::Cloud:
+                        return 1.67f * field - 0.16f * opposite
+                             + 0.105f * (rightChannel ? diffInR : diffInL);
+                    case ReverbMode::Shimmer:
+                        return 1.18f * field + 0.62f * shimAmt * shimmerOutBuf[static_cast<size_t>(i)];
+                    default:
+                        return field;
+                }
+            };
+            const auto blendedPickup = [&](bool rightChannel)
+            {
+                const float next = pickup(currentSpace, rightChannel);
+                if (modeXf >= 1.0f) return next;
+                const float prior = pickup(previousSpace, rightChannel);
+                return prior + modeXf * (next - prior);
+            };
+            const float returnL = blendedPickup(false);
+            const float returnR = blendedPickup(true);
+            fdnWetL = returnL;
+            fdnWetR = returnR;
 
             hadamard8(fdnRead);
 
@@ -900,8 +1028,9 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             springLineB.write(writeB);
 
             // Stereo dual-spring pickup extraction
-            sprWetL = (0.78f * tapA + 0.22f * dispA) * 0.88f;
-            sprWetR = (0.78f * tapB + 0.22f * dispB) * 0.88f;
+            const float pickupDrip = 0.12f + 0.24f * dripVal;
+            sprWetL = 0.74f * tapA + pickupDrip * dispA;
+            sprWetR = 0.74f * tapB + pickupDrip * dispB;
         }
 
         // ---------------------------------------------------------------------
@@ -1111,8 +1240,10 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
 
             // Sum First-Strum MicroPitch Halo + 16-ch Cloud Tank + Tri-Harmonic Shimmer + Micro-Grain Sparkles
             const float grainOutScale = 0.10f + 0.34f * snShimG;
-            snWetL = snAirShelfL.processSample(snTankOutL * 0.95f + haloL * 0.30f + triL * (0.34f * snShimG) + grL * grainOutScale);
-            snWetR = snAirShelfR.processSample(snTankOutR * 0.95f + haloR * 0.30f + triR * (0.34f * snShimG) + grR * grainOutScale);
+            // Lift the diffuse return outside the feedback loop to preserve the early attack.
+            constexpr float tankReturn = 1.55f;
+            snWetL = snAirShelfL.processSample(snTankOutL * tankReturn + haloL * 0.30f + triL * (0.34f * snShimG) + grL * grainOutScale);
+            snWetR = snAirShelfR.processSample(snTankOutR * tankReturn + haloR * 0.30f + triR * (0.34f * snShimG) + grR * grainOutScale);
         }
 
         float baseWetL = fdnWetL + sprB * (sprWetL - fdnWetL);

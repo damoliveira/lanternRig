@@ -12,7 +12,6 @@ const char* ChainTopology::getNodeKey(ChainNodeType node) noexcept
     switch (node)
     {
         case ChainNodeType::Gate:      return "gate";
-        case ChainNodeType::Transpose: return "transpose";
         case ChainNodeType::Comp:      return "comp";
         case ChainNodeType::Pog:       return "pog";
         case ChainNodeType::Whammy:    return "whammy";
@@ -39,9 +38,8 @@ const char* ChainTopology::getNodeShortLabel(ChainNodeType node) noexcept
     switch (node)
     {
         case ChainNodeType::Gate:      return "GATE";
-        case ChainNodeType::Transpose: return "CAPO";
         case ChainNodeType::Comp:      return "COMP";
-        case ChainNodeType::Pog:       return "POG";
+        case ChainNodeType::Pog:       return "FX";
         case ChainNodeType::Whammy:    return "WHAMMY";
         case ChainNodeType::Wah:       return "WAH";
         case ChainNodeType::Ts8:       return "OD: TS8";
@@ -66,9 +64,8 @@ const char* ChainTopology::getNodeFullName(ChainNodeType node) noexcept
     switch (node)
     {
         case ChainNodeType::Gate:      return "Smart Noise Gate";
-        case ChainNodeType::Transpose: return "Virtual Capo / Transpose";
         case ChainNodeType::Comp:      return "Parallel Compressor";
-        case ChainNodeType::Pog:       return "POG Polyphonic Octave";
+        case ChainNodeType::Pog:       return "FX";
         case ChainNodeType::Whammy:    return "Whammy Pitch Bend";
         case ChainNodeType::Wah:       return "Wah / Auto-Wah";
         case ChainNodeType::Ts8:       return "OD 2 (TS8 / BB)";
@@ -396,11 +393,9 @@ void ChainTopology::syncDriveOrder(bool bbFirst) noexcept
 ChainTopology ChainTopology::makeDefaultSeries(bool bbFirst) noexcept
 {
     ChainTopology t;
-    const ChainNodeType seq[13] = {
+    const ChainNodeType seq[] = {
         ChainNodeType::Gate,
-        ChainNodeType::Transpose,
         ChainNodeType::Pog,
-        ChainNodeType::Whammy,
         ChainNodeType::Wah,
         bbFirst ? ChainNodeType::Bb  : ChainNodeType::Ts8,
         bbFirst ? ChainNodeType::Ts8 : ChainNodeType::Bb,
@@ -419,11 +414,9 @@ ChainTopology ChainTopology::makeDefaultSeries(bool bbFirst) noexcept
 ChainTopology ChainTopology::makeDualAmpStereo() noexcept
 {
     ChainTopology t;
-    const ChainNodeType pre[7] = {
+    const ChainNodeType pre[] = {
         ChainNodeType::Gate,
-        ChainNodeType::Transpose,
         ChainNodeType::Pog,
-        ChainNodeType::Whammy,
         ChainNodeType::Wah,
         ChainNodeType::Bb,
         ChainNodeType::Ts8
@@ -454,11 +447,9 @@ ChainTopology ChainTopology::makeDualAmpStereo() noexcept
 ChainTopology ChainTopology::makeParallelAmbience() noexcept
 {
     ChainTopology t;
-    const ChainNodeType pre[10] = {
+    const ChainNodeType pre[] = {
         ChainNodeType::Gate,
-        ChainNodeType::Transpose,
         ChainNodeType::Pog,
-        ChainNodeType::Whammy,
         ChainNodeType::Wah,
         ChainNodeType::Bb,
         ChainNodeType::Ts8,
@@ -680,6 +671,20 @@ bool ChainTopology::fromJsonVar(const juce::var& v, ChainTopology& out)
 
     if (parsed.totalNodeCount() == 0)
         return false;
+
+    // Keep "pog" as the stable FX key. Fold the old default pair only when
+    // doing so preserves routing. Custom splits and reordered pedals stay intact.
+    int w = 0, lane = 0;
+    bool bottom = false;
+    if (parsed.findNode(ChainNodeType::Whammy, w, bottom, lane))
+    {
+        auto& stage = parsed.stages[static_cast<size_t>(w)];
+        if (!parsed.contains(ChainNodeType::Pog))
+            (bottom ? stage.bottomNodes : stage.topNodes)[static_cast<size_t>(lane)] = ChainNodeType::Pog;
+        else if (w > 0 && !stage.isParallel && !parsed.stages[w - 1].isParallel
+                 && parsed.stages[w - 1].topNodes[0] == ChainNodeType::Pog)
+            parsed.removeNode(ChainNodeType::Whammy);
+    }
 
     out = parsed;
     return true;

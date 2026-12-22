@@ -1,6 +1,5 @@
 #include "Network/WebRemoteServer.h"
 #include "BinaryData.h"
-#include "DSP/TransposeSection.h"
 #include "DSP/WorshipPadSynth.h"
 #include <algorithm>
 #include <cstring>
@@ -109,13 +108,6 @@ void WebRemoteServer::updateCtrlMetadata(const std::array<CtrlMacroConfig, Assig
     const juce::ScopedLock sl(metaLock);
     cachedCtrlMacros = macros;
     cachedCtrlCounts = assignCounts;
-}
-
-void WebRemoteServer::updateTrackMetadata(const std::vector<juce::String>& trackNames, const juce::String& activeTrackName)
-{
-    const juce::ScopedLock sl(metaLock);
-    cachedTrackNames      = trackNames;
-    cachedActiveTrackName = activeTrackName;
 }
 
 juce::String WebRemoteServer::detectLocalLanIpv4()
@@ -449,12 +441,6 @@ juce::String WebRemoteServer::buildStateJson() const
             ctrls.add(juce::var(cObj));
         }
         root->setProperty("ctrlMacros", ctrls);
-
-        juce::Array<juce::var> tNames;
-        for (const auto& tn : cachedTrackNames)
-            tNames.add(tn);
-        root->setProperty("tracks", tNames);
-        root->setProperty("activeTrack", cachedActiveTrackName);
     }
 
     root->setProperty("soloBoostDb", std::round(state.soloBoostDb.load(std::memory_order_relaxed) * 10.0f) / 10.0f);
@@ -472,9 +458,6 @@ juce::String WebRemoteServer::buildStateJson() const
     root->setProperty("dspLatMs",    std::round(state.dspLatencyMs.load(std::memory_order_relaxed) * 10.0f) / 10.0f);
     root->setProperty("latMs",       std::round(state.latencyMs.load(std::memory_order_relaxed) * 10.0f) / 10.0f);
 
-    const int trSemi = state.transposeSemitones.load(std::memory_order_relaxed);
-    root->setProperty("transpose",      trSemi);
-    root->setProperty("transposeBadge", TransposeSection::formatSemitoneBadge(trSemi));
     root->setProperty("comp",           state.compEnabled.load(std::memory_order_relaxed));
     root->setProperty("mod",            state.modEnabled.load(std::memory_order_relaxed));
 
@@ -504,24 +487,6 @@ juce::String WebRemoteServer::buildStateJson() const
     root->setProperty("globalEqProfile", state.globalEqProfile.load(std::memory_order_relaxed));
     root->setProperty("globalEqBypass",  state.globalEqBypass.load(std::memory_order_relaxed));
     root->setProperty("textSizeMode",    state.textSizeMode.load(std::memory_order_relaxed));
-
-    // Phase 8B: Studio & Practice Suite (Looper, Backing Track, Metronome)
-    root->setProperty("looperState",     state.looperState.load(std::memory_order_relaxed));
-    root->setProperty("looperPost",      state.looperPostMode.load(std::memory_order_relaxed));
-    root->setProperty("looperSync",      state.looperSyncToClick.load(std::memory_order_relaxed));
-    root->setProperty("looperLevelDb",   std::round(state.looperLevelDb.load(std::memory_order_relaxed) * 10.0f) / 10.0f);
-    root->setProperty("looperLenSec",    std::round(state.looperLengthSec.load(std::memory_order_relaxed) * 10.0f) / 10.0f);
-    root->setProperty("looperPosSec",    std::round(state.looperPosSec.load(std::memory_order_relaxed) * 10.0f) / 10.0f);
-    root->setProperty("looperCanUndo",   state.looperCanUndo.load(std::memory_order_relaxed));
-
-    root->setProperty("trackLoaded",     state.trackLoaded.load(std::memory_order_relaxed));
-    root->setProperty("trackPlaying",    state.trackPlaying.load(std::memory_order_relaxed));
-    root->setProperty("trackSpeed",      std::round(state.trackSpeed.load(std::memory_order_relaxed) * 100.0f));
-    root->setProperty("trackPitch",      state.trackPitchSemitones.load(std::memory_order_relaxed));
-    root->setProperty("trackVolDb",      std::round(state.trackVolumeDb.load(std::memory_order_relaxed) * 10.0f) / 10.0f);
-    root->setProperty("trackLoopAB",     state.trackLoopAB.load(std::memory_order_relaxed));
-    root->setProperty("trackPosSec",     std::round(state.trackPosSec.load(std::memory_order_relaxed)));
-    root->setProperty("trackDurSec",     std::round(state.trackDurationSec.load(std::memory_order_relaxed)));
 
     root->setProperty("metroOn",         state.metroEnabled.load(std::memory_order_relaxed));
     root->setProperty("metroTimeSig",    state.metroTimeSig.load(std::memory_order_relaxed));
@@ -579,8 +544,7 @@ const std::string& WebRemoteServer::getMobileHtmlPage()
   .sub { font-size: 12px; color: var(--sec); margin-top: 2px; }
   .pill { background: var(--well); border: 2px solid var(--em); padding: 5px 10px; font-size: 15px; color: var(--mint); font-variant-numeric: tabular-nums; }
   .tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin-bottom: 10px; }
-  .util-row { display: grid; grid-template-columns: 1.3fr 1fr; gap: 6px; margin-bottom: 10px; }
-  .capo-box { display: grid; grid-template-columns: 42px 1fr 42px; gap: 4px; padding: 4px; align-items: center; }
+  .util-row { display: grid; grid-template-columns: 1fr; gap: 6px; margin-bottom: 10px; }
   .ubtn {
     padding: 10px 6px; font-family: inherit; font-weight: 700; font-size: 15px; letter-spacing: 0.03em;
     color: var(--txt); background: #13261F; border: 2px solid var(--out); cursor: pointer; text-align: center;
@@ -692,11 +656,6 @@ const std::string& WebRemoteServer::getMobileHtmlPage()
   <div class="ctrl-grid" id="ctrlGrid"></div>
 
   <div class="util-row">
-    <div class="px capo-box">
-      <button class="ubtn" onclick="cmd({action:'transpose',index:-1})">-</button>
-      <button class="ubtn" id="capoBtn" onclick="cmd({action:'transpose',index:0})">CAPO 0</button>
-      <button class="ubtn" onclick="cmd({action:'transpose',index:1})">+</button>
-    </div>
     <button class="ubtn ph" id="outProfBtn" onclick="cmd({action:'toggle',id:'globalEqProfile'})">OUT: PHONES</button>
   </div>
 
@@ -735,38 +694,6 @@ const std::string& WebRemoteServer::getMobileHtmlPage()
   </div>
 
   <div id="tab-studio" class="sec">
-    <div class="px fcard">
-      <div class="flbl"><span style="color:var(--cyan)">PRE / POST LOOPER</span><span id="loopStTxt" style="color:var(--gold)">EMPTY</span></div>
-      <div class="hero-row" style="margin-bottom:8px;">
-        <button class="bigbtn" id="mLoopRec" onclick="cmd({action:'looper',id:'rec'})">REC / PLAY</button>
-        <button class="bigbtn" id="mLoopMode" onclick="cmd({action:'looper',id:'mode'})">PRE DI</button>
-      </div>
-      <div class="pad-grid" style="margin-bottom:0;">
-        <button class="ubtn" onclick="cmd({action:'looper',id:'stop'})">STOP</button>
-        <button class="ubtn" onclick="cmd({action:'looper',id:'undo'})">UNDO</button>
-        <button class="ubtn" onclick="cmd({action:'looper',id:'clear'})">CLEAR</button>
-      </div>
-    </div>
-    <div class="px fcard">
-      <div class="flbl"><span style="color:var(--bb)">BACKING TRACK</span><span id="trkNameTxt" style="color:var(--sec)">No Track</span></div>
-      <div class="hero-row" style="margin-bottom:8px;">
-        <button class="bigbtn" id="mTrkPlay" onclick="cmd({action:'track',id:'play'})">PLAY</button>
-        <button class="bigbtn" onclick="cmd({action:'track',id:'rewind'})">REWIND</button>
-      </div>
-      <div class="pad-grid" style="margin-bottom:10px;">
-        <button class="ubtn" onclick="cmd({action:'track',id:'setA'})">SET A</button>
-        <button class="ubtn" onclick="cmd({action:'track',id:'setB'})">SET B</button>
-        <button class="ubtn" id="mTrkAB" onclick="cmd({action:'track',id:'loopAB'})">A-B OFF</button>
-      </div>
-      <div class="frow">
-        <div class="flbl"><span>SPEED</span><span id="v-trackSpeed">100%</span></div>
-        <input type="range" id="s-trackSpeed" min="50" max="125" step="1" value="100" oninput="slide('trackSpeed',this.value)"/>
-      </div>
-      <div class="frow">
-        <div class="flbl"><span>TRACK VOL</span><span id="v-trackVol">-6.0 dB</span></div>
-        <input type="range" id="s-trackVol" min="-36" max="0" step="0.5" value="-6" oninput="slide('trackVol',this.value)"/>
-      </div>
-    </div>
     <div class="px fcard">
       <div class="flbl"><span style="color:var(--del)">METRONOME</span><span id="mMetroBeat">BEAT 1</span></div>
       <div class="hero-row" style="margin-bottom:10px;">
@@ -937,9 +864,6 @@ async function poll() {
     document.getElementById('swapTxt').textContent = s.swap ? 'BB>TS8' : 'TS8>BB';
     document.getElementById('droneMini').textContent = s.padEnabled ? ('PAD ' + (s.padKeyName || 'G')) : 'PAD OFF';
 
-    const capoBtn = document.getElementById('capoBtn');
-    capoBtn.textContent = (s.transpose === 0) ? 'CAPO 0' : ('CAPO ' + (s.transpose > 0 ? '+' : '') + s.transpose);
-    capoBtn.style.color = (s.transpose === 0) ? '#f4f7ff' : '#facc15';
 
     const outBtn = document.getElementById('outProfBtn');
     const isPa = (s.globalEqProfile === 1);
@@ -1049,29 +973,6 @@ async function poll() {
       document.getElementById('v-wahPos').textContent = wp + '%';
     }
 
-    const lsNames = ['EMPTY', 'WAIT...', 'REC', 'PLAY', 'OVERDUB', 'STOP'];
-    const ls = s.looperState || 0;
-    document.getElementById('loopStTxt').textContent = lsNames[ls] + ' ' + (s.looperLenSec || 0) + 's';
-    const lRec = document.getElementById('mLoopRec');
-    lRec.textContent = (ls === 2) ? 'REC -> PLAY' : (ls === 3 ? 'PLAY -> DUB' : (ls === 4 ? 'DUB -> PLAY' : 'REC / PLAY'));
-    lRec.style.background = (ls === 2) ? '#DC2626' : (ls === 3 ? '#15803D' : (ls === 4 ? '#D97706' : '#22294A'));
-    document.getElementById('mLoopMode').textContent = s.looperPost ? 'POST JAM' : 'PRE DI';
-
-    document.getElementById('trkNameTxt').textContent = s.activeTrack || 'No Track';
-    const tp = document.getElementById('mTrkPlay');
-    tp.textContent = s.trackPlaying ? 'PAUSE' : 'PLAY';
-    tp.style.background = s.trackPlaying ? '#15803D' : '#1D4ED8';
-    const tab = document.getElementById('mTrkAB');
-    tab.textContent = s.trackLoopAB ? 'A-B ON' : 'A-B OFF';
-    tab.style.color = s.trackLoopAB ? '#FACC15' : '#EAF0F6';
-    if (dragging !== 'trackSpeed' && s.trackSpeed !== undefined) {
-      document.getElementById('s-trackSpeed').value = s.trackSpeed;
-      document.getElementById('v-trackSpeed').textContent = s.trackSpeed + '%';
-    }
-    if (dragging !== 'trackVol' && s.trackVolDb !== undefined) {
-      document.getElementById('s-trackVol').value = s.trackVolDb;
-      document.getElementById('v-trackVol').textContent = Number(s.trackVolDb).toFixed(1) + ' dB';
-    }
     const sigNames = ['4/4', '3/4', '6/8', '2/4'];
     const mo = document.getElementById('mMetroOn');
     mo.textContent = s.metroOn ? 'CLICK ON' : 'CLICK OFF';
