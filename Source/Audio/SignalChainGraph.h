@@ -50,6 +50,9 @@ struct ParallelMergeConfig
     float levelTopDb        { 0.0f };  // -24.0 .. +12.0 dB
     float levelBottomDb     { 0.0f };  // -24.0 .. +12.0 dB
     bool  phaseInvertBottom { false };
+    float irDelayMs { 0 }; // positive delays B, negative delays A
+    bool irFlipB { false }; // additional to manual merge polarity
+    int irPair { 0 }; // no alignment for legacy graphs
 };
 
 /**
@@ -70,6 +73,15 @@ struct ChainStage
     ParallelMergeConfig                         merge       {};
 
     bool contains(ChainNodeType node) const noexcept;
+    int cabOrientation() const noexcept
+    {
+        if (!isParallel) return 0;
+        const auto has = [](const auto& lane, int n, ChainNodeType node)
+        { return std::find(lane.begin(), lane.begin() + n, node) != lane.begin() + n; };
+        if (has(topNodes, topCount, ChainNodeType::CabA) && has(bottomNodes, bottomCount, ChainNodeType::CabB)) return 1;
+        if (has(topNodes, topCount, ChainNodeType::CabB) && has(bottomNodes, bottomCount, ChainNodeType::CabA)) return -1;
+        return 0;
+    }
 };
 
 /**

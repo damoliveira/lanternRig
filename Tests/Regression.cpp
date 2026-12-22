@@ -226,6 +226,66 @@ void namProfile(const juce::File& file)
 
 void cab()
 {
+    {
+        juce::TemporaryFile a(".wav"), b(".wav");
+        auto writeImpulse = [](const juce::File& path, int rate, int offset, float sign)
+        {
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> stream = path.createOutputStream();
+            auto writer = wav.createWriterFor(stream, juce::AudioFormatWriterOptions{}.withSampleRate(rate)
+                                              .withNumChannels(1).withBitsPerSample(24));
+            juce::AudioBuffer<float> impulse(1, rate / 10);
+            impulse.clear();
+            impulse.setSample(0, 0, .02f); // preserve attack when JUCE trims leading silence
+            for (int i = 0; i < rate/100; ++i)
+                impulse.setSample(0, offset + i, sign * .7f * float(std::exp(-4000.*i/rate)));
+            check(writer && writer->writeFromAudioSampleBuffer(impulse, 0, impulse.getNumSamples()), "IR test WAV");
+        };
+        writeImpulse(a.getFile(), 48000, 48, 1);
+        writeImpulse(b.getFile(), 96000, 192, -1);
+        for (bool full : {false, true})
+        {
+            const auto match = CabSection::analysePair(a.getFile(), b.getFile(), 48000, full);
+            check(match.reliable && match.flipB(false) && std::abs(match.delayMs+1) < .05f,
+                  "WAV polarity and delay after resampling");
+        }
+        const auto same = CabSection::analysePair(a.getFile(), a.getFile(), 48000, false);
+        check(same.reliable && same.delayMs == 0 && !same.flipB(false), "Aligned IR unchanged");
+    }
+    for (const int rate : {44100, 48000, 96000})
+    {
+        const int lag = rate / 1000;
+        std::vector<float> a(2048), b(2048);
+        check(!IrAlignment::estimate(a,b,rate).reliable, "Silent IR");
+        a[12] = 1; b[12+lag] = -.5f;
+        const auto result = IrAlignment::estimate(a,b,rate);
+        check(result.reliable && result.flipB(false) && !result.flipB(true)
+              && std::abs(result.delayMs * rate / 1000 + lag) < .001, "Delayed inverted B");
+        b[12+lag] = .5f;
+        const auto other = IrAlignment::estimate(b,a,rate);
+        check(other.reliable && !other.flipB(false) && std::abs(other.delayMs + result.delayMs) < .001, "Delayed A");
+        std::fill(b.begin(), b.end(), .1f);
+        check(!IrAlignment::estimate(a,b,rate).reliable, "Unrelated IR");
+        IrTapDelay tap;
+        tap.prepare(rate);
+        float left[137] {}, right[137] {};
+        for (int i = 0; i < 14; ++i) tap.process(left, right, 137, other.delayMs);
+        left[0] = 1.f; right[0] = -.25f;
+        tap.process(left, right, 137, other.delayMs);
+        check(std::abs(left[lag]-1.f) < .001f && std::abs(right[lag]+.25f) < .001f, "IR delay tap");
+    }
+    auto dual = ChainTopology::makeDualAmpStereo();
+    int stage = -1, lane = -1;
+    bool bottom = false;
+    check(dual.findNode(ChainNodeType::CabB, stage, bottom, lane)
+          && dual.stages[size_t(stage)].cabOrientation() == 1, "Parallel IR routing");
+    auto& m = dual.stages[size_t(stage)].merge;
+    m.irDelayMs = -1.5f; m.irFlipB = true; m.irPair = 321;
+    ChainTopology restoredGraph;
+    check(ChainTopology::fromJsonVar(juce::JSON::parse(juce::JSON::toString(dual.toJsonVar())), restoredGraph)
+          && restoredGraph.stages[size_t(stage)].merge.irPair == 321
+          && restoredGraph.stages[size_t(stage)].merge.irFlipB
+          && restoredGraph.stages[size_t(stage)].merge.irDelayMs == -1.5f, "IR preset recall");
     check(captureIncludesCab("amp_cab", "Match C30"), "NAM amp_cab");
     check(!captureIncludesCab("amp", "Full Rig"), "explicit amp tag wins");
     check(captureIncludesCab({}, "Clean FULL_RIG"), "untagged full rig");
@@ -1454,6 +1514,16 @@ void testDsp()
 
 int main(int argc, char** argv)
 {
+    if (argc == 4 && juce::String(argv[1]) == "ir-align")
+    {
+        for (const bool full : {false, true})
+        {
+            const auto result = CabSection::analysePair(juce::File(argv[2]), juce::File(argv[3]), 48000, full);
+            std::cout << "Full " << full << " original " << result.original << " peak " << result.correlation
+                      << " delay " << result.delayMs << " reliable " << result.reliable << std::endl;
+        }
+        return 0;
+    }
     try
     {
         if (argc == 3 && juce::String(argv[1]) == "nam-profile")

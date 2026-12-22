@@ -529,6 +529,9 @@ juce::var ChainTopology::toJsonVar() const
             mo->setProperty("levelTopDb",        st.merge.levelTopDb);
             mo->setProperty("levelBottomDb",     st.merge.levelBottomDb);
             mo->setProperty("phaseInvertBottom", st.merge.phaseInvertBottom);
+            mo->setProperty("irDelayMs", st.merge.irDelayMs);
+            mo->setProperty("irFlipB", st.merge.irFlipB);
+            mo->setProperty("irPair", st.merge.irPair);
             so->setProperty("merge", juce::var(mo));
         }
 
@@ -597,6 +600,13 @@ bool ChainTopology::fromJsonVar(const juce::var& v, ChainTopology& out)
                         if (mo->hasProperty("levelTopDb"))        st.merge.levelTopDb        = std::clamp(static_cast<float>(mo->getProperty("levelTopDb")), -24.0f, 12.0f);
                         if (mo->hasProperty("levelBottomDb"))     st.merge.levelBottomDb     = std::clamp(static_cast<float>(mo->getProperty("levelBottomDb")), -24.0f, 12.0f);
                         if (mo->hasProperty("phaseInvertBottom")) st.merge.phaseInvertBottom = static_cast<bool>(mo->getProperty("phaseInvertBottom"));
+                        const float ms = float(mo->getProperty("irDelayMs"));
+                        if (std::isfinite(ms) && std::abs(ms) <= 5.f)
+                        {
+                            st.merge.irDelayMs = ms;
+                            st.merge.irFlipB = bool(mo->getProperty("irFlipB"));
+                            st.merge.irPair = int(mo->getProperty("irPair"));
+                        }
                     }
                 }
 

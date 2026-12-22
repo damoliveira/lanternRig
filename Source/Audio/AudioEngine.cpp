@@ -417,6 +417,8 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
     // CRITICAL 64-128 smp ASIO optimization: pass actual host blockSize to CabSection so
     // juce::dsp::Convolution sizes its head FFT to 64/128 smp instead of 4096 smp!
     cabSection.prepare(currentSampleRate, blockSize);
+    irDelayA.prepare(currentSampleRate);
+    irDelayB.prepare(currentSampleRate);
     stereoMod.prepare(currentSampleRate, kMaxInternalBlockSize);
     stereoMod2.prepare(currentSampleRate, kMaxInternalBlockSize);
     stereoDelay.prepare(currentSampleRate, kMaxInternalBlockSize);
@@ -886,6 +888,27 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                     kBR = gB * pBR;
                 }
 
+                const int orientation = stage.cabOrientation();
+                if (orientation != 0)
+                {
+                    auto pair = stage.merge.irPair;
+                    auto offsetMs = stage.merge.irDelayMs;
+                    auto flip = stage.merge.irFlipB;
+                    cabSection.readPreview(pair, offsetMs, flip);
+                    const bool align = pair != 0 && pair == cabSection.pairId()
+                        && mix == CabRoute::Mix::both && state.cabEnabled.load() && state.cabBEnabled.load()
+                        && state.cabUseCustomIr.load() && state.cabUseCustomIrB.load()
+                        && state.cabIrLoaded.load() && state.cabIrBLoaded.load()
+                        && !state.cabAutoBypassed.load() && !state.cabBAutoBypassed.load();
+                    const float ms = align ? offsetMs : 0.f;
+                    irDelayA.process(orientation > 0 ? outL : railBL, orientation > 0 ? outR : railBR, chunk, -ms);
+                    irDelayB.process(orientation > 0 ? railBL : outL, orientation > 0 ? railBR : outR, chunk, ms);
+                    if (align && flip)
+                    {
+                        if (orientation > 0) { kBL = -kBL; kBR = -kBR; }
+                        else { kAL = -kAL; kAR = -kAR; }
+                    }
+                }
                 mergeGains[static_cast<size_t>(sIdx)].mix(outL, outR, railBL, railBR, chunk,
                                                           { kAL, kAR, kBL, kBR });
                 railAStereo = true;
@@ -896,8 +919,12 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
             juce::FloatVectorOperations::copy(outR, outL, chunk);
 
         if (transition.apply(outL, outR, chunk))
+        {
+            irDelayA.reset();
+            irDelayB.reset();
             for (auto& gains : mergeGains)
                 gains.initialized = false;
+        }
         lastExecMask  = execMask;
 
         // Stage 6B-Mute: Smooth Guitar Tuner Mute Fade (12 ms) BEFORE Pad/Track/Click sum!

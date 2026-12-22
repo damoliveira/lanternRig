@@ -297,6 +297,8 @@ public:
         refreshFromGraph();
     }
 
+    ~ChainEditorView() override { audioEngine.getCabSection().previewAlignment(0); }
+
     void showOd(int index)
     {
         selectedNode = index == 0 ? ChainNodeType::Bb : ChainNodeType::Ts8;
@@ -763,6 +765,114 @@ private:
     void notifyEdited()
     {
         if (onRigEdited) onRigEdited();
+    }
+
+    std::unique_ptr<juce::ThreadPool> irWorker;
+    bool analysingIr = false;
+
+    static int irStage(const ChainTopology& graph)
+    {
+        for (int i = 0; i < graph.stageCount; ++i)
+            if (graph.stages[size_t(i)].cabOrientation() != 0) return i;
+        return -1;
+    }
+
+    bool irReady() const
+    {
+        return rigState.cabEnabled.load() && rigState.cabBEnabled.load()
+            && rigState.cabUseCustomIr.load() && rigState.cabUseCustomIrB.load()
+            && !rigState.cabAutoBypassed.load() && !rigState.cabBAutoBypassed.load();
+    }
+
+    static void irMessage(const juce::String& message)
+    {
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "IR Align", message);
+    }
+
+    void analyseIr()
+    {
+        if (analysingIr) return;
+        auto& cab = audioEngine.getCabSection();
+        const auto graph = audioEngine.getSignalChainGraph().getCurrentTopology();
+        const int stage = irStage(graph);
+        const int pair = cab.pairId();
+        if (stage < 0 || !pair || !irReady())
+        {
+            irMessage("Enable Cab A and Cab B on opposite lanes of one split. Load a custom IR in each. Full Rig captures bypass their cab.");
+            return;
+        }
+        const auto a = cab.getCurrentIrFile(), b = cab.getCurrentIrFileB();
+        const auto rate = rigState.sampleRate.load();
+        const bool full = cab.isFullIrLengthMode();
+        const auto key = juce::JSON::toString(graph.toJsonVar(), true);
+        auto safe = juce::Component::SafePointer<ChainEditorView>(this);
+        const auto valid = [safe, key, pair, rate]
+        {
+            return safe && safe->irReady() && safe->rigState.sampleRate.load() == rate
+                && safe->audioEngine.getCabSection().pairId() == pair
+                && juce::JSON::toString(safe->audioEngine.getSignalChainGraph().getCurrentTopology().toJsonVar(), true) == key;
+        };
+        if (!irWorker) irWorker = std::make_unique<juce::ThreadPool>(1);
+        analysingIr = true;
+        irWorker->addJob([safe, a, b, rate, full, valid, pair, stage]
+        {
+            const auto result = CabSection::analysePair(a, b, rate, full);
+            juce::MessageManager::callAsync([safe, valid, result, pair, stage]
+            {
+                if (!safe) return;
+                safe->analysingIr = false;
+                if (!valid()) { irMessage("The rig changed. Analyse again."); return; }
+                const auto topology = safe->audioEngine.getSignalChainGraph().getCurrentTopology();
+                const bool manual = topology.stages[size_t(stage)].merge.phaseInvertBottom;
+                const bool flip = result.flipB(manual);
+                juce::String info;
+                info << "IR correlation  " << juce::String(manual ? -result.original : result.original, 2)
+                     << "  ->  " << juce::String(std::abs(result.correlation), 2);
+                if (!result.reliable)
+                {
+                    irMessage(info + "\nWeak or ambiguous match. No changes made.");
+                    return;
+                }
+                if (!flip && result.delayMs == 0.f)
+                {
+                    irMessage(info + "\nThese IRs are already aligned. No correction needed."
+                              + (topology.stages[size_t(stage)].merge.irPair != 0
+                                 ? juce::String("\nUse RESET ALIGN to remove the saved correction.") : juce::String()));
+                    return;
+                }
+                info << "\nDelay Cab " << (result.delayMs < 0 ? "A" : "B")
+                     << " by " << juce::String(std::abs(result.delayMs), 3) << " ms"
+                     << (flip ? "  |  Invert B" : "  |  Keep polarity")
+                     << "\nIRs only. Compare in mono before saving the preset.";
+                auto* dialog = new juce::AlertWindow("IR Align", info, juce::MessageBoxIconType::NoIcon, safe.getComponent());
+                dialog->addButton("Preview", 2);
+                dialog->addButton("Apply", 1);
+                dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+                auto* preview = dialog->getButton(0);
+                preview->setClickingTogglesState(true);
+                preview->onClick = [safe, valid, pair, result, flip, preview]
+                {
+                    if (!safe) return;
+                    const bool on = preview->getToggleState() && valid();
+                    safe->audioEngine.getCabSection().previewAlignment(on ? pair : 0, result.delayMs, flip);
+                    preview->setButtonText(on ? "Original" : "Preview");
+                };
+                dialog->enterModalState(true, juce::ModalCallbackFunction::create(
+                    [safe, valid, stage, pair, result, flip](int choice)
+                {
+                    if (!safe) return;
+                    safe->audioEngine.getCabSection().previewAlignment(0);
+                    if (choice != 1) return;
+                    if (!valid()) { irMessage("The rig changed. Analyse again."); return; }
+                    auto updated = safe->audioEngine.getSignalChainGraph().getCurrentTopology();
+                    auto& merge = updated.stages[size_t(stage)].merge;
+                    merge.irDelayMs = result.delayMs;
+                    merge.irFlipB = flip;
+                    merge.irPair = pair;
+                    safe->publishAndRefresh(updated);
+                }), true);
+            });
+        });
     }
 
     void publishAndRefresh(const ChainTopology& newTopo)
@@ -2552,6 +2662,32 @@ private:
                                  rigState.cabFullIrLength.store(on, std::memory_order_relaxed);
                                  audioEngine.getCabSection().setFullIrLengthMode(on);
                              });
+                {
+                    auto align = std::make_unique<juce::TextButton>("IR ALIGN");
+                    align->onClick = [this] { analyseIr(); };
+                    addAndMakeVisible(*align);
+                    genericButtons.push_back(std::move(align));
+                    const int stage = irStage(cachedTopology);
+                    if (stage >= 0 && cachedTopology.stages[size_t(stage)].merge.irPair != 0)
+                    {
+                        auto clear = std::make_unique<juce::TextButton>("RESET ALIGN");
+                        clear->onClick = [safe = juce::Component::SafePointer<ChainEditorView>(this)]
+                        {
+                            juce::MessageManager::callAsync([safe]
+                            {
+                                if (!safe) return;
+                                auto graph = safe->audioEngine.getSignalChainGraph().getCurrentTopology();
+                                const int index = irStage(graph);
+                                if (index < 0) return;
+                                auto& m = graph.stages[size_t(index)].merge;
+                                m.irDelayMs = 0; m.irFlipB = false; m.irPair = 0;
+                                safe->publishAndRefresh(graph);
+                            });
+                        };
+                        addAndMakeVisible(*clear);
+                        genericButtons.push_back(std::move(clear));
+                    }
+                }
                 break;
 
             case ChainNodeType::Mod:

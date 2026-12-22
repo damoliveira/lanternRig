@@ -19,7 +19,7 @@ Abra este arquivo primeiro. A divisão abaixo tem prioridade sobre a numeração
 - Com desempenho estável, retomar o alinhamento dos IRs e o roteiro musical abaixo. Adiar versão móvel, perfis adicionais de qualidade e mudanças amplas de arquitetura até haver necessidade concreta.
 
 1. Monitor estéreo, largura independente por perfil e análise de compatibilidade mono por bandas. Validar no PA e em fones.
-2. Próxima entrega técnica: alinhamento de IRs A/B. Analisar os impulsos após corte e reamostragem fora do callback. Estimar atraso e polaridade por correlação normalizada. Mostrar confiança, oferecer prévia, aplicar e desfazer. Validar atrasos positivos e negativos, sinais invertidos, silêncio e sinais sem relação. Examinar a interação com a inversão do merge antes de alterar o grafo.
+2. Validar a escuta de IR ALIGN em uma cadeia paralela e conferir Preview, Original, Cancel e Reset Align com guitarra. Depois avançar para medição de loudness e compensação de volume.
 3. Depois, medição de loudness e compensação de volume, EQ paramétrico com análise espectral, histórico e comparação A/B, morphing de cenas e spillover. Reservar mudanças de DSP, grafo, modelos NAM, persistência e migração para esta fila.
 
 ## Ponto de retomada
@@ -92,7 +92,7 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 - [ ] EQ móvel na cadeia, modos Low/High Cut, gráfico de 10 bandas e paramétrico de 6 bandas com frequência, ganho e Q. Resposta plana no reset.
 - [ ] Curva interativa com pontos arrastáveis e espectro em tempo real por FIFO e FFT fora da thread de áudio. Confirmar curva teórica contra impulso.
 - [ ] Central NAM/IR com busca, favoritos, classificação Clean/Crunch/Drive/High Gain, fabricante, tipo, taxa e calibração. Ganhos por captura, IR preferido e A/B com compensação. Reutilizar detecção Full Rig, NAM SETUP, medidores e calibração existentes.
-- [ ] Alinhamento temporal e polaridade dos IRs com verificação mono. Conferir o que o mixer já aplica. Evitar alterar a fase de um preset sem opção de retorno.
+- [x] IR ALIGN em Cab A e Cab B, com prévia e restauração. Validar a soma no Mono Check da janela EQ.
 
 ### 5 • Expansão de efeitos
 
@@ -121,6 +121,12 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 - [ ] Antigravity — após definição dos controles, revisar nomes, unidades, dicas e tamanhos do editor. Escrever guia com exemplos de ajustes e conferir a navegação.
 
 ## Diário de continuidade
+
+### IR ALIGN • codex/lanternrig
+
+- Em Cab A ou Cab B, abrir IR ALIGN com dois WAVs em ramos opostos do mesmo split. A análise usa os primeiros 45 ms após processamento do JUCE e busca até 5 ms em cada direção. O cálculo roda fora do callback. Recusa sinal fraco ou ambíguo e ignora deslocamentos menores que 0,25 amostra.
+- A correção atua nos ramos imediatamente antes do mixer. Considera a inversão manual existente. Preview e Original são temporários. Apply altera a cadeia, Reset Align remove a correção e salvar o preset grava o resultado. Presets antigos não recebem correção automática. A identificação do par usa nomes, tamanhos, datas dos arquivos e modo de corte. Reanalisar após trocar arquivos ou modo.
+- Source/DSP/IrAlignment.h e CabSection, AudioEngine, SignalChainGraph, ChainEditorView e Tests/Regression.cpp. Testes de atraso positivo e negativo, silêncio, sinais distintos, polaridade, WAVs com taxas diferentes e persistência no grafo. Os dez pares de IR locais a 48 kHz não exigiram correção. A análise cobre os IRs, sem estimar diferenças de fase dos amps ou demais efeitos.
 
 ### 22/12/2026 • codex/lanternrig • presença das caudas
 

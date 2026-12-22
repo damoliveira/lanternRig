@@ -146,6 +146,7 @@ private:
                           juce::int64 stageTicks[6]) noexcept;
 
     ChainTransition transition;
+    IrTapDelay irDelayA, irDelayB;
     std::array<MergeGains, ChainTopology::kMaxStages> mergeGains {};
 
     // Signal-chain DSP modules (Dual Amp A & Amp B!)

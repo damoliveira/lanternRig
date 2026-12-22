@@ -6,6 +6,7 @@
 
 #include "Audio/RigState.h"
 #include "DSP/DspUtils.h"
+#include "DSP/IrAlignment.h"
 
 namespace worship
 {
@@ -29,6 +30,26 @@ public:
 
     void selectBuiltInCab(); // Clears Slot A (reverts to Built-In A)
     void clearIrB();         // Clears Slot B
+    static IrAlignment analysePair(const juce::File&, const juce::File&, double rate, bool full);
+    void previewAlignment(int pair, float ms = 0, bool flip = false) noexcept
+    {
+        const auto us = std::clamp(juce::roundToInt(ms * 1000.f), -5000, 5000);
+        preview.store((uint64_t(pair) << 32) | (uint64_t(us+5000) << 1) | uint64_t(flip));
+    }
+    void readPreview(int& pair, float& ms, bool& flip) const noexcept
+    {
+        const auto value = preview.load();
+        if ((value >> 32) == 0) return;
+        pair = int(value >> 32);
+        ms = float(int(uint32_t(value) >> 1)-5000) * .001f;
+        flip = (value & 1u) != 0;
+    }
+    int pairId() const noexcept
+    {
+        const auto a = irIdA.load(), b = irIdB.load();
+        if (!a || !b) return 0;
+        return int((a*16777619u ^ b ^ (isFullIrLengthMode() ? 0x13579bu : 0u)) & 0x7fffffffu) | 1;
+    }
     void setFullIrLengthMode(bool fullLength);
     bool isFullIrLengthMode() const noexcept { return fullIrLengthFlag.load(std::memory_order_relaxed); }
 
@@ -55,6 +76,8 @@ private:
     std::atomic<bool>      irALoadedFlag    { false };
     std::atomic<bool>      irBLoadedFlag    { false };
     std::atomic<bool>      fullIrLengthFlag { false };
+    std::atomic<uint32_t> irIdA { 0 }, irIdB { 0 };
+    std::atomic<uint64_t> preview { 0 };
 
 
     mutable juce::CriticalSection uiMetaLock;
