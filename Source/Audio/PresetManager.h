@@ -28,6 +28,12 @@ struct SceneSnapshot
     // Bypass states for every modular block
     bool gateEnabled   { true };
     bool compEnabled   { false };
+    int fxMode { 0 };
+    bool octaveEnabled { false };
+    float octaveDry { 0.85f };
+    float octaveSub { 0.70f };
+    float octaveSub2 { 0.15f };
+    float octaveTone { 0.45f };
     bool pogEnabled    { false };
     bool whammyEnabled { false };
     bool wahEnabled    { false };
@@ -189,6 +195,12 @@ struct PresetData
     float compLevelDb        { 0.0f };
 
     // Section 2: POG & Whammy
+    int fxMode { 0 };
+    bool octaveEnabled { false };
+    float octaveDry { 0.85f };
+    float octaveSub { 0.70f };
+    float octaveSub2 { 0.15f };
+    float octaveTone { 0.45f };
     bool  pogEnabled      { false };
     float pogDry          { 1.0f };
     float pogSub2Oct      { 0.0f };

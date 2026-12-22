@@ -115,6 +115,28 @@ void pog()
         }
         return 2 * std::hypot(a,b) / n;
     };
+    for (int sr : { 44100, 48000, 96000 })
+    {
+        fx->prepare(sr, 128);
+        s.octaveDry = 0;
+        std::vector<float> x(sr * 5 / 4);
+        for (int voiceIndex : { 1, 2 })
+        {
+            s.octaveEnabled = true;
+            s.octaveSub = voiceIndex == 1 ? 1.f : 0.f;
+            s.octaveSub2 = voiceIndex == 2 ? 1.f : 0.f;
+            for (int i = 0; i < int(x.size()); ++i)
+                x[i] = float(0.25 * std::sin(tau * 220 * i / sr));
+            for (int i = 0; i < int(x.size()); i += 113)
+                fx->processOctave(x.data() + i, std::min(113, int(x.size()) - i), s);
+            check(amplitude(x, voiceIndex == 1 ? 110 : 55, sr) > 0.1
+                  && amplitude(x, 220, sr) < 0.005, "Octave divider pitch");
+        }
+        s.octaveEnabled = false;
+        std::fill(x.begin(), x.end(), 0.125f);
+        fx->processOctave(x.data(), int(x.size()), s);
+        check(x.back() == 0.125f, "Octave bypass");
+    }
     constexpr double chord[] { 82.407, 123.471, 164.814, 207.652, 246.942, 329.628 };
     constexpr double ratios[] { 0.25, 0.5, 2, 4 };
     for (int sr : { 44100, 48000, 96000 })
@@ -184,13 +206,15 @@ void pog()
         check(std::abs(note[i]-pad[i]) < 0.001f, "POG retriggered on sustain");
 
     s.pogToneHz = 3150;
+    s.fxMode = 2;
+    s.octaveTone = 0.67f;
     s.pogSub2Oct = 0.21f;
     AssignManager assigns;
     auto patch = PresetManager::captureFromState("Octaves", s, assigns, {}, {});
     auto json = PresetManager::toJsonVar(patch);
     PresetData copy;
     check(PresetManager::fromJsonVar(juce::JSON::parse(juce::JSON::toString(json)), copy)
-          && copy.pogSub2Oct == 0.21f && copy.pogDetune == 12, "POG patch recall");
+          && copy.fxMode == 2 && copy.octaveTone == 0.67f && copy.pogSub2Oct == 0.21f && copy.pogDetune == 12, "POG patch recall");
     json.getDynamicObject()->removeProperty("pogSub2Oct");
     json.getDynamicObject()->removeProperty("pogDetune");
     check(PresetManager::fromJsonVar(json, copy) && copy.pogSub2Oct == 0 && copy.pogDetune == 0,
@@ -200,6 +224,7 @@ void pog()
     check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(s, "Pad", CtrlColor::Gold).toJsonVar(), scene),
           "POG scene load");
     SceneSnapshot::applyToStateGapless(scene, restored);
+    check(restored.fxMode == 2 && restored.octaveTone == 0.67f, "Octave scene recall");
     check(restored.pogSub2Oct == 0.21f && restored.pogDetune == 12 && restored.pogToneHz == 3150
           && restored.pogSwellAll, "POG scene recall");
 }
@@ -262,6 +287,10 @@ void presets()
 void topology()
 {
     ChainTopology migrated;
+    check(ChainTopology::fromJsonVar(juce::JSON::parse(R"({"preSplit":["pog","whammy"]})"), migrated)
+          && migrated.totalNodeCount() == 1 && migrated.contains(ChainNodeType::Pog), "FX migration");
+    check(ChainTopology::fromJsonVar(juce::JSON::parse(R"({"preSplit":["pog","wah","whammy"]})"), migrated)
+          && migrated.totalNodeCount() == 3, "custom pitch routing");
     check(ChainTopology::fromJsonVar(juce::JSON::parse(R"({"preSplit":["gate","transpose","pog"]})"), migrated)
           && migrated.totalNodeCount() == 2 && migrated.contains(ChainNodeType::Gate)
           && migrated.contains(ChainNodeType::Pog), "legacy capo removal");

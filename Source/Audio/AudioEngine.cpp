@@ -575,6 +575,12 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
             case ChainNodeType::Pog:
                 ensureMono(bufL, bufR, isStereo);
                 pitchSection.processPog(bufL, numSamples, state);
+                pitchSection.processOctave(bufL, numSamples, state);
+                if (!transition.current().contains(ChainNodeType::Whammy))
+                {
+                    pitchSection.processWhammy(bufL, numSamples, state);
+                    executedMask |= (1u << static_cast<uint32_t>(ChainNodeType::Whammy));
+                }
                 break;
 
             case ChainNodeType::Whammy:
@@ -962,7 +968,11 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     };
     if (!wasExec(ChainNodeType::Gate))      inputSection.markGateSleeping(state);
     if (!wasExec(ChainNodeType::Comp))      parallelComp.markSleeping(state);
-    if (!wasExec(ChainNodeType::Pog))       pitchSection.markPogSleeping();
+    if (!wasExec(ChainNodeType::Pog))
+    {
+        pitchSection.markPogSleeping();
+        pitchSection.resetOctave();
+    }
     if (!wasExec(ChainNodeType::Whammy))    pitchSection.markWhammySleeping();
     if (!wasExec(ChainNodeType::Wah))       wahSection.markSleeping(state);
     if (!wasExec(ChainNodeType::Ts8))       driveSection.markTs8Sleeping();

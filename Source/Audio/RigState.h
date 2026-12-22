@@ -341,6 +341,12 @@ struct RigState
     // Section 2: Polyphonic Pitch & Octave (Zero-Latency When Bypassed)
     // -------------------------------------------------------------------------
     // POG (Polyphonic Octave Generator)
+    std::atomic<int> fxMode { 0 };
+    std::atomic<bool> octaveEnabled { false };
+    std::atomic<float> octaveDry { 0.85f };
+    std::atomic<float> octaveSub { 0.70f };
+    std::atomic<float> octaveSub2 { 0.15f };
+    std::atomic<float> octaveTone { 0.45f };
     std::atomic<bool>  pogEnabled      { false };
     std::atomic<float> pogDry          { 1.0f };   // 0.0 .. 1.0 (parallel zero-latency dry)
     std::atomic<float> pogSub2Oct     { 0.0f };   // -24 st

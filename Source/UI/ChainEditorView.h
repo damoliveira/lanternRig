@@ -778,13 +778,31 @@ private:
             || (type == ChainNodeType::CabB && rigState.cabBAutoBypassed.load());
     }
 
+    int fxSelection() const noexcept
+    {
+        if (rigState.octaveEnabled.load()) return 2;
+        if (rigState.pogEnabled.load()) return 0;
+        if (rigState.whammyEnabled.load() && !cachedTopology.contains(ChainNodeType::Whammy)) return 1;
+        return std::clamp(rigState.fxMode.load(), 0, 2);
+    }
+
+    void selectFx(int mode, bool enabled) noexcept
+    {
+        rigState.fxMode.store(mode);
+        rigState.pogEnabled.store(enabled && mode == 0);
+        if (!cachedTopology.contains(ChainNodeType::Whammy))
+            rigState.whammyEnabled.store(enabled && mode == 1);
+        rigState.octaveEnabled.store(enabled && mode == 2);
+    }
+
     bool isNodeEngaged(ChainNodeType node) const noexcept
     {
         switch (node)
         {
             case ChainNodeType::Gate:      return rigState.gateEnabled.load(std::memory_order_relaxed);
             case ChainNodeType::Comp:      return rigState.compEnabled.load(std::memory_order_relaxed);
-            case ChainNodeType::Pog:       return rigState.pogEnabled.load(std::memory_order_relaxed);
+            case ChainNodeType::Pog:       return rigState.pogEnabled.load() || rigState.octaveEnabled.load()
+                                              || (rigState.whammyEnabled.load() && !cachedTopology.contains(ChainNodeType::Whammy));
             case ChainNodeType::Whammy:    return rigState.whammyEnabled.load(std::memory_order_relaxed);
             case ChainNodeType::Wah:       return rigState.wahEnabled.load(std::memory_order_relaxed);
             case ChainNodeType::Ts8:       return rigState.ts8Enabled.load(std::memory_order_relaxed);
@@ -812,7 +830,7 @@ private:
         {
             case ChainNodeType::Gate:      rigState.gateEnabled.store(next, std::memory_order_relaxed); break;
             case ChainNodeType::Comp:      rigState.compEnabled.store(next, std::memory_order_relaxed); break;
-            case ChainNodeType::Pog:       rigState.pogEnabled.store(next, std::memory_order_relaxed); break;
+            case ChainNodeType::Pog:       selectFx(fxSelection(), next); break;
             case ChainNodeType::Whammy:    rigState.whammyEnabled.store(next, std::memory_order_relaxed); break;
             case ChainNodeType::Wah:       rigState.wahEnabled.store(next, std::memory_order_relaxed); break;
             case ChainNodeType::Ts8:       rigState.ts8Enabled.store(next, std::memory_order_relaxed); break;
@@ -1044,7 +1062,7 @@ private:
         };
 
         addCategory("Dynamics",    { ChainNodeType::Gate, ChainNodeType::Comp });
-        addCategory("Pitch & Wah", { ChainNodeType::Pog, ChainNodeType::Whammy, ChainNodeType::Wah });
+        addCategory("FX & Wah", { ChainNodeType::Pog, ChainNodeType::Wah });
         addCategory("OD (Overdrive)", { ChainNodeType::Bb, ChainNodeType::Ts8, ChainNodeType::SoloBoost });
         addCategory("Amps",        { ChainNodeType::AmpA, ChainNodeType::AmpB });
         addCategory("Cab IR",      { ChainNodeType::CabA, ChainNodeType::CabB });
@@ -1058,6 +1076,7 @@ private:
     {
         switch (n)
         {
+            case ChainNodeType::Pog:    selectFx(fxSelection(), true); break;
             case ChainNodeType::Comp:   rigState.compEnabled.store(true, std::memory_order_relaxed); break;
             case ChainNodeType::AmpA:   rigState.ampEnabled.store(true, std::memory_order_relaxed); break;
             case ChainNodeType::CabA:   rigState.cabEnabled.store(true, std::memory_order_relaxed); break;
@@ -2045,7 +2064,33 @@ private:
         }
 
         const auto acc = getPedalBodyColour(selectedNode);
-        switch (selectedNode)
+        auto editorNode = selectedNode;
+        if (selectedNode == ChainNodeType::Pog)
+        {
+            const int mode = fxSelection();
+            if (cachedTopology.contains(ChainNodeType::Whammy))
+                addComboBox("FX", { "POG", "OCTAVE" }, mode == 2 ? 1 : 0,
+                            [this](int i) { selectFx(i * 2, isNodeEngaged(ChainNodeType::Pog)); });
+            else
+                addComboBox("FX", { "POG", "WHAMMY", "OCTAVE" }, mode,
+                            [this](int i) { selectFx(i, isNodeEngaged(ChainNodeType::Pog)); });
+
+            if (mode == 1) editorNode = ChainNodeType::Whammy;
+            if (mode == 2)
+            {
+                addKnob("DRY", 0.0, 100.0, rigState.octaveDry.load() * 100.0, 85.0, "%", 0, acc,
+                        [this](float v) { rigState.octaveDry.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("OCT -1", 0.0, 100.0, rigState.octaveSub.load() * 100.0, 70.0, "%", 0, acc,
+                        [this](float v) { rigState.octaveSub.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("OCT -2", 0.0, 100.0, rigState.octaveSub2.load() * 100.0, 15.0, "%", 0, acc,
+                        [this](float v) { rigState.octaveSub2.store(v * 0.01f, std::memory_order_relaxed); });
+                addKnob("TONE", 0.0, 100.0, rigState.octaveTone.load() * 100.0, 45.0, "%", 0, acc,
+                        [this](float v) { rigState.octaveTone.store(v * 0.01f, std::memory_order_relaxed); });
+                layoutGenericInspectorControls();
+                return;
+            }
+        }
+        switch (editorNode)
         {
             case ChainNodeType::Gate:
                 addKnob("THRESH", -80.0, -10.0, rigState.gateThresholdDb.load(), -54.0, " dB", 1, acc,

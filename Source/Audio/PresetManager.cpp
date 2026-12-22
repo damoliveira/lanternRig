@@ -108,6 +108,12 @@ SceneSnapshot SceneSnapshot::captureFromState(const RigState& s, const juce::Str
 
     sc.gateEnabled   = s.gateEnabled.load(std::memory_order_relaxed);
     sc.compEnabled   = s.compEnabled.load(std::memory_order_relaxed);
+    sc.fxMode = s.fxMode.load(std::memory_order_relaxed);
+    sc.octaveEnabled = s.octaveEnabled.load(std::memory_order_relaxed);
+    sc.octaveDry = s.octaveDry.load(std::memory_order_relaxed);
+    sc.octaveSub = s.octaveSub.load(std::memory_order_relaxed);
+    sc.octaveSub2 = s.octaveSub2.load(std::memory_order_relaxed);
+    sc.octaveTone = s.octaveTone.load(std::memory_order_relaxed);
     sc.pogEnabled    = s.pogEnabled.load(std::memory_order_relaxed);
     sc.whammyEnabled = s.whammyEnabled.load(std::memory_order_relaxed);
     sc.wahEnabled    = s.wahEnabled.load(std::memory_order_relaxed);
@@ -241,6 +247,12 @@ void SceneSnapshot::applyToStateGapless(const SceneSnapshot& sc, RigState& s) no
     // Pure lock-free atomic updates -> SmoothedValues handle 0 ms clickless morph with Trails intact!
     s.gateEnabled.store(sc.gateEnabled, std::memory_order_relaxed);
     s.compEnabled.store(sc.compEnabled, std::memory_order_relaxed);
+    s.fxMode.store(sc.fxMode, std::memory_order_relaxed);
+    s.octaveEnabled.store(sc.octaveEnabled, std::memory_order_relaxed);
+    s.octaveDry.store(sc.octaveDry, std::memory_order_relaxed);
+    s.octaveSub.store(sc.octaveSub, std::memory_order_relaxed);
+    s.octaveSub2.store(sc.octaveSub2, std::memory_order_relaxed);
+    s.octaveTone.store(sc.octaveTone, std::memory_order_relaxed);
     s.pogEnabled.store(sc.pogEnabled, std::memory_order_relaxed);
     s.whammyEnabled.store(sc.whammyEnabled, std::memory_order_relaxed);
     s.wahEnabled.store(sc.wahEnabled, std::memory_order_relaxed);
@@ -379,6 +391,12 @@ juce::var SceneSnapshot::toJsonVar() const
 
     o->setProperty("gateEnabled", gateEnabled);
     o->setProperty("compEnabled", compEnabled);
+    o->setProperty("fxMode", fxMode);
+    o->setProperty("octaveEnabled", octaveEnabled);
+    o->setProperty("octaveDry", octaveDry);
+    o->setProperty("octaveSub", octaveSub);
+    o->setProperty("octaveSub2", octaveSub2);
+    o->setProperty("octaveTone", octaveTone);
     o->setProperty("pogEnabled", pogEnabled);
     o->setProperty("whammyEnabled", whammyEnabled);
     o->setProperty("wahEnabled", wahEnabled);
@@ -523,6 +541,12 @@ bool SceneSnapshot::fromJsonVar(const juce::var& v, SceneSnapshot& out)
 
     out.gateEnabled   = gB("gateEnabled", true);
     out.compEnabled   = gB("compEnabled", false);
+    out.fxMode = gI("fxMode", 0);
+    out.octaveEnabled = gB("octaveEnabled", false);
+    out.octaveDry = gF("octaveDry", 0.85f);
+    out.octaveSub = gF("octaveSub", 0.70f);
+    out.octaveSub2 = gF("octaveSub2", 0.15f);
+    out.octaveTone = gF("octaveTone", 0.45f);
     out.pogEnabled    = gB("pogEnabled", false);
     out.whammyEnabled = gB("whammyEnabled", false);
     out.wahEnabled    = gB("wahEnabled", false);
@@ -672,6 +696,12 @@ void PresetData::ensureDefaultScenesPopulated()
         sc.compSustain = compSustain; sc.compBlend = compBlend;
         sc.pogToneHz = pogToneHz; sc.pogSwellAll = pogSwellAll;
         sc.pogSub2Oct = pogSub2Oct; sc.pogDetune = pogDetune;
+        sc.fxMode = fxMode;
+        sc.octaveEnabled = octaveEnabled;
+        sc.octaveDry = octaveDry;
+        sc.octaveSub = octaveSub;
+        sc.octaveSub2 = octaveSub2;
+        sc.octaveTone = octaveTone;
         sc.pogDry = pogDry; sc.pogSubOct = pogSubOct; sc.pogOctUp = pogOctUp; sc.pogOct2Up = pogOct2Up; sc.pogAttackMs = pogAttackMs;
         sc.whammyMode = whammyMode; sc.whammyPosition = whammyPosition; sc.whammyMix = whammyMix;
         sc.wahMode = wahMode; sc.wahPosition = wahPosition; sc.wahMix = wahMix;
@@ -1739,6 +1769,12 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.compBlend          = s.compBlend.load(std::memory_order_relaxed);
     p.compLevelDb        = s.compLevelDb.load(std::memory_order_relaxed);
 
+    p.fxMode = s.fxMode.load(std::memory_order_relaxed);
+    p.octaveEnabled = s.octaveEnabled.load(std::memory_order_relaxed);
+    p.octaveDry = s.octaveDry.load(std::memory_order_relaxed);
+    p.octaveSub = s.octaveSub.load(std::memory_order_relaxed);
+    p.octaveSub2 = s.octaveSub2.load(std::memory_order_relaxed);
+    p.octaveTone = s.octaveTone.load(std::memory_order_relaxed);
     p.pogEnabled       = s.pogEnabled.load(std::memory_order_relaxed);
     p.pogDry           = s.pogDry.load(std::memory_order_relaxed);
     p.pogSub2Oct        = s.pogSub2Oct.load(std::memory_order_relaxed);
@@ -1983,6 +2019,12 @@ void PresetManager::applyToState(const PresetData& p,
     s.compBlend.store(p.compBlend, std::memory_order_relaxed);
     s.compLevelDb.store(p.compLevelDb, std::memory_order_relaxed);
 
+    s.fxMode.store(p.fxMode, std::memory_order_relaxed);
+    s.octaveEnabled.store(p.octaveEnabled, std::memory_order_relaxed);
+    s.octaveDry.store(p.octaveDry, std::memory_order_relaxed);
+    s.octaveSub.store(p.octaveSub, std::memory_order_relaxed);
+    s.octaveSub2.store(p.octaveSub2, std::memory_order_relaxed);
+    s.octaveTone.store(p.octaveTone, std::memory_order_relaxed);
     s.pogEnabled.store(p.pogEnabled, std::memory_order_relaxed);
     s.pogDry.store(p.pogDry, std::memory_order_relaxed);
     s.pogSub2Oct.store(p.pogSub2Oct, std::memory_order_relaxed);
@@ -2219,6 +2261,12 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("compBlend",         p.compBlend);
     obj->setProperty("compLevelDb",       p.compLevelDb);
 
+    obj->setProperty("fxMode", p.fxMode);
+    obj->setProperty("octaveEnabled", p.octaveEnabled);
+    obj->setProperty("octaveDry", p.octaveDry);
+    obj->setProperty("octaveSub", p.octaveSub);
+    obj->setProperty("octaveSub2", p.octaveSub2);
+    obj->setProperty("octaveTone", p.octaveTone);
     obj->setProperty("pogEnabled",        p.pogEnabled);
     obj->setProperty("pogDry",            p.pogDry);
     obj->setProperty("pogSub2Oct",         p.pogSub2Oct);
@@ -2471,6 +2519,12 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.compBlend          = getF("compBlend", 0.65f);
     out.compLevelDb        = getF("compLevelDb", 0.0f);
 
+    out.fxMode = getI("fxMode", 0);
+    out.octaveEnabled = getB("octaveEnabled", false);
+    out.octaveDry = getF("octaveDry", 0.85f);
+    out.octaveSub = getF("octaveSub", 0.70f);
+    out.octaveSub2 = getF("octaveSub2", 0.15f);
+    out.octaveTone = getF("octaveTone", 0.45f);
     out.pogEnabled        = getB("pogEnabled", false);
     out.pogDry            = getF("pogDry", 1.0f);
     out.pogSub2Oct         = getF("pogSub2Oct", 0.0f);
