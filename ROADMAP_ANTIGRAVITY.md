@@ -105,6 +105,12 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 
 ## Diário de continuidade
 
+### 22/12/2026 • codex/lanternrig • corpo das modulações
+
+- StereoModulation.cpp/.h nos dois slots. Mistura de Chorus e MicroPitch com proteção das fundamentais e compensação do Phaser. Harmonic Trem usa bandas complementares e preserva o sinal central. Optical Trem tem compensação baseada na curva da fotocélula. Corrigido o retorno da fase nos tremolos e no MicroPitch.
+- Tests/Regression.cpp, modulationLevels. Comparação RMS com bypass em acorde sintético, 48 kHz, 1 Hz, Mix 50%, Depth 60%. Chorus estéreo passou de -2,66 para 0,00 dB e MicroPitch de -2,35 para -0,20 dB. No teste de 800 Hz o Harmonic Trem passou de -21,57 para 0,00 dB. O teste também cobre 44,1 e 96 kHz e seis combinações de Mix e Depth de fábrica.
+- Avaliar com guitarra real e conferir picos antes dos drives. Presets antigos mantêm seus parâmetros e usam o processamento novo. Não compensar alterando o volume geral dos presets.
+
 ### 22/12/2026 • codex/lanternrig • monitor estéreo
 
 - Source/DSP/StereoMonitor.h integrado ao AudioEngine. Largura de 0 a 200% antes do limitador, transição de 20 ms e ganho unitário em NAM Reference. GlobalOutputEq salva por perfil. A largura é independente do botão de bypass das bandas de EQ.

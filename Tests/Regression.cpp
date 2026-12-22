@@ -1243,8 +1243,71 @@ void testStereoMonitor()
     }
 }
 
+void modulationLevels()
+{
+    struct Setting { int mode; float mix, depth; };
+    const Setting settings[] = {
+        {0,.5f,.6f}, {1,.5f,.6f}, {2,.5f,.6f}, {3,.5f,.6f}, {4,.5f,.6f},
+        // Gospel Funk, Fusion Lead, Multi-Split, Bethel Swells and both Hillsong patches
+        {3,.38f,.30f}, {3,.34f,.34f}, {0,.55f,.55f}, {0,.38f,.42f}, {1,.72f,.62f}, {2,.78f,.68f}
+    };
+    for (const auto& setting : settings)
+    for (const int rate : { 44100, 48000, 96000 })
+    for (double tone : {0., 110., 800.})
+    {
+        if (rate != 48000 && tone != 0) continue;
+        const bool second = rate != 48000;
+        RigState s;
+        (second ? s.mod2Enabled : s.modEnabled) = true;
+        (second ? s.mod2Mode : s.modMode) = setting.mode;
+        auto& mix = second ? s.mod2Mix : s.modMix;
+        mix = setting.mix;
+        (second ? s.mod2Depth : s.modDepth) = setting.depth;
+        (second ? s.mod2RateHz : s.modRateHz) = 1;
+        (second ? s.mod2Sync : s.modSync) = false;
+        StereoModulation mod(second);
+        mod.prepare(rate, 137);
+        double dry = 0, stereo = 0, mono = 0;
+        float l[137], r[137], input[137];
+        for (int start = -rate / 2; start < 2*rate; start += 137)
+        {
+            const int n = std::min(137, 2*rate - start);
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = juce::MathConstants<double>::twoPi * (start + i) / rate;
+                double value = 0;
+                if (tone) value = .13 * std::sin(tone*t);
+                else for (double hz : {82.41, 123.47, 164.81, 207.65, 246.94, 329.63})
+                    for (int h = 1; h <= 8; ++h) value += .035 * std::sin(hz*h*t) / h;
+                input[i] = l[i] = r[i] = float(value);
+            }
+            mod.processStereo(l, r, n, s);
+            for (int i = 0; i < n; ++i)
+            {
+                if (start + i < 0) continue;
+                dry += input[i]*input[i];
+                stereo += .5*(l[i]*l[i] + r[i]*r[i]);
+                mono += .25*(l[i]+r[i])*(l[i]+r[i]);
+            }
+        }
+        const double db = 10*std::log10(stereo/dry), sumDb = 10*std::log10(mono/dry);
+        if (rate == 48000)
+            std::cout << setting.mode << " mix " << setting.mix << " tone " << tone << " stereo " << db << " mono " << sumDb << "\n";
+        check(std::abs(db) < 1.5 && std::abs(sumDb) < 2., "Modulation body and mono level");
+        mix = 0;
+        for (int block = 0; block < 15; ++block)
+        {
+            std::fill_n(l, 137, .13f);
+            std::fill_n(r, 137, -.09f);
+            mod.processStereo(l, r, 137, s);
+        }
+        check(l[136] == .13f && r[136] == -.09f, "Zero mix preserves stereo input");
+    }
+}
+
 void testDsp()
 {
+    modulationLevels();
     testStereoMonitor();
     delayTiming();
     verifyBpmResponse<StereoModulation>(5);
