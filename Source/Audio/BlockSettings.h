@@ -10,6 +10,7 @@ inline juce::String family(Node n)
 {
     switch (n)
     {
+        case Node::Pog: case Node::Whammy: return "FX";
         case Node::Mod: case Node::Mod2: return "Mod";
         case Node::Delay: case Node::Delay2: return "Delay";
         case Node::Reverb: case Node::Reverb2: return "Reverb";
@@ -21,10 +22,38 @@ inline juce::String family(Node n)
 
 // Bypass, Freeze, global tempo, routing and controller assignments stay local.
 template<class Visitor>
-void fields(RigState& s, Node node, Visitor visit)
+void fields(RigState& s, Node node, Visitor visit, int fx = 0)
 {
     switch (node)
     {
+        case Node::Pog:
+        case Node::Whammy:
+            if (fx == 1)
+            {
+                visit("Interval", s.whammyMode, 0, 4);
+                visit("Position", s.whammyPosition, 0, 1);
+                visit("Mix", s.whammyMix, 0, 1);
+            }
+            else if (fx == 2)
+            {
+                visit("Dry", s.octaveDry, 0, 1);
+                visit("Sub", s.octaveSub, 0, 1);
+                visit("Sub2", s.octaveSub2, 0, 1);
+                visit("Tone", s.octaveTone, 0, 1);
+            }
+            else
+            {
+                visit("Dry", s.pogDry, 0, 1);
+                visit("Sub", s.pogSubOct, 0, 1);
+                visit("Sub2", s.pogSub2Oct, 0, 1);
+                visit("Up", s.pogOctUp, 0, 1);
+                visit("Up2", s.pogOct2Up, 0, 1);
+                visit("ToneHz", s.pogToneHz, 800, 14000);
+                visit("Detune", s.pogDetune, 0, 15);
+                visit("AttackMs", s.pogAttackMs, 0, 800);
+                visit("SwellAll", s.pogSwellAll, 0, 1);
+            }
+            break;
         case Node::Mod:
         case Node::Mod2:
         {
@@ -122,20 +151,31 @@ void fields(RigState& s, Node node, Visitor visit)
     }
 }
 
-inline juce::var capture(RigState& s, Node node)
+inline juce::var capture(RigState& s, Node node, int fx = -1)
 {
     auto* data = new juce::DynamicObject();
     data->setProperty("family", family(node));
     data->setProperty("version", 1);
+    if (node == Node::Whammy) fx = 1;
+    if (node == Node::Pog && fx < 0) fx = s.fxMode.load();
+    if (node == Node::Pog || node == Node::Whammy) data->setProperty("FxModel", fx);
     fields(s, node, [data](const char* key, auto& value, double, double)
-    { data->setProperty(key, value.load()); });
+    { data->setProperty(key, value.load()); }, fx);
     return juce::var(data);
 }
 
-inline bool apply(RigState& s, Node node, const juce::var& data)
+inline bool apply(RigState& s, Node node, const juce::var& data, bool separateWhammy = false)
 {
     if (family(node).isEmpty() || data.getProperty("family", "").toString() != family(node)
         || int(data.getProperty("version", 0)) != 1) return false;
+    int fx = 0;
+    if (node == Node::Pog || node == Node::Whammy)
+    {
+        const auto model = data.getProperty("FxModel", -1);
+        if (!model.isInt() || int(model) < 0 || int(model) > 2) return false;
+        fx = int(model);
+        if (node == Node::Whammy ? fx != 1 : separateWhammy && fx == 1) return false;
+    }
     bool valid = true;
     fields(s, node, [&](const char* key, auto& value, double lo, double hi)
     {
@@ -145,10 +185,19 @@ inline bool apply(RigState& s, Node node, const juce::var& data)
             || !(number >= lo - 0.00001 && number <= hi + 0.00001)
             || (std::is_integral_v<decltype(value.load())> && number != std::floor(number)))
             valid = false;
-    });
+    }, fx);
     if (!valid) return false;
     fields(s, node, [&](const char* key, auto& value, double, double)
-    { value.store(static_cast<decltype(value.load())>(data.getProperty(key, 0))); });
+    { value.store(static_cast<decltype(value.load())>(data.getProperty(key, 0))); }, fx);
+    if (node == Node::Pog)
+    {
+        const bool enabled = s.pogEnabled.load() || s.octaveEnabled.load()
+                             || (!separateWhammy && s.whammyEnabled.load());
+        s.fxMode.store(fx);
+        s.pogEnabled.store(enabled && fx == 0);
+        if (!separateWhammy) s.whammyEnabled.store(enabled && fx == 1);
+        s.octaveEnabled.store(enabled && fx == 2);
+    }
     return true;
 }
 }

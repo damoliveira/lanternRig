@@ -432,6 +432,28 @@ void presets()
         dst.bpm = 117;
         dst.reverb2Freeze = true;
         using N = ChainNodeType;
+        src.pogDetune = 13;
+        src.whammyMode = 4;
+        src.octaveTone = .73f;
+        dst.whammyMidiCc = 22;
+        dst.octaveEnabled = true;
+        auto fxData = [&](int mode)
+        {
+            return juce::JSON::parse(juce::JSON::toString(blockSettings::capture(src, N::Pog, mode)));
+        };
+        check(blockSettings::apply(dst, N::Pog, fxData(0)) && dst.pogEnabled && !dst.octaveEnabled
+              && dst.pogDetune == 13, "POG favorite");
+        check(blockSettings::apply(dst, N::Pog, fxData(1)) && dst.whammyEnabled && !dst.pogEnabled
+              && dst.whammyMode == 4 && dst.whammyMidiCc == 22, "Whammy favorite and MIDI");
+        dst.whammyEnabled = false;
+        check(blockSettings::apply(dst, N::Pog, fxData(2)) && !dst.octaveEnabled && dst.fxMode == 2
+              && dst.octaveTone == .73f && dst.pogDetune == 13, "Octave favorite while bypassed");
+        auto brokenFx = fxData(1);
+        brokenFx.getDynamicObject()->setProperty("Interval", 7);
+        check(!blockSettings::apply(dst, N::Pog, brokenFx) && dst.fxMode == 2
+              && !blockSettings::apply(dst, N::Pog, fxData(1), true)
+              && !blockSettings::apply(dst, N::Whammy, fxData(0))
+              && blockSettings::apply(dst, N::Whammy, fxData(1)) && dst.fxMode == 2, "Legacy FX isolation");
         for (auto node : {N::Delay, N::Mod, N::Reverb, N::Gate, N::Wah, N::Comp, N::SoloBoost})
         {
             auto data = juce::JSON::parse(juce::JSON::toString(blockSettings::capture(src,node)));

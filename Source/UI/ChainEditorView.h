@@ -1105,7 +1105,7 @@ private:
     void confirmRemoval(juce::File file, bool isDefault)
     {
         auto* dialog = new juce::AlertWindow(isDefault ? "Remove default?" : "Delete favorite?",
-            isDefault ? juce::String("New blocks will use factory settings. The current sound stays unchanged.")
+            isDefault ? juce::String("Remove the saved default? The current sound stays unchanged.")
                       : file.getFileNameWithoutExtension(),
             juce::MessageBoxIconType::WarningIcon, this);
         dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
@@ -1114,6 +1114,19 @@ private:
         {
             if (result == 1 && (!file.existsAsFile() || !file.moveToTrash())) blockError();
         }), true);
+    }
+
+    bool applyBlock(ChainNodeType node, const juce::var& data)
+    {
+        return blockSettings::apply(rigState, node, data, cachedTopology.contains(ChainNodeType::Whammy));
+    }
+
+    static juce::File modelDefault(ChainNodeType node, const juce::var& data)
+    {
+        const char* key = node == ChainNodeType::Comp ? "Type"
+                        : blockSettings::family(node) == "FX" ? "FxModel" : "Mode";
+        if (!data.hasProperty(key)) return {};
+        return blockFolder(node).getChildFile("model-" + juce::String(int(data.getProperty(key, -1))) + ".settings");
     }
 
     void manageFavorites(ChainNodeType node, juce::Array<juce::File> files)
@@ -1183,7 +1196,7 @@ private:
                 }), true);
                 return;
             }
-            if (!blockSettings::apply(safe->rigState, node, juce::JSON::parse(file))) { blockError(); return; }
+            if (!safe->applyBlock(node, juce::JSON::parse(file))) { blockError(); return; }
             safe->selectionKind = SelectionKind::Node;
             safe->selectedNode = node;
             safe->rebuildInspectorControls();
@@ -1217,6 +1230,15 @@ private:
             menu.addItem(5, "Set default for new blocks");
             menu.addItem(6, "Load my default", folder.getChildFile("default.settings").existsAsFile());
             menu.addItem(10, "Remove my default...", folder.getChildFile("default.settings").existsAsFile());
+            const auto modelFile = modelDefault(node, blockSettings::capture(rigState, node, fxSelection()));
+            if (modelFile != juce::File())
+            {
+                juce::PopupMenu modelMenu;
+                modelMenu.addItem(11, "Save current settings");
+                modelMenu.addItem(12, "Load saved settings", modelFile.existsAsFile());
+                modelMenu.addItem(13, "Remove saved settings...", modelFile.existsAsFile());
+                menu.addSubMenu("Current model default", modelMenu);
+            }
             menu.addItem(7, "Reset settings");
         }
         menu.addSeparator();
@@ -1237,7 +1259,10 @@ private:
             if (action == 1) safe->toggleNodeBypass(node);
             else
             {
-                auto current = blockSettings::capture(safe->rigState, node);
+                auto current = blockSettings::capture(safe->rigState, node, safe->fxSelection());
+                const auto modelFile = modelDefault(node, current);
+                if (action == 11) { saveBlock(modelFile, current); return; }
+                if (action == 13) { safe->confirmRemoval(modelFile, true); return; }
                 const auto folder = blockFolder(node);
                 const auto defaults = folder.getChildFile("default.settings");
                 if (action == 2) { safe->blockClipboard = current; return; }
@@ -1260,14 +1285,14 @@ private:
                 juce::var data;
                 if (action == 3) data = safe->blockClipboard;
                 else if (action == 6) data = juce::JSON::parse(defaults);
+                else if (action == 12) data = juce::JSON::parse(modelFile);
                 else if (action == 7)
                 {
                     RigState stock;
-                    data = blockSettings::capture(stock, node);
+                    data = blockSettings::capture(stock, node, safe->fxSelection());
                 }
                 else if (action >= 100 && action-100 < files.size()) data = juce::JSON::parse(files[action-100]);
-                if (!blockSettings::apply(safe->rigState, node, data)) { blockError(); return; }
-                if (action == 3) safe->blockClipboard = data;
+                if (!safe->applyBlock(node, data)) { blockError(); return; }
             }
             safe->selectionKind = SelectionKind::Node;
             safe->selectedNode = node;
@@ -1282,7 +1307,7 @@ private:
         if (blockSettings::family(n).isNotEmpty())
         {
             const auto file = blockFolder(n).getChildFile("default.settings");
-            if (file.existsAsFile() && !blockSettings::apply(rigState, n, juce::JSON::parse(file))) blockError();
+            if (file.existsAsFile() && !applyBlock(n, juce::JSON::parse(file))) blockError();
         }
         switch (n)
         {

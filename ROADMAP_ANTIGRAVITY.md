@@ -6,7 +6,7 @@ Abra este arquivo primeiro. O objetivo é implementar todas as recomendações a
 
 - Base anterior em codex/lanternrig, commit 1aca6ea. Inclui os ajustes de BPM e janelas e o perfil NAM Reference. A main pode estar atrás. Confira git log e git status antes de trabalhar.
 - Em validação nesta entrega: menu de bloco na CHAIN para favoritos, padrão, cópia, colagem e reset de Gate, Comp, Wah, Boost, Mod, Delay e Reverb. Arquivos locais em BlockFavorites/<família>. Os slots 1 e 2 compartilham a mesma família. O ajuste padrão é usado ao inserir um bloco e não ao carregar presets.
-- Próxima tarefa: validar o gerenciador e a entrada numérica no app. Depois implementar padrão por modelo, ampliar favoritos para FX e tratar os blocos que dependem de arquivos. Seguir a ordem abaixo.
+- Próxima tarefa: validar o gerenciador e a entrada numérica no app. Validar os favoritos FX e o padrão por modelo. Depois tratar os blocos que dependem de arquivos. Seguir a ordem abaixo.
 - Trabalho local preexistente em Source/Audio/PresetManager.cpp, 273 linhas em buildFactoryPresets. Preservar e excluir do staging das demais tarefas. Verificar novamente o diff, pois outro colaborador pode ter avançado.
 - Não criar variantes do executável. Atualizar o LanternRig.exe da raiz. Usar a branch codex/lanternrig para salvar o trabalho do GPT. Não fazer push ou merge por conta própria. Preservar presets e arquivos pessoais. Capo, Studio, player e looper foram retirados a pedido do usuário.
 
@@ -47,7 +47,9 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 - [ ] Menu de contexto com bypass, copiar, colar, salvar e carregar favoritos, padrão pessoal e reset. Núcleo em Source/Audio/BlockSettings.h. Testar entre slots, famílias incompatíveis, arquivos inválidos, reboot e mudança de preset. Não copiar BPM, bypass, Freeze ou roteamento por acidente.
 - [ ] Entrada numérica nos knobs, vírgula e ponto, unidades, limites, Esc, Enter e reset. Preservar o gesto atual de reset e tratar parâmetros com conversão não linear.
 - [ ] Validar no app o gerenciador de favoritos implementado em ChainEditorView.h. Buscar, renomear, apagar com confirmação e remover padrão.
-- [ ] Implementar padrão por modelo. Completar FX (POG, Whammy e Octave), OD, Amp e Cab. Resolver NAM e IR via AssetLibrary, testar arquivo movido e ausência de modelo sem aplicar estado parcial.
+- [x] Favoritos FX (POG, Whammy e Octave). Cada captura contém apenas o modelo escolhido. Preservar bypass, MIDI, os outros modelos e Whammy separado em cadeias antigas.
+- [x] Padrão manual por modelo em FX, Comp, Wah, Mod, Delay e Reverb. Current model default salva, carrega ou remove o padrão do modelo selecionado. Set default for new blocks continua independente e automático na inserção.
+- [ ] Completar OD, Amp e Cab. Resolver NAM e IR via AssetLibrary, testar arquivo movido e ausência de modelo sem aplicar estado parcial.
 - [ ] Busca de efeitos por nome, categoria e modelo no menu de inserção. Preservar splits e mostrar o que já está ocupado. Adicionar atalhos Ctrl+C/V sem interceptar campos de texto.
 - [ ] Indicadores de alteração não salva, vínculo MIDI e diferenças entre cenas. Menu para atribuir MIDI e Assign por parâmetro.
 
