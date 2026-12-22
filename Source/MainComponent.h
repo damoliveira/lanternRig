@@ -494,7 +494,7 @@ private:
     juce::TextButton odEdit[2];
     void syncOdCards();
     juce::ToggleButton namEqButton   { "EQ" };
-    juce::ToggleButton namNormButton { "NORM" };
+    juce::TextButton namSetupButton { "SETUP" };
     juce::Slider       namInSlider, namOutSlider, namBassSlider, namMidSlider, namTrebleSlider;
     juce::Label        namInLabel,  namOutLabel,  namBassLabel,  namMidLabel,  namTrebleLabel;
     juce::ToggleButton ampBrightButton { "BRIGHT" };

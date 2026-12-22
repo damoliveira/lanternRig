@@ -8,6 +8,7 @@
 #include "Audio/AudioEngine.h"
 #include "Audio/RigState.h"
 #include "UI/PixelArtAssets.h"
+#include "UI/NamSetup.h"
 
 namespace worship
 {
@@ -161,6 +162,12 @@ public:
         namLoadBtn.setColour(juce::TextButton::textColourOffId, PixelPalette::textDarkInk);
         namLoadBtn.onClick = [this] { browseNamFile(); };
         addChildComponent(namLoadBtn);
+        namSetup.onClick = [this]
+        {
+            NamSetup::show(*this, audioEngine, rigState, slotId == AmpSlotId::AmpB ? 1 : 0,
+                           [this] { syncFromState(); notifyEdited(); });
+        };
+        addChildComponent(namSetup);
 
         refreshNamList();
         syncFromState();
@@ -231,8 +238,8 @@ public:
             activeKnobCount = 5;
 
             sw1Button.setVisible(true);
-            sw1Button.setButtonText("NORM");
-            sw1Button.setToggleState((isB ? rigState.namBNormalize : rigState.namNormalize).load(), juce::dontSendNotification);
+            sw1Button.setButtonText("REFERENCE");
+            sw1Button.setToggleState(rigState.namReference.load(), juce::dontSendNotification);
             sw2Button.setVisible(true);
             sw2Button.setButtonText("POST EQ");
             sw2Button.setToggleState((isB ? rigState.namBEqEnabled : rigState.namEqEnabled).load(), juce::dontSendNotification);
@@ -290,6 +297,12 @@ public:
         namNextBtn.setVisible(showNamBar);
         namBox.setVisible(showNamBar);
         namLoadBtn.setVisible(showNamBar);
+        namSetup.setVisible(showNamBar);
+        const bool ref = showNamBar && rigState.namReference.load();
+        sw1Button.setTooltip(showNamBar ? "Both amps: raw, no post EQ, 45 Hz to 12 kHz cabs, input HPF and global EQ off" : "");
+        sw2Button.setEnabled(!ref);
+        if (ref) sw2Button.setToggleState(false, juce::dontSendNotification);
+        for (int i = 1; i <= 3; ++i) knobs[i]->setEnabled(!ref);
         if (showNamBar)
             refreshNamList();
 
@@ -392,9 +405,11 @@ private:
             knobLabels[static_cast<size_t>(i)]->setBounds(x,y,w,20);
             knobs[static_cast<size_t>(i)]->setBounds(x+(w-h)/2,y+23,h,h);
         }
-        auto namBar=grilleBounds.withSizeKeepingCentre(std::min(grilleBounds.getWidth()-40,595),32);
+        auto namBar=grilleBounds.withSizeKeepingCentre(std::min(grilleBounds.getWidth()-12,708),32);
         namPrevBtn.setBounds(namBar.removeFromLeft(30));
         namBar.removeFromLeft(4);
+        namSetup.setBounds(namBar.removeFromRight(102));
+        namBar.removeFromRight(4);
         namLoadBtn.setBounds(namBar.removeFromRight(92));
         namBar.removeFromRight(4);
         namNextBtn.setBounds(namBar.removeFromRight(30));
@@ -456,7 +471,11 @@ private:
         const bool isB = (slotId == AmpSlotId::AmpB);
         const auto mode = static_cast<AmpMode>(std::clamp(getModeAtomic().load(std::memory_order_relaxed), 0, 4));
         const bool on = sw1Button.getToggleState();
-        if (mode == AmpMode::NAM)         (isB ? rigState.namBNormalize : rigState.namNormalize).store(on, std::memory_order_relaxed);
+        if (mode == AmpMode::NAM)
+        {
+            rigState.namReference.store(on);
+            syncFromState();
+        }
         else if (mode == AmpMode::Fender) (isB ? rigState.ampBBright    : rigState.ampBright).store(on, std::memory_order_relaxed);
         else if (mode == AmpMode::Fusion)
         {
@@ -849,6 +868,7 @@ private:
     juce::TextButton      namNextBtn;
     juce::ComboBox        namBox;
     juce::TextButton      namLoadBtn;
+    juce::TextButton      namSetup { "NAM SETUP" };
     juce::Array<juce::File> namFiles;
     std::unique_ptr<juce::FileChooser> fileChooser;
 };

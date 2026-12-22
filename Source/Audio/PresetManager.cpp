@@ -1874,6 +1874,9 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.namInputDb       = s.namInputDb.load(std::memory_order_relaxed);
     p.namOutputDb      = s.namOutputDb.load(std::memory_order_relaxed);
     p.namEqEnabled     = s.namEqEnabled.load(std::memory_order_relaxed);
+    p.namReference = s.namReference.load();
+    p.namCalibrated = s.namCalibrated.load();
+    p.namBCalibrated = s.namBCalibrated.load();
     p.namNormalize     = s.namNormalize.load(std::memory_order_relaxed);
     p.namBass          = s.namBass.load(std::memory_order_relaxed);
     p.namMid           = s.namMid.load(std::memory_order_relaxed);
@@ -2124,6 +2127,9 @@ void PresetManager::applyToState(const PresetData& p,
     s.namInputDb.store(p.namInputDb, std::memory_order_relaxed);
     s.namOutputDb.store(p.namOutputDb, std::memory_order_relaxed);
     s.namEqEnabled.store(p.namEqEnabled, std::memory_order_relaxed);
+    s.namReference.store(p.namReference);
+    s.namCalibrated.store(p.namCalibrated);
+    s.namBCalibrated.store(p.namBCalibrated);
     s.namNormalize.store(p.namNormalize, std::memory_order_relaxed);
     s.namBass.store(p.namBass, std::memory_order_relaxed);
     s.namMid.store(p.namMid, std::memory_order_relaxed);
@@ -2367,6 +2373,9 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("namInputDb",        p.namInputDb);
     obj->setProperty("namOutputDb",       p.namOutputDb);
     obj->setProperty("namEqEnabled",      p.namEqEnabled);
+    obj->setProperty("namReference", p.namReference);
+    obj->setProperty("namCalibrated", p.namCalibrated);
+    obj->setProperty("namBCalibrated", p.namBCalibrated);
     obj->setProperty("namNormalize",      p.namNormalize);
     obj->setProperty("namBass",           p.namBass);
     obj->setProperty("namMid",            p.namMid);
@@ -2625,6 +2634,9 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.namInputDb        = getF("namInputDb", 0.0f);
     out.namOutputDb       = getF("namOutputDb", 0.0f);
     out.namEqEnabled      = getB("namEqEnabled", true);
+    out.namReference = getB("namReference", false);
+    out.namCalibrated = getB("namCalibrated", false);
+    out.namBCalibrated = getB("namBCalibrated", false);
     out.namNormalize      = getB("namNormalize", true);
     out.namBass           = getF("namBass", 0.5f);
     out.namMid            = getF("namMid", 0.5f);

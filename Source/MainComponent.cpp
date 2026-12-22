@@ -1604,12 +1604,13 @@ MainComponent::MainComponent()
     namEqButton.onClick = [this] { rigState.namEqEnabled.store(namEqButton.getToggleState(), std::memory_order_relaxed); };
     addAndMakeVisible(namEqButton);
 
-    namNormButton.setWantsKeyboardFocus(false);
-    namNormButton.setToggleState(true, juce::dontSendNotification);
-    namNormButton.setColour(juce::ToggleButton::tickColourId, PixelPalette::ampTubeAmber);
-    namNormButton.setTooltip("Apply NAM loudness metadata normalization");
-    namNormButton.onClick = [this] { rigState.namNormalize.store(namNormButton.getToggleState(), std::memory_order_relaxed); };
-    addAndMakeVisible(namNormButton);
+    namSetupButton.setWantsKeyboardFocus(false);
+    namSetupButton.onClick = [this]
+    {
+        NamSetup::show(*this, audioEngine, rigState, 0, [this] { syncUiFromRigState(); markPatchDirty(); });
+    };
+    addAndMakeVisible(namSetupButton);
+
 
     configureRotary(namInSlider, namInLabel, "IN", -18.0, 18.0, 0.0, " dB", 1, PixelPalette::ampCrimson,
                     [this](float v) { rigState.namInputDb.store(v, std::memory_order_relaxed); });
@@ -3071,7 +3072,7 @@ void MainComponent::setAllInOneBoardVisible(bool show)
 
         &ampEnableButton, &ampFaceplateBtn,
         &ampTabNam, &ampTabAc30, &ampTabFender, &ampTabMarshall, &ampTabFusion,
-        &namFileBox, &namBrowseButton, &namRefreshButton, &namStatusLabel, &namSrBadgeLabel, &namEqButton, &namNormButton,
+        &namFileBox, &namBrowseButton, &namRefreshButton, &namStatusLabel, &namSrBadgeLabel, &namEqButton, &namSetupButton,
         &namInSlider, &namOutSlider, &namBassSlider, &namMidSlider, &namTrebleSlider,
         &namInLabel, &namOutLabel, &namBassLabel, &namMidLabel, &namTrebleLabel,
         &ampBrightButton, &ampFusionVoiceButton, &ampFusionPabButton,
@@ -3177,7 +3178,7 @@ void MainComponent::syncUiFromRigState()
 {
     // Input & Gate & Parallel Comp
     inputGainSlider.setValue(rigState.inputGainDb.load(std::memory_order_relaxed), juce::dontSendNotification);
-    hpf80Button.setToggleState(rigState.hpf80Enabled.load(std::memory_order_relaxed), juce::dontSendNotification);
+    hpf80Button.setToggleState(!rigState.namReferenceActive.load() && rigState.hpf80Enabled.load(std::memory_order_relaxed), juce::dontSendNotification);
     gateEnableButton.setToggleState(rigState.gateEnabled.load(std::memory_order_relaxed), juce::dontSendNotification);
     gateThreshSlider.setValue(rigState.gateThresholdDb.load(std::memory_order_relaxed), juce::dontSendNotification);
     gateHoldSlider.setValue(rigState.gateHoldMs.load(std::memory_order_relaxed), juce::dontSendNotification);
@@ -3239,8 +3240,11 @@ void MainComponent::syncUiFromRigState()
     ampEnableButton.setToggleState(rigState.ampEnabled.load(std::memory_order_relaxed), juce::dontSendNotification);
     namInSlider.setValue(rigState.namInputDb.load(std::memory_order_relaxed), juce::dontSendNotification);
     namOutSlider.setValue(rigState.namOutputDb.load(std::memory_order_relaxed), juce::dontSendNotification);
-    namEqButton.setToggleState(rigState.namEqEnabled.load(std::memory_order_relaxed), juce::dontSendNotification);
-    namNormButton.setToggleState(rigState.namNormalize.load(std::memory_order_relaxed), juce::dontSendNotification);
+    namEqButton.setToggleState(!rigState.namReference.load() && rigState.namEqEnabled.load(std::memory_order_relaxed), juce::dontSendNotification);
+    namSetupButton.setButtonText(rigState.namReference.load() ? "REF" : "SETUP");
+    namEqButton.setEnabled(!rigState.namReference.load());
+    for (auto* slider : { &namBassSlider, &namMidSlider, &namTrebleSlider })
+        slider->setEnabled(!rigState.namReference.load());
     namBassSlider.setValue(rigState.namBass.load(std::memory_order_relaxed) * 24.0 - 12.0, juce::dontSendNotification);
     namMidSlider.setValue(rigState.namMid.load(std::memory_order_relaxed) * 24.0 - 12.0, juce::dontSendNotification);
     namTrebleSlider.setValue(rigState.namTreble.load(std::memory_order_relaxed) * 24.0 - 12.0, juce::dontSendNotification);
@@ -3259,8 +3263,8 @@ void MainComponent::syncUiFromRigState()
     // Cab A
     refreshIrFileList();
     updateCabBypassButtonVisual();
-    cabLowCutSlider.setValue(rigState.cabLowCutHz.load(std::memory_order_relaxed), juce::dontSendNotification);
-    cabHighCutSlider.setValue(rigState.cabHighCutHz.load(std::memory_order_relaxed), juce::dontSendNotification);
+    cabLowCutSlider.setValue(rigState.namReferenceActive.load() ? 45.f : rigState.cabLowCutHz.load(std::memory_order_relaxed), juce::dontSendNotification);
+    cabHighCutSlider.setValue(rigState.namReferenceActive.load() ? 12000.f : rigState.cabHighCutHz.load(std::memory_order_relaxed), juce::dontSendNotification);
     cabLevelSlider.setValue(rigState.cabOutputDb.load(std::memory_order_relaxed), juce::dontSendNotification);
 
     // Stereo Modulation
@@ -3921,14 +3925,24 @@ void MainComponent::updateStageHudVisuals()
                        padOn ? PixelPalette::outlineDark : PixelPalette::padGold);
 
     const int  prof   = std::clamp(rigState.globalEqProfile.load(std::memory_order_relaxed), 0, 1);
-    const bool eqByp  = rigState.globalEqBypass.load(std::memory_order_relaxed);
+    const bool ref = rigState.namReferenceActive.load();
+    if (!chainEditorMode && hpf80Button.isEnabled() == ref)
+    {
+        hpf80Button.setEnabled(!ref);
+        hpf80Button.setToggleState(!ref && rigState.hpf80Enabled.load(), juce::dontSendNotification);
+        cabLowCutSlider.setEnabled(!ref);
+        cabHighCutSlider.setEnabled(!ref);
+        cabLowCutSlider.setValue(ref ? 45.f : rigState.cabLowCutHz.load(), juce::dontSendNotification);
+        cabHighCutSlider.setValue(ref ? 12000.f : rigState.cabHighCutHz.load(), juce::dontSendNotification);
+    }
+    const bool eqByp  = ref || rigState.globalEqBypass.load(std::memory_order_relaxed);
     setButtonIfChanged(outProfileButton,
                        prof == 0 ? "PHONES" : "PA/FOH",
                        prof == 0 ? juce::Colour(0xFF0C4A6E) : juce::Colour(0xFF78350F),
                        prof == 0 ? PixelPalette::inputCyan : PixelPalette::textGold);
 
     setButtonIfChanged(globalEqButton,
-                       "EQ",
+                       ref ? "REF" : "EQ",
                        eqByp ? juce::Colour(0xFF25283B) : juce::Colour(0xFF142A22),
                        eqByp ? PixelPalette::textMuted : PixelPalette::textGold);
 }
@@ -4157,7 +4171,7 @@ void MainComponent::updateAmpModeVisibility()
     namStatusLabel.setVisible(isNam);
     namSrBadgeLabel.setVisible(isNam);
     namEqButton.setVisible(isNam);
-    namNormButton.setVisible(isNam);
+    namSetupButton.setVisible(isNam);
     namInSlider.setVisible(isNam);
     namInLabel.setVisible(isNam);
     namOutSlider.setVisible(isNam);
@@ -5053,7 +5067,7 @@ void MainComponent::resized()
     namFileBox.setBounds(namFileRow);
 
     auto namMetaRow = namArea.removeFromTop(19);
-    namNormButton.setBounds(namMetaRow.removeFromRight(56));
+    namSetupButton.setBounds(namMetaRow.removeFromRight(56));
     namEqButton.setBounds(namMetaRow.removeFromRight(44));
     namMetaRow.removeFromRight(3);
     namSrBadgeLabel.setBounds(namMetaRow.removeFromRight(62).reduced(0, 1));

@@ -275,6 +275,8 @@ struct PresetData
     float namInputDb        { 0.0f };
     float namOutputDb       { 0.0f };
     bool  namEqEnabled      { true };
+    bool  namReference { false };
+    bool  namCalibrated { false }, namBCalibrated { false };
     bool  namNormalize      { true };
     float namBass           { 0.5f };
     float namMid            { 0.5f };

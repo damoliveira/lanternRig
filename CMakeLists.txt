@@ -324,6 +324,9 @@ if(BUILD_TESTING)
     juce_generate_juce_header(LanternRigTests)
     target_sources(LanternRigTests PRIVATE
         Tests/Regression.cpp
+        Source/DSP/GlobalOutputEq.cpp
+        Source/DSP/InputSection.cpp
+        Source/DSP/Tuner.cpp
         Source/DSP/AmpSection.cpp
         Source/DSP/StereoDelay.cpp
         Source/DSP/StereoModulation.cpp
@@ -346,7 +349,9 @@ if(BUILD_TESTING)
         nam_core signalsmith-stretch juce::juce_dsp juce::juce_audio_formats juce::juce_gui_basics juce::juce_recommended_config_flags)
     add_test(NAME LanternRig.nam COMMAND LanternRigTests nam
         "${neuralampmodelercore_SOURCE_DIR}/example_models/slimmable_container.nam")
-    set_tests_properties(LanternRig.nam PROPERTIES TIMEOUT 30)
+    add_test(NAME LanternRig.nam-profile COMMAND LanternRigTests nam-profile
+        "${neuralampmodelercore_SOURCE_DIR}/example_models/slimmable_container.nam")
+    set_tests_properties(LanternRig.nam LanternRig.nam-profile PROPERTIES TIMEOUT 30)
     foreach(suite IN ITEMS presets topology dsp transitions reverb codex codex-controls pog cab)
         add_test(NAME LanternRig.${suite} COMMAND LanternRigTests ${suite})
         set_tests_properties(LanternRig.${suite} PROPERTIES TIMEOUT 30)

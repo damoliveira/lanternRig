@@ -40,6 +40,13 @@ void CabSection::prepare(double sampleRate, int maxBlockSize)
     cabOutGain.setCurrentAndTargetValue(1.0f);
     cabBOutGain.setCurrentAndTargetValue(1.0f);
 
+    for (int i = 0; i < 2; ++i)
+    {
+        referenceHp[i].setHighPass(fs, 45);
+        referenceLp[i].setLowPass(fs, 12000);
+        referenceMix[i].prepare(fs, 0.02);
+        referenceMix[i].reset(false);
+    }
     cachedLowCutHz.fill(-1);
     cachedHighCutHz.fill(-1);
 
@@ -67,6 +74,8 @@ void CabSection::reset() noexcept
     cabBLpf1.reset();
     cabBLpf2.reset();
 
+    for (auto& filter : referenceHp) filter.reset();
+    for (auto& filter : referenceLp) filter.reset();
     postLowCutL.reset();  postLowCutR.reset();
     postHighCutL.reset(); postHighCutR.reset();
 }
@@ -268,6 +277,8 @@ void CabSection::skipSlot(bool b) noexcept
     if (bypass.isFullyBypassed()) return;
     bypass.reset(false);
     (b ? convolutionB : convolutionA).reset();
+    referenceHp[b].reset();
+    referenceLp[b].reset();
     (b ? postLowCutR : postLowCutL).reset();
     (b ? postHighCutR : postHighCutL).reset();
     if (b)
@@ -294,6 +305,7 @@ void CabSection::processSlot(bool b, float* samples, int numSamples, RigState& s
     auto& conv = b ? convolutionB : convolutionA;
     auto& custom = b ? customIrBMix : customIrAMix;
     auto& gain = b ? cabBOutGain : cabOutGain;
+    referenceMix[b].setEngaged(state.namReferenceActive.load());
     auto& hp = b ? postLowCutR : postLowCutL;
     auto& lp = b ? postHighCutR : postHighCutL;
     const float lo = std::clamp((b ? state.cabBLowCutHz : state.cabLowCutHz).load(relaxed), 20.0f, 250.0f);
@@ -334,7 +346,9 @@ void CabSection::processSlot(bool b, float* samples, int numSamples, RigState& s
             const float w = custom.getNextWetGain();
             const float wet = (renderBuiltIn ? builtInBuf[i] * (1-w) : 0.0f)
                             + (renderIr ? irBuf[i] * w : 0.0f);
-            const float result = lp.processSample(hp.processSample(wet)) * gain.getNextValue();
+            const float normal = lp.processSample(hp.processSample(wet));
+            const float ref = referenceLp[b].processSample(referenceHp[b].processSample(wet));
+            const float result = (normal + referenceMix[b].getNextWetGain() * (ref - normal)) * gain.getNextValue();
             samples[i] += bypass.getNextWetGain() * (result - samples[i]);
         }
         samples += n;

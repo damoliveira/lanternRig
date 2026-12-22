@@ -354,6 +354,9 @@ public:
         if ((frameCounter % 5u) == 0u && selectionKind == SelectionKind::Node
             && (isCabNode(selectedNode) || selectedNode == ChainNodeType::Bb || selectedNode == ChainNodeType::Ts8))
             syncInspectorHeader();
+        if (selectionKind == SelectionKind::Node && inspectorReference != rigState.namReferenceActive.load()
+            && (isCabNode(selectedNode) || selectedNode == ChainNodeType::Gate))
+            rebuildInspectorControls();
         // Live telemetry for realistic amp head & curved chain canvas (UnifiedFootswitchDock owns the bottom tuner!)
         if (realisticAmpView != nullptr && realisticAmpView->isVisible())
             realisticAmpView->updateLiveTelemetry(frameCounter);
@@ -1972,6 +1975,10 @@ private:
         };
         addAndMakeVisible(*load);
         genericButtons.push_back(std::move(load));
+        auto setup = std::make_unique<juce::TextButton>("NAM SETUP");
+        setup->onClick = [this, index] { NamSetup::show(*this, audioEngine, rigState, index + 2, {}); };
+        addAndMakeVisible(*setup);
+        genericButtons.push_back(std::move(setup));
         addToggleBtn("POST EQ", od.eq.load(), [&od](bool on) { od.eq.store(on); });
         auto* eq = genericButtons.back().get();
         const auto band = [this, eq, &od](const char* name, std::atomic<float>& value)
@@ -2026,8 +2033,10 @@ private:
         genericCombos.back()->setTextWhenNothingSelected("Load voice...");
     }
 
+    bool inspectorReference = false;
     void rebuildInspectorControls()
     {
+        inspectorReference = rigState.namReferenceActive.load();
         clearGenericInspector();
         syncInspectorHeader();
 
@@ -2114,8 +2123,10 @@ private:
                         [this](float v) { rigState.gateHoldMs.store(v, std::memory_order_relaxed); });
                 addKnob("RELEASE", 10.0, 1000.0, rigState.gateReleaseMs.load(), 160.0, " ms", 0, acc,
                         [this](float v) { rigState.gateReleaseMs.store(v, std::memory_order_relaxed); });
-                addToggleBtn("80 Hz HPF", rigState.hpf80Enabled.load(),
+                addToggleBtn(inspectorReference ? "REF: HPF OFF" : "80 Hz HPF",
+                             !inspectorReference && rigState.hpf80Enabled.load(),
                              [this](bool on) { rigState.hpf80Enabled.store(on, std::memory_order_relaxed); });
+                genericButtons.back()->setEnabled(!inspectorReference);
                 break;
 
             case ChainNodeType::Comp:
@@ -2237,10 +2248,14 @@ private:
                 cabBuiltInBtn.setButtonText("2x12");
                 refreshCabIrList();
 
-                addKnob("LO CUT", 20.0, 250.0, (cabEditingSlotB ? rigState.cabBLowCutHz : rigState.cabLowCutHz).load(), 80.0, " Hz", 0, PixelPalette::cabCopper,
-                        [this](float v) { (cabEditingSlotB ? rigState.cabBLowCutHz : rigState.cabLowCutHz).store(v, std::memory_order_relaxed); });
-                addKnob("HI CUT", 3000.0, 18000.0, (cabEditingSlotB ? rigState.cabBHighCutHz : rigState.cabHighCutHz).load(), 8500.0, " Hz", 0, PixelPalette::cabCopper,
-                        [this](float v) { (cabEditingSlotB ? rigState.cabBHighCutHz : rigState.cabHighCutHz).store(v, std::memory_order_relaxed); });
+                addKnob(inspectorReference ? "REF LOW" : "LO CUT", 20.0, 250.0,
+                        inspectorReference ? 45.f : (cabEditingSlotB ? rigState.cabBLowCutHz : rigState.cabLowCutHz).load(), 80.0, " Hz", 0, PixelPalette::cabCopper,
+                        [this](float v) { (cabEditingSlotB ? rigState.cabBLowCutHz : rigState.cabLowCutHz).store(v, std::memory_order_relaxed); }, 0.1);
+                genericKnobs.back()->setEnabled(!inspectorReference);
+                addKnob(inspectorReference ? "REF HIGH" : "HI CUT", 3000.0, 18000.0,
+                        inspectorReference ? 12000.f : (cabEditingSlotB ? rigState.cabBHighCutHz : rigState.cabHighCutHz).load(), 8500.0, " Hz", 0, PixelPalette::cabCopper,
+                        [this](float v) { (cabEditingSlotB ? rigState.cabBHighCutHz : rigState.cabHighCutHz).store(v, std::memory_order_relaxed); }, 1.0);
+                genericKnobs.back()->setEnabled(!inspectorReference);
                 addKnob("CAB LVL", -12.0, 12.0, (cabEditingSlotB ? rigState.cabBOutputDb : rigState.cabOutputDb).load(), 12.0, " dB", 1, PixelPalette::cabSilver,
                         [this](float v) { (cabEditingSlotB ? rigState.cabBOutputDb : rigState.cabOutputDb).store(v, std::memory_order_relaxed); });
                 addToggleBtn("Full IR", audioEngine.getCabSection().isFullIrLengthMode(),

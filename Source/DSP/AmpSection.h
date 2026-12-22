@@ -19,7 +19,7 @@ namespace worship
  *
  * - Mode A (NAM): NeuralAmpModelerCore with async background loading + prewarm,
  *   lock-free atomic slot swap, pre-allocated double-precision I/O scratch buffers,
- *   zero-overhead native 48 kHz execution (plus cubic resampling + SR badge on mismatch),
+ *   zero-overhead native 48 kHz execution (plus band-limited resampling + SR badge on mismatch),
  *   optional loudness normalization, and clickless post-NAM 3-band EQ (+/- 12 dB).
  *
  * - Mode B (Built-In DSP Amps, 4x minimum-phase polyphase IIR oversampling):
@@ -66,10 +66,20 @@ public:
     int collectRetiredModels();
 
     bool isFullRigActive() const noexcept;
+    float resamplingLatencyMs() const noexcept; // audio thread only
     bool isNamCurrentlyActive() const noexcept    { return namRunningNow; }
     bool isDspAmpCurrentlyActive() const noexcept { return dspAmpRunningNow; }
 
     /** Thread-safe UI status strings (never accessed by audio thread). */
+    struct CaptureInfo
+    {
+        juce::String type;
+        double rate = 0;
+        float input = RigState::noCalibration, output = RigState::noCalibration;
+        bool normalized = false, resampled = false;
+    };
+    CaptureInfo captureInfo() const;
+    float readPeak(bool output) noexcept { return (output ? outputPeak : inputPeak).exchange(0.f); }
     juce::String getNamStatusText() const;
     juce::File   getCurrentNamFile() const;
 
@@ -112,6 +122,8 @@ private:
 
     juce::ThreadPool               loaderPool { juce::ThreadPoolOptions().withNumberOfThreads(1).withThreadName("WorshipRigNamLoader").withDesiredThreadPriority(juce::Thread::Priority::low) };
     mutable juce::CriticalSection  uiMetaLock; // UI + loader thread ONLY (NEVER touched by RT thread)
+    CaptureInfo info;
+    std::atomic<float> inputPeak { 0 }, outputPeak { 0 };
     juce::File                     currentNamFile;
     juce::String                   namStatusText { "No .nam loaded (Models/)" };
     std::atomic<uint64_t>          loadGeneration { 0 };

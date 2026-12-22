@@ -4,6 +4,8 @@
 #include "DSP/PitchSection.h"
 #include "DSP/CabSection.h"
 #include "DSP/AmpSection.h"
+#include "DSP/InputSection.h"
+#include "DSP/GlobalOutputEq.h"
 #include "NAM/get_dsp.h"
 #include <filesystem>
 #include "Audio/CabRouting.h"
@@ -85,6 +87,131 @@ void compareNam(const juce::File& file)
     std::cout << file.getFileName() << " fullRig=" << amp.isFullRigActive()
               << " peakError=" << peak << " relativeRMS=" << std::sqrt(residual / signal) << std::endl;
     check(signal > 0 && std::isfinite(signal) && residual < 1.e-10 * signal, "NAM null test failed");
+}
+
+void namProfile(const juce::File& file)
+{
+    RigState s;
+    s.namReference = true;
+    s.namBCalibrated = true;
+    s.namBNormalize = false;
+    s.cabLowCutHz = 112;
+    s.cabHighCutHz = 5325;
+    s.globalEqHpfHz = 80;
+    s.globalEqBypass = false;
+    AssignManager assigns;
+    auto json = PresetManager::toJsonVar(PresetManager::captureFromState("NAM", s, assigns, {}, {}));
+    PresetData p;
+    check(PresetManager::fromJsonVar(json, p) && p.namReference && p.namBCalibrated
+          && !p.namBNormalize && p.cabLowCutHz == 112, "NAM preset overlay");
+    json.getDynamicObject()->removeProperty("namReference");
+    check(PresetManager::fromJsonVar(json, p) && !p.namReference, "Legacy NAM preset");
+
+    GlobalOutputEq eq;
+    eq.prepare(48000, 64);
+    InputSection input;
+    input.prepare(48000, 64);
+    auto cab = std::make_unique<CabSection>();
+    cab->prepare(48000, 64);
+    s.cabEnabled = true;
+    s.cabUseCustomIr = false;
+    const auto measure = [&](bool enabled)
+    {
+        s.namReferenceActive = enabled;
+        double energy = 0;
+        for (int b = 0; b < 375; ++b)
+        {
+            std::array<float,64> x {};
+            for (int i = 0; i < 64; ++i)
+                x[i] = 0.05f * std::sin(float(juce::MathConstants<double>::twoPi * 82 * (b*64+i) / 48000));
+            input.processInputConditioning(x.data(), 64, s);
+            cab->processSlot(false, x.data(), 64, s);
+            auto right = x;
+            eq.processStereo(x.data(), right.data(), 64, s);
+            if (b >= 125) for (float sample : x) energy += sample * sample;
+        }
+        return energy;
+    };
+    const double before = measure(false), after = measure(true), restored = measure(false);
+    std::cout << "82 Hz filter change (dB): " << 10*std::log10(after/before) << std::endl;
+    check(after > 9*before && std::abs(restored/before - 1) < 0.002 && s.cabLowCutHz == 112
+          && s.hpf80Enabled && !s.globalEqBypass, "Reference filter restoration");
+
+    juce::TemporaryFile config(".json");
+    eq.setSettingsFile(config.getFile());
+    eq.selectNamDevice("test", s);
+    eq.setNamCalibration(0, 12.f, s);
+    eq.saveToDisk(s);
+    GlobalOutputEq copy;
+    copy.setSettingsFile(config.getFile());
+    copy.loadFromDisk(s);
+    copy.selectNamDevice("other", s);
+    check(s.namInputReference() == RigState::noCalibration, "Calibration leaked to another device");
+    copy.selectNamDevice("test", s);
+    check(s.namInputReference() == 12 && s.namInterfaceDbu[1] == RigState::noCalibration, "Device calibration");
+
+    juce::TemporaryFile fixture(".nam");
+    check(fixture.getFile().replaceWithText(R"({"version":"0.5.4","architecture":"Linear","sample_rate":48000,
+          "metadata":{"input_level_dbu":6,"output_level_dbu":9,"loudness":-24,"gear_type":"amp"},
+          "config":{"receptive_field":1,"bias":false},"weights":[1.0]})"), "NAM fixture");
+    auto load = [](AmpSection& amp, const juce::File& model, double rate)
+    {
+        amp.prepare(rate, 128);
+        amp.loadNamFileAsync(model);
+        for (int i = 0; i < 3000 && amp.getNamStatusText().startsWith("Loading:"); ++i)
+            juce::Thread::sleep(2);
+        if (!amp.captureInfo().rate) throw std::runtime_error(amp.getNamStatusText().toStdString());
+    };
+    s.ampMode = int(AmpMode::NAM);
+    AmpSection amp;
+    load(amp, fixture.getFile(), 48000);
+    auto gain = [&](bool pedal)
+    {
+        std::array<float,64> x {};
+        for (int b = 0; b < 60; ++b)
+        {
+            x.fill(0.05f);
+            if (pedal) amp.processOd(x.data(), 64, s, 0, true);
+            else amp.process(x.data(), 64, s);
+        }
+        return juce::Decibels::gainToDecibels(x.back()/0.05f);
+    };
+    s.namNormalize = false;
+    check(std::abs(gain(false)-6) < .02f, "Input calibration gain");
+    s.namCalibrated = true;
+    check(std::abs(gain(false)-3) < .02f, "Calibrated return");
+    s.namNormalize = true;
+    s.namCalibrated = false;
+    check(std::abs(gain(false)-12) < .02f, "Normalized return");
+    s.namReferenceActive = true;
+    s.namBass = 1.f;
+    check(std::abs(gain(false)-6) < .02f, "Reference overrides normalization and EQ");
+    check(std::abs(gain(true)-3) < .02f, "Pedal return");
+
+    for (double rate : {44100., 96000.})
+    {
+        auto render = [&](int block)
+        {
+            AmpSection other;
+            load(other, file, rate);
+            std::vector<float> x(16384);
+            for (int i = 0; i < int(x.size()); ++i)
+                x[i] = float(0.1 * std::sin(i * 2 * juce::MathConstants<double>::pi * 220 / rate));
+            for (int i = 0; i < int(x.size()); i += block)
+                other.process(x.data()+i, std::min(block, int(x.size())-i), s);
+            check(s.namRateMismatch, "Missing rate conversion");
+            return x;
+        };
+        const auto x = render(64), y = render(113);
+        double error = 0, energy = 0;
+        for (size_t i = 2048; i < x.size(); ++i)
+        {
+            error += (x[i]-y[i])*(x[i]-y[i]);
+            energy += x[i]*x[i];
+        }
+        std::cout << rate << " Hz block relative RMS: " << std::sqrt(error/energy) << std::endl;
+        check(energy > 0 && error < 1.e-6 * energy, "NAM rate conversion block dependence");
+    }
 }
 
 void cab()
@@ -981,6 +1108,11 @@ int main(int argc, char** argv)
 {
     try
     {
+        if (argc == 3 && juce::String(argv[1]) == "nam-profile")
+        {
+            namProfile(juce::File(argv[2]));
+            return 0;
+        }
         if (argc == 3 && juce::String(argv[1]) == "nam")
         {
             const auto path = juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]);

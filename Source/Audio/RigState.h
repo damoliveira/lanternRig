@@ -424,6 +424,16 @@ struct RigState
     std::atomic<bool>  ampEnabled       { true };
     std::atomic<int>   ampMode          { static_cast<int>(AmpMode::AC30) };
 
+    // Reference is a reversible preset overlay. Calibration belongs to the device.
+    std::atomic<bool> namReference { false }, namReferenceActive { false };
+    std::atomic<bool> namCalibrated { false }, namBCalibrated { false };
+    static constexpr float noCalibration = -1000.f;
+    std::atomic<float> namInterfaceDbu[2] { noCalibration, noCalibration };
+    float namInputReference() const noexcept
+    {
+        return namInterfaceDbu[std::clamp(inputChannel.load(), 0, 1)].load();
+    }
+
     // NAM Mode controls
     std::atomic<float> namInputDb       { 0.0f };  // -18.0 .. +18.0 dB
     std::atomic<float> namOutputDb      { 0.0f };  // -24.0 .. +24.0 dB

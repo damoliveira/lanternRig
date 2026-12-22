@@ -76,7 +76,7 @@ void InputSection::processInputConditioning(float* monoSamples,
     const float gainDb = std::clamp(state.inputGainDb.load(std::memory_order_relaxed), -12.0f, 24.0f);
     inputGainSmoothed.setTargetValue(juce::Decibels::decibelsToGain(gainDb));
 
-    const bool hpfOn = state.hpf80Enabled.load(std::memory_order_relaxed);
+    const bool hpfOn = !state.namReferenceActive.load() && state.hpf80Enabled.load(std::memory_order_relaxed);
     hpfBypass.setEngaged(hpfOn);
 
     // 2. Apply Input Gain Trim & inspect for input clipping
