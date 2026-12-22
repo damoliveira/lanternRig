@@ -6,8 +6,8 @@ Abra este arquivo primeiro. O objetivo é implementar todas as recomendações a
 
 - Base anterior em codex/lanternrig, commit 1aca6ea. Inclui os ajustes de BPM e janelas e o perfil NAM Reference. A main pode estar atrás. Confira git log e git status antes de trabalhar.
 - Em validação nesta entrega: menu de bloco na CHAIN para favoritos, padrão, cópia, colagem e reset de Gate, Comp, Wah, Boost, Mod, Delay e Reverb. Arquivos locais em BlockFavorites/<família>. Os slots 1 e 2 compartilham a mesma família. O ajuste padrão é usado ao inserir um bloco e não ao carregar presets.
-- Próxima tarefa: validar o gerenciador e a entrada numérica no app. Validar os favoritos FX e o padrão por modelo. Depois tratar os blocos que dependem de arquivos. Seguir a ordem abaixo.
-- Trabalho local preexistente em Source/Audio/PresetManager.cpp, 273 linhas em buildFactoryPresets. Preservar e excluir do staging das demais tarefas. Verificar novamente o diff, pois outro colaborador pode ter avançado.
+- Próxima tarefa: validar o gerenciador e a entrada numérica no app. Validar os favoritos FX e o padrão por modelo. Testar em áudio real a troca de favoritos NAM e IR. Depois avançar para busca de efeitos e atalhos. Seguir a ordem abaixo.
+- Os cinco presets Bethel e Hillsong em buildFactoryPresets foram aprovados para inclusão em commit separado.
 - Não criar variantes do executável. Atualizar o LanternRig.exe da raiz. Usar a branch codex/lanternrig para salvar o trabalho do GPT. Não fazer push ou merge por conta própria. Preservar presets e arquivos pessoais. Capo, Studio, player e looper foram retirados a pedido do usuário.
 
 ## Regras de entrega
@@ -49,7 +49,7 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 - [ ] Validar no app o gerenciador de favoritos implementado em ChainEditorView.h. Buscar, renomear, apagar com confirmação e remover padrão.
 - [x] Favoritos FX (POG, Whammy e Octave). Cada captura contém apenas o modelo escolhido. Preservar bypass, MIDI, os outros modelos e Whammy separado em cadeias antigas.
 - [x] Padrão manual por modelo em FX, Comp, Wah, Mod, Delay e Reverb. Current model default salva, carrega ou remove o padrão do modelo selecionado. Set default for new blocks continua independente e automático na inserção.
-- [ ] Completar OD, Amp e Cab. Resolver NAM e IR via AssetLibrary, testar arquivo movido e ausência de modelo sem aplicar estado parcial.
+- [x] Favoritos OD, Amp e Cab com AssetLibrary, caminho portátil e verificação de conteúdo. Cobertura de arquivo movido, alterado e ausente antes da aplicação.
 - [ ] Busca de efeitos por nome, categoria e modelo no menu de inserção. Preservar splits e mostrar o que já está ocupado. Adicionar atalhos Ctrl+C/V sem interceptar campos de texto.
 - [ ] Indicadores de alteração não salva, vínculo MIDI e diferenças entre cenas. Menu para atribuir MIDI e Assign por parâmetro.
 
@@ -104,3 +104,8 @@ Acrescentar em cada entrega data, branch, escopo, arquivos, testes, bloqueios e 
 
 - Menu junto ao clique aprovado pelo usuário (73549c8). Em Source/UI/ChainEditorView.h foram adicionados Manage favorites e Remove my default. A busca ignora maiúsculas e preserva a seleção quando possível. Exclusões solicitam confirmação e usam a lixeira.
 - CTest Release 11/11. EXE atualizado na entrega de proteção dos bancos. Validar manualmente filtro sem resultados, escolha do segundo item filtrado, nome duplicado, cancelamento e remoção do padrão sem alterar o som atual.
+
+### 22/12/2026 • codex/lanternrig • favoritos OD, Amp e Cab
+
+- BlockSettings.h, ChainEditorView.h e Tests/Regression.cpp. Cópia entre slots da mesma família. O arquivo NAM ou IR permanece na biblioteca. Uma mudança de pasta mantendo nome e conteúdo é aceita. Arquivo ausente ou diferente interrompe a carga antes de aplicar parâmetros.
+- Release e CTest 11/11, teste nam Models aprovado. Os testes de resolução usam arquivos temporários. Validar manualmente o som e a interface, incluindo a carga assíncrona do NAM. Os favoritos não incorporam arquivos nem fazem rollback de falha posterior do decodificador.

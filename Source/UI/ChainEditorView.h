@@ -1116,9 +1116,63 @@ private:
         }), true);
     }
 
+    static void assetError(const juce::String& path)
+    {
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Block settings",
+            "NAM or IR missing, changed or unreadable. Load the original file and try again.\n" + path);
+    }
+
+    bool captureAsset(ChainNodeType node, juce::var& data)
+    {
+        using N = ChainNodeType;
+        if (!blockSettings::needsAsset(node, data)) return true;
+        juce::File file;
+        if (node == N::Bb || node == N::Ts8)
+            file = audioEngine.getOdNam(node == N::Bb ? 0 : 1).getCurrentNamFile();
+        else if (node == N::AmpA || node == N::AmpB)
+            file = (node == N::AmpA ? audioEngine.getAmpSection() : audioEngine.getAmpSectionB()).getCurrentNamFile();
+        else
+        {
+            auto& cab = audioEngine.getCabSection();
+            file = node == N::CabA ? cab.getCurrentIrFile() : cab.getCurrentIrFileB();
+            if (file == juce::File())
+            {
+                data.getDynamicObject()->setProperty("Custom", false);
+                return true;
+            }
+        }
+        if (blockSettings::attachAsset(node, data, file)) return true;
+        assetError(file.getFileName());
+        return false;
+    }
+
     bool applyBlock(ChainNodeType node, const juce::var& data)
     {
-        return blockSettings::apply(rigState, node, data, cachedTopology.contains(ChainNodeType::Whammy));
+        using N = ChainNodeType;
+        juce::File file;
+        if (!blockSettings::apply(rigState, node, data, cachedTopology.contains(N::Whammy), &file))
+        {
+            if (blockSettings::needsAsset(node, data)) assetError(data.getProperty("Asset", "").toString());
+            else blockError();
+            return false;
+        }
+        if (node == N::CabA || node == N::CabB)
+        {
+            auto& cab = audioEngine.getCabSection();
+            if (node == N::CabB)
+            {
+                if (file == juce::File()) cab.clearIrB();
+                else cab.loadIrFileB(file);
+            }
+            else if (file == juce::File()) cab.selectBuiltInCab();
+            else cab.loadIrFile(file);
+        }
+        else if (file != juce::File())
+        {
+            if (node == N::Bb || node == N::Ts8) selectOdFile(node == N::Bb ? 0 : 1, file);
+            else (node == N::AmpA ? audioEngine.getAmpSection() : audioEngine.getAmpSectionB()).loadNamFileAsync(file);
+        }
+        return true;
     }
 
     static juce::File modelDefault(ChainNodeType node, const juce::var& data)
@@ -1196,7 +1250,7 @@ private:
                 }), true);
                 return;
             }
-            if (!safe->applyBlock(node, juce::JSON::parse(file))) { blockError(); return; }
+            if (!safe->applyBlock(node, juce::JSON::parse(file))) return;
             safe->selectionKind = SelectionKind::Node;
             safe->selectedNode = node;
             safe->rebuildInspectorControls();
@@ -1260,6 +1314,8 @@ private:
             else
             {
                 auto current = blockSettings::capture(safe->rigState, node, safe->fxSelection());
+                if ((action == 2 || action == 4 || action == 5 || action == 11)
+                    && !safe->captureAsset(node, current)) return;
                 const auto modelFile = modelDefault(node, current);
                 if (action == 11) { saveBlock(modelFile, current); return; }
                 if (action == 13) { safe->confirmRemoval(modelFile, true); return; }
@@ -1289,10 +1345,12 @@ private:
                 else if (action == 7)
                 {
                     RigState stock;
+                    stock.cabUseCustomIr = false;
+                    stock.cabUseCustomIrB = false;
                     data = blockSettings::capture(stock, node, safe->fxSelection());
                 }
                 else if (action >= 100 && action-100 < files.size()) data = juce::JSON::parse(files[action-100]);
-                if (!safe->applyBlock(node, data)) { blockError(); return; }
+                if (!safe->applyBlock(node, data)) return;
             }
             safe->selectionKind = SelectionKind::Node;
             safe->selectedNode = node;
@@ -1307,7 +1365,7 @@ private:
         if (blockSettings::family(n).isNotEmpty())
         {
             const auto file = blockFolder(n).getChildFile("default.settings");
-            if (file.existsAsFile() && !applyBlock(n, juce::JSON::parse(file))) blockError();
+            if (file.existsAsFile()) applyBlock(n, juce::JSON::parse(file));
         }
         switch (n)
         {

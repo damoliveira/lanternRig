@@ -432,6 +432,47 @@ void presets()
         dst.bpm = 117;
         dst.reverb2Freeze = true;
         using N = ChainNodeType;
+        src.bbGain = .77f;
+        src.ts8Level = .32f;
+        src.ampGain = .63f;
+        dst.ampBEnabled = false;
+        check(blockSettings::apply(dst, N::Ts8, blockSettings::capture(src, N::Bb))
+              && dst.od2Model == int(OdModel::Bb) && dst.od2BbGain == .77f && !dst.ts8Enabled, "BB to OD2");
+        check(blockSettings::apply(dst, N::Bb, blockSettings::capture(src, N::Ts8))
+              && dst.od1Ts8Level == .32f && dst.bbGain == .5f, "TS8 to OD1");
+        check(blockSettings::apply(dst, N::AmpB, blockSettings::capture(src, N::AmpA))
+              && dst.ampBGain == .63f && !dst.ampBEnabled, "Amp A to B");
+        src.cabUseCustomIr = false;
+        src.cabOutputDb = -3;
+        check(blockSettings::apply(dst, N::CabB, blockSettings::capture(src, N::CabA))
+              && !dst.cabUseCustomIrB && dst.cabBOutputDb == -3, "Built-in cab");
+        src.cabUseCustomIr = true;
+        src.ampMode = int(AmpMode::NAM);
+        src.namInputDb = 6;
+        src.od1Model = int(OdModel::Nam);
+        src.odNam[0].outputDb = -4;
+        for (const auto node : {N::CabA, N::AmpA, N::Bb})
+        {
+            const auto target = node == N::CabA ? N::CabB : node == N::AmpA ? N::AmpB : N::Ts8;
+            const auto dir = AssetLibrary::getDirectoryForType(blockSettings::assetType(node));
+            const auto name = juce::Uuid().toString() + (node == N::CabA ? ".wav" : ".nam");
+            const auto file = dir.getChildFile(name);
+            const auto moved = dir.getChildFile("moved-" + juce::Uuid().toString()).getChildFile(name);
+            auto data = blockSettings::capture(src, node);
+            juce::File resolved;
+            check(dir.createDirectory().wasOk() && file.replaceWithText("fixture")
+                  && blockSettings::attachAsset(node, data, file), "Attach favorite file");
+            data = juce::JSON::parse(juce::JSON::toString(data));
+            const auto before = juce::JSON::toString(blockSettings::capture(dst, target));
+            check(file.replaceWithText("changed") && !blockSettings::apply(dst, target, data, false, &resolved)
+                  && file.deleteFile() && !blockSettings::apply(dst, target, data, false, &resolved)
+                  && before == juce::JSON::toString(blockSettings::capture(dst, target)), "Missing or changed asset");
+            check(moved.getParentDirectory().createDirectory().wasOk() && moved.replaceWithText("fixture")
+                  && blockSettings::apply(dst, target, data, false, &resolved) && resolved == moved, "Moved favorite file");
+            moved.deleteFile();
+            moved.getParentDirectory().deleteFile();
+        }
+        check(dst.cabUseCustomIrB && dst.namBInputDb == 6 && dst.odNam[1].outputDb == -4, "Favorite slots");
         src.pogDetune = 13;
         src.whammyMode = 4;
         src.octaveTone = .73f;

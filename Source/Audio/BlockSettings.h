@@ -1,6 +1,7 @@
 #pragma once
 #include "Audio/RigState.h"
 #include "Audio/SignalChainGraph.h"
+#include "Audio/AssetLibraryManager.h"
 
 namespace worship::blockSettings
 {
@@ -10,6 +11,9 @@ inline juce::String family(Node n)
 {
     switch (n)
     {
+        case Node::Bb: case Node::Ts8: return "OD";
+        case Node::AmpA: case Node::AmpB: return "Amp";
+        case Node::CabA: case Node::CabB: return "Cab";
         case Node::Pog: case Node::Whammy: return "FX";
         case Node::Mod: case Node::Mod2: return "Mod";
         case Node::Delay: case Node::Delay2: return "Delay";
@@ -22,10 +26,77 @@ inline juce::String family(Node n)
 
 // Bypass, Freeze, global tempo, routing and controller assignments stay local.
 template<class Visitor>
-void fields(RigState& s, Node node, Visitor visit, int fx = 0)
+void fields(RigState& s, Node node, Visitor visit, int fx = 0, int model = 0)
 {
     switch (node)
     {
+        case Node::Bb: case Node::Ts8:
+        {
+            const bool b = node == Node::Ts8;
+            visit("Mode", b ? s.od2Model : s.od1Model, 0, 2);
+            if (model == int(OdModel::Nam))
+            {
+                auto& od = s.odNam[b ? 1 : 0];
+                visit("Input", od.inputDb, -18, 18);
+                visit("Output", od.outputDb, -24, 24);
+                visit("Eq", od.eq, 0, 1);
+                visit("Bass", od.bass, 0, 1);
+                visit("Mid", od.mid, 0, 1);
+                visit("Treble", od.treble, 0, 1);
+            }
+            else if (model == int(OdModel::Bb))
+            {
+                visit("Gain", b ? s.od2BbGain : s.bbGain, 0, 1);
+                visit("Volume", b ? s.od2BbVolume : s.bbVolume, 0, 1);
+                visit("BassDb", b ? s.od2BbBassDb : s.bbBassDb, -15, 15);
+                visit("TrebleDb", b ? s.od2BbTrebleDb : s.bbTrebleDb, -15, 15);
+            }
+            else
+            {
+                visit("Drive", b ? s.ts8Drive : s.od1Ts8Drive, 0, 1);
+                visit("Tone", b ? s.ts8Tone : s.od1Ts8Tone, 0, 1);
+                visit("Level", b ? s.ts8Level : s.od1Ts8Level, 0, 1);
+            }
+            break;
+        }
+        case Node::AmpA: case Node::AmpB:
+        {
+            const bool b = node == Node::AmpB;
+            visit("Mode", b ? s.ampBMode : s.ampMode, 0, 4);
+            if (model == int(AmpMode::NAM))
+            {
+                visit("Input", b ? s.namBInputDb : s.namInputDb, -18, 18);
+                visit("Output", b ? s.namBOutputDb : s.namOutputDb, -24, 24);
+                visit("Eq", b ? s.namBEqEnabled : s.namEqEnabled, 0, 1);
+                visit("Normalize", b ? s.namBNormalize : s.namNormalize, 0, 1);
+                visit("Calibrated", b ? s.namBCalibrated : s.namCalibrated, 0, 1);
+                visit("Bass", b ? s.namBBass : s.namBass, 0, 1);
+                visit("Mid", b ? s.namBMid : s.namMid, 0, 1);
+                visit("Treble", b ? s.namBTreble : s.namTreble, 0, 1);
+            }
+            else
+            {
+                visit("Gain", b ? s.ampBGain : s.ampGain, 0, 1);
+                visit("Master", b ? s.ampBMaster : s.ampMaster, 0, 1);
+                visit("Bass", b ? s.ampBBass : s.ampBass, 0, 1);
+                visit("Mid", b ? s.ampBMid : s.ampMid, 0, 1);
+                visit("Treble", b ? s.ampBTreble : s.ampTreble, 0, 1);
+                visit("Presence", b ? s.ampBCutOrPresence : s.ampCutOrPresence, 0, 1);
+                visit("Bright", b ? s.ampBBright : s.ampBright, 0, 1);
+                visit("Rock", b ? s.ampBFusionRock : s.ampFusionRock, 0, 1);
+                visit("MidBoost", b ? s.ampBFusionMidBoost : s.ampFusionMidBoost, 0, 1);
+            }
+            break;
+        }
+        case Node::CabA: case Node::CabB:
+        {
+            const bool b = node == Node::CabB;
+            visit("Custom", b ? s.cabUseCustomIrB : s.cabUseCustomIr, 0, 1);
+            visit("LowCut", b ? s.cabBLowCutHz : s.cabLowCutHz, 20, 250);
+            visit("HighCut", b ? s.cabBHighCutHz : s.cabHighCutHz, 3000, 18000);
+            visit("Output", b ? s.cabBOutputDb : s.cabOutputDb, -12, 12);
+            break;
+        }
         case Node::Pog:
         case Node::Whammy:
             if (fx == 1)
@@ -156,15 +227,73 @@ inline juce::var capture(RigState& s, Node node, int fx = -1)
     auto* data = new juce::DynamicObject();
     data->setProperty("family", family(node));
     data->setProperty("version", 1);
+    const int model = node == Node::Bb ? s.od1Model.load() : node == Node::Ts8 ? s.od2Model.load()
+                    : node == Node::AmpA ? s.ampMode.load() : node == Node::AmpB ? s.ampBMode.load() : 0;
     if (node == Node::Whammy) fx = 1;
     if (node == Node::Pog && fx < 0) fx = s.fxMode.load();
     if (node == Node::Pog || node == Node::Whammy) data->setProperty("FxModel", fx);
     fields(s, node, [data](const char* key, auto& value, double, double)
-    { data->setProperty(key, value.load()); }, fx);
+    { data->setProperty(key, value.load()); }, fx, model);
     return juce::var(data);
 }
 
-inline bool apply(RigState& s, Node node, const juce::var& data, bool separateWhammy = false)
+inline bool needsAsset(Node node, const juce::var& data)
+{
+    const int mode = int(data.getProperty("Mode", -1));
+    if (node == Node::Bb || node == Node::Ts8) return mode == int(OdModel::Nam);
+    if (node == Node::AmpA || node == Node::AmpB) return mode == int(AmpMode::NAM);
+    return (node == Node::CabA || node == Node::CabB) && bool(data.getProperty("Custom", false));
+}
+
+// Compare file contents, not just names, when the library resolves a moved asset.
+inline juce::String fileFingerprint(const juce::File& file)
+{
+    juce::FileInputStream stream(file);
+    if (!stream.openedOk() || stream.getTotalLength() <= 0) return {};
+    uint64_t hash = 14695981039346656037ULL;
+    unsigned char bytes[16384];
+    for (;;)
+    {
+        const int count = stream.read(bytes, sizeof(bytes));
+        if (count <= 0) break;
+        for (int i = 0; i < count; ++i) hash = (hash ^ bytes[i]) * 1099511628211ULL;
+    }
+    if (stream.getStatus().failed() || stream.getPosition() != stream.getTotalLength()) return {};
+    return juce::String::toHexString(static_cast<juce::int64>(hash));
+}
+
+inline AssetType assetType(Node node)
+{
+    return node == Node::CabA || node == Node::CabB ? AssetType::IR : AssetType::Model;
+}
+
+inline bool attachAsset(Node node, juce::var& data, const juce::File& file)
+{
+    if (!file.existsAsFile() || !AssetLibrary::isSupportedExtension(file, assetType(node))) return false;
+    const auto fingerprint = fileFingerprint(file);
+    if (fingerprint.isEmpty()) return false;
+    data.getDynamicObject()->setProperty("Asset", AssetLibrary::toPortablePath(file));
+    data.getDynamicObject()->setProperty("Fingerprint", fingerprint);
+    return true;
+}
+
+inline juce::File resolveAsset(Node node, const juce::var& data)
+{
+    const auto path = data.getProperty("Asset", "").toString();
+    const auto fingerprint = data.getProperty("Fingerprint", "").toString();
+    if (path.isEmpty() || fingerprint.isEmpty()) return {};
+    const auto type = assetType(node);
+    const auto found = AssetLibrary::resolveAssetPath(path, type, false);
+    if (!found.exists || !AssetLibrary::isSupportedExtension(found.file, type)) return {};
+    if (fileFingerprint(found.file) == fingerprint) return found.file;
+    for (const auto& f : AssetLibrary::scanLibraryFolder(type))
+        if (f != found.file && f.getFileName().equalsIgnoreCase(found.file.getFileName())
+            && fileFingerprint(f) == fingerprint) return f;
+    return {};
+}
+
+inline bool apply(RigState& s, Node node, const juce::var& data, bool separateWhammy = false,
+                  juce::File* asset = nullptr)
 {
     if (family(node).isEmpty() || data.getProperty("family", "").toString() != family(node)
         || int(data.getProperty("version", 0)) != 1) return false;
@@ -176,6 +305,9 @@ inline bool apply(RigState& s, Node node, const juce::var& data, bool separateWh
         fx = int(model);
         if (node == Node::Whammy ? fx != 1 : separateWhammy && fx == 1) return false;
     }
+    const auto mode = data.getProperty("Mode", 0);
+    if (mode.isDouble() && !(double(mode) >= 0 && double(mode) <= 255)) return false;
+    const int model = int(mode);
     bool valid = true;
     fields(s, node, [&](const char* key, auto& value, double lo, double hi)
     {
@@ -185,10 +317,16 @@ inline bool apply(RigState& s, Node node, const juce::var& data, bool separateWh
             || !(number >= lo - 0.00001 && number <= hi + 0.00001)
             || (std::is_integral_v<decltype(value.load())> && number != std::floor(number)))
             valid = false;
-    }, fx);
+    }, fx, model);
     if (!valid) return false;
+    if (needsAsset(node, data))
+    {
+        if (asset == nullptr) return false;
+        *asset = resolveAsset(node, data);
+        if (*asset == juce::File()) return false;
+    }
     fields(s, node, [&](const char* key, auto& value, double, double)
-    { value.store(static_cast<decltype(value.load())>(data.getProperty(key, 0))); }, fx);
+    { value.store(static_cast<decltype(value.load())>(data.getProperty(key, 0))); }, fx, model);
     if (node == Node::Pog)
     {
         const bool enabled = s.pogEnabled.load() || s.octaveEnabled.load()
