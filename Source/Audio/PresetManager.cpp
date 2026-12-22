@@ -2330,6 +2330,7 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.reverb2Trails        = s.reverb2Trails.load(std::memory_order_relaxed);
 
     p.masterVolumeDb   = kLockedMasterVolumeDb;
+    p.presetTrimDb = s.presetTrimDb.load();
     p.soloBoostDb      = s.soloBoostDb.load(std::memory_order_relaxed);
     assignManager.exportPresetConfig(p.ctrlMacros, p.assigns);
     p.ensureDefaultScenesPopulated();
@@ -2576,6 +2577,8 @@ void PresetManager::applyToState(const PresetData& p,
     s.reverb2Trails.store(p.reverb2Trails, std::memory_order_relaxed);
     s.reverb2Freeze.store(false, std::memory_order_relaxed);
 
+    s.previewTrimDb.store(-100.f);
+    s.presetTrimDb.store(std::clamp(p.presetTrimDb, -12.f, 6.f));
     s.masterVolumeDb.store(kLockedMasterVolumeDb, std::memory_order_relaxed);
     s.soloBoostDb.store(p.soloBoostDb, std::memory_order_relaxed);
     assignManager.loadPresetConfig(p.ctrlMacros, p.assigns, s);
@@ -2823,6 +2826,7 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("reverb2Trails",        p.reverb2Trails);
 
     obj->setProperty("masterVolumeDb",    p.masterVolumeDb);
+    obj->setProperty("presetTrimDb", p.presetTrimDb);
     obj->setProperty("soloBoostDb",       p.soloBoostDb);
     obj->setProperty("ctrlMacros",        AssignManager::ctrlMacrosToJson(p.ctrlMacros));
     obj->setProperty("assigns",           AssignManager::assignSlotsToJson(p.assigns));
@@ -3084,6 +3088,7 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.reverb2Trails        = getB("reverb2Trails", true);
 
     out.masterVolumeDb    = kLockedMasterVolumeDb;
+    out.presetTrimDb = std::clamp(getF("presetTrimDb", 0.f), -12.f, 6.f);
     out.soloBoostDb       = getF("soloBoostDb", 0.0f);
 
     if (obj->hasProperty("chainTopology") && ChainTopology::fromJsonVar(obj->getProperty("chainTopology"), out.chainTopology))

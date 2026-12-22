@@ -674,6 +674,8 @@ struct RigState
     // -------------------------------------------------------------------------
     // Section 7: Output Stage & Programmable CTRL Macros / Expression
     // -------------------------------------------------------------------------
+    std::atomic<float> presetTrimDb { 0.f };
+    std::atomic<float> previewTrimDb { -100.f }; // sentinel, never saved
     std::atomic<float> masterVolumeDb   { -18.0f };  // -60.0 .. +12.0 dB (locked to -18 dB on all patches)
     std::atomic<bool>  ctrlActive[4]    { false, false, false, false }; // CTRL 1..4 live states
     std::atomic<float> expPedalValue    { 0.0f };    // 0.0 .. 1.0 global Expression Pedal source

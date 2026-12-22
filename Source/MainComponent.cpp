@@ -1009,6 +1009,7 @@ MainComponent::MainComponent()
         m.addItem(3, "Phone Wi-Fi Remote (:" + juce::String(port) + ")...");
         m.addSeparator();
         m.addSectionHeader("Patch / Biblioteca");
+        m.addItem(7, "Smart Level Match...");
         m.addItem(4, "Salvar Patch Como...");
         m.addItem(5, "Reverter Alteracoes do Patch", patchDirty);
         m.addItem(6, "Gerenciador de Bancos & Patches (LIB)...");
@@ -1036,6 +1037,16 @@ MainComponent::MainComponent()
                 else if (chosen == 4) promptSavePreset();
                 else if (chosen == 5) revertCurrentPatch();
                 else if (chosen == 6) openLibraryManagerDialog();
+                else if (chosen == 7)
+                {
+                    if (!levelMatchWindow)
+                    {
+                        levelMatchWindow = std::make_unique<LevelMatchWindow>(audioEngine, rigState,
+                            [this] { return presetBox.getText(); }, [this] { markPatchDirty(); });
+                        levelMatchWindow->centreAroundComponent(this, levelMatchWindow->getWidth(), levelMatchWindow->getHeight());
+                    }
+                    levelMatchWindow->open();
+                }
             });
     };
     addAndMakeVisible(stageMenuButton);
@@ -2230,6 +2241,7 @@ MainComponent::MainComponent()
 
 MainComponent::~MainComponent()
 {
+    levelMatchWindow.reset();
     saveLastSessionState();
     stopTimer();
     studioDeckWindow.reset();
@@ -2648,7 +2660,6 @@ void MainComponent::loadPresetByIndex(int index)
 
     const auto& preset = workingPatch;
     PresetManager::applyToState(preset, rigState, audioEngine.getAssignManager(), &audioEngine.getSignalChainGraph());
-
     bool patchPathsMigrated = false;
     juce::String missingMsg;
 
@@ -2785,6 +2796,7 @@ void MainComponent::loadPresetByIndex(int index)
         showAssetStatusToast(missingMsg, true);
 
     presetBox.setSelectedId(index + 1, juce::dontSendNotification);
+    if (levelMatchWindow) levelMatchWindow->invalidateTake();
     updatePresetPcBadge();
     updateDirtyAndPatchButtons();
     refreshSceneBarVisuals();
@@ -2843,6 +2855,7 @@ void MainComponent::selectSceneByIndex(int sceneIdx)
 
     // 0 ms GAPLESS Scene Recall: NEVER reloads .nam/.wav, NEVER clears Delay/Reverb trails!
     SceneSnapshot::applyToStateGapless(workingPatch.scenes[static_cast<size_t>(sceneIdx)], rigState);
+    if (levelMatchWindow) levelMatchWindow->invalidateTake();
     refreshSceneBarVisuals();
     pushPresetListToRemote();
     syncUiFromRigState();

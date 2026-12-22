@@ -3,6 +3,7 @@
 #include "Audio/BlockSettings.h"
 #include "Audio/ChainTransition.h"
 #include "DSP/DspUtils.h"
+#include "DSP/LevelMatch.h"
 #include "DSP/PitchSection.h"
 #include "DSP/CabSection.h"
 #include "DSP/AmpSection.h"
@@ -491,6 +492,19 @@ void pog()
 
 void presets()
 {
+    {
+        RigState s;
+        AssignManager assigns;
+        s.presetTrimDb = -4.25f;
+        s.previewTrimDb = 3.f;
+        auto data = PresetManager::toJsonVar(PresetManager::captureFromState("Level", s, assigns, {}, {}));
+        PresetData patch;
+        check(PresetManager::fromJsonVar(data, patch) && patch.presetTrimDb == -4.25f, "save committed trim only");
+        PresetManager::applyToState(patch, s, assigns);
+        check(s.previewTrimDb == -100.f, "clear preview on load");
+        data.getDynamicObject()->removeProperty("presetTrimDb");
+        check(PresetManager::fromJsonVar(data, patch) && patch.presetTrimDb == 0.f, "legacy unity trim");
+    }
     {
         RigState src, dst;
         src.shimmer.pitchB = 7;
@@ -1464,6 +1478,42 @@ void modulationLevels()
 
 void testDsp()
 {
+    for (int rate : {44100, 48000, 96000})
+    {
+        LevelMatch meter;
+        meter.prepare(rate);
+        float l[137], r[137], di[137];
+        auto render = [&](float scale, bool playing, bool muted, float trim)
+        {
+            for (int n = 0; n < rate * 3 + 137; n += 137)
+            {
+                for (int i = 0; i < 137; ++i)
+                {
+                    float x = .25f * std::sin(juce::MathConstants<double>::twoPi * 440 * (n+i) / rate);
+                    l[i] = r[i] = scale * x;
+                    di[i] = playing ? x : 0.f;
+                }
+                meter.process(l, r, di, 137, trim, muted);
+            }
+        };
+        auto id = meter.start();
+        render(1, false, false, 0);
+        render(1, true, true, 0);
+        check(meter.progress(id) == 0, "ignore tails and mute");
+        render(1, true, false, 0);
+        LevelMatch::Reading a, b;
+        check(meter.read(id, a) && l[40] == di[40], "reference at unity");
+        meter.cancel();
+        check(!meter.read(id, b), "discard cancelled result");
+        id = meter.start();
+        render(.5f, true, false, 0);
+        check(meter.read(id, b) && std::abs(a.level-b.level-6.0206f) < .01f, "relative power");
+        check(LevelMatch::suggest(a.level, b, 0, -18) == 6.f, "cap boost");
+        b.peak = -4.f;
+        check(LevelMatch::suggest(a.level, b, 0, 0) == 1.f, "peak margin");
+        render(1, true, false, -6.0206f);
+        check(std::abs(r[40] - di[40]*.5f) < .0001f, "trim settles");
+    }
     {
         BlockProfiler profiler;
         BlockProfiler::Snapshot data;

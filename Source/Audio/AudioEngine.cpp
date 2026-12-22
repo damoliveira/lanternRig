@@ -430,6 +430,7 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
     metronome.prepare(currentSampleRate, kMaxInternalBlockSize);
     safetyLimiter.prepare(currentSampleRate);
     stereoMonitor.prepare(currentSampleRate);
+    levelMatch.prepare(currentSampleRate);
     callBroadcaster.preparePrimary(currentSampleRate);
 
     transition.prepare(currentSampleRate);
@@ -941,6 +942,10 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         {
             tunerMuteSmoothed.skip(chunk);
         }
+
+        const float preview = state.previewTrimDb.load();
+        levelMatch.process(outL, outR, sidechainEnvBuffer.data(), chunk,
+                           preview >= -12.f ? preview : state.presetTrimDb.load(), tunerMuted || masterMuted);
 
         // Stage 6C: Built-In 12-Key Worship Pad Drone Synth (Preset-Independent, Post-Tuner-Mute!)
         worshipPadSynth.processAndSumStereo(outL, outR, chunk, state);

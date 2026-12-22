@@ -14,6 +14,7 @@
 #include "UI/GlobalBpmCheckBox.h"
 #include "UI/CodexPanel.h"
 #include "UI/LibraryManagerDialog.h"
+#include "UI/LevelMatchWindow.h"
 #include "UI/PixelArtAssets.h"
 #include "UI/PixelHeroLookAndFeel.h"
 #include "UI/UnifiedFootswitchDock.h"
@@ -419,6 +420,7 @@ private:
     juce::TextButton   soloBoostBadge     { "SOLO +0.0 DB" };
 
     std::unique_ptr<juce::DocumentWindow> studioDeckWindow;
+    std::unique_ptr<LevelMatchWindow> levelMatchWindow;
 
     // Section 1: Input & Smart Noise Gate
     juce::TextButton   ch1Button { "IN 1" };

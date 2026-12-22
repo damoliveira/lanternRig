@@ -16,6 +16,7 @@
 #include "DSP/DspUtils.h"
 #include "DSP/GlobalOutputEq.h"
 #include "DSP/StereoMonitor.h"
+#include "DSP/LevelMatch.h"
 #include "DSP/InputSection.h"
 #include "DSP/ParallelCompressor.h"
 #include "DSP/PitchSection.h"
@@ -66,6 +67,7 @@ public:
     void performPeriodicHousekeeping();
     void resetTelemetryCounters() noexcept;
     const BlockProfiler& getBlockProfiler() const noexcept { return blockProfiler; }
+    LevelMatch& getLevelMatch() noexcept { return levelMatch; }
     void clearOverloadAndAutoProtect() noexcept;
 
     juce::AudioDeviceManager& getDeviceManager() noexcept { return deviceManager; }
@@ -169,6 +171,7 @@ private:
     WorshipPadSynth        worshipPadSynth;
     GlobalOutputEq         globalOutputEq;
     StereoMonitor          stereoMonitor;
+    LevelMatch             levelMatch;
     WorshipMetronome       metronome;
     BrickwallSafetyLimiter safetyLimiter;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> soloBoostSmoothed  { 1.0f };
