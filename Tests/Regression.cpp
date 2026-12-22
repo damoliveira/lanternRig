@@ -1039,8 +1039,104 @@ void basicReverbResponses()
     }
 }
 
+void shimmerExtremes()
+{
+    for (bool unison : {false, true})
+    {
+        RigState s;
+        s.reverb2Enabled = true;
+        s.reverb2Mode = int(ReverbMode::Shimmer);
+        s.reverb2PreDelayMs = 0;
+        s.reverb2Decay = s.reverb2Shimmer = s.reverb2Mix = s.reverb2Tone = 1.f;
+        s.reverb2Mod = unison ? 0.f : 1.f;
+        s.shimmer2.set({unison ? 0 : 12, unison ? 0 : 19, .5f, 1.f, 1.f});
+        StereoReverb verb(true);
+        verb.prepare(48000, 512);
+        double start = 0, finish = 0, pitched = 0, quadrature = 0;
+        float peak = 0;
+        for (int pos = 0, block = 0; pos < 48000*9; ++block)
+        {
+            float l[512] {}, r[512] {};
+            const int n = std::min(48000*9 - pos, block % 3 == 0 ? 512 : block % 3 == 1 ? 63 : 137);
+            for (int i = 0; i < n && pos+i < 48000; ++i)
+                l[i] = r[i] = .1f * std::sin(juce::MathConstants<double>::twoPi * 220 * (pos+i) / 48000);
+            verb.processStereo(l, r, n, s);
+            for (int i = 0; i < n; ++i)
+            {
+                const double energy = .5 * (l[i]*l[i] + r[i]*r[i]);
+                peak = std::max({peak, std::abs(l[i]), std::abs(r[i])});
+                if (pos+i >= 24000 && pos+i < 48000)
+                {
+                    const double phase = juce::MathConstants<double>::twoPi * 440 * (pos+i) / 48000;
+                    pitched += l[i] * std::sin(phase);
+                    quadrature += l[i] * std::cos(phase);
+                }
+                if (pos+i >= 48000 && pos+i < 96000) start += energy;
+                if (pos+i >= 48000*8) finish += energy;
+            }
+            pos += n;
+        }
+        std::cout << "Shimmer unison=" << unison << " peak=" << peak << " final/initial=" << finish/start
+                  << " octave=" << std::hypot(pitched, quadrature)/12000 << std::endl;
+        check(unison || std::hypot(pitched, quadrature)/12000 > .01, "Max regen loses octave");
+        check(peak < 1.5 && start > 0 && finish < start * .25, "Shimmer regeneration must decay");
+    }
+}
+
+void reverbTailLevels()
+{
+    for (int mode = 0; mode < int(ReverbMode::Count); ++mode)
+    {
+        RigState s;
+        s.reverbEnabled = true;
+        s.reverbMode = mode;
+        s.reverbDecay = .72f;
+        s.reverbMix = 1.f;
+        s.reverbShimmer = .65f;
+        s.reverbMod = .58f;
+        StereoReverb verb;
+        verb.prepare(48000, 240);
+        double power[4] {}, mono = 0;
+        float peak = 0;
+        for (int b = -40; b < 1000; ++b)
+        {
+            float l[240] {}, r[240] {};
+            if (b >= 0 && b < 200)
+                for (int i = 0; i < 240; ++i)
+                {
+                    const double t = (b*240 + i) / 48000.;
+                    double x = 0;
+                    for (double f : {110., 164.81, 220., 277.18, 329.63})
+                        for (int h = 1; h <= 5; ++h)
+                            x += .035 * std::sin(juce::MathConstants<double>::twoPi*f*h*t) / h;
+                    l[i] = r[i] = float(x * std::min(1., 100.*(1.-t)));
+                }
+            verb.processStereo(l, r, 240, s);
+            if (b < 0) continue;
+            for (int i = 0; i < 240; ++i)
+            {
+                peak = std::max({peak, std::abs(l[i]), std::abs(r[i])});
+                const double p = .5 * (l[i]*l[i] + r[i]*r[i]);
+                power[b < 200 ? 0 : b < 300 ? 1 : b < 600 ? 2 : 3] += p;
+                if (b >= 200 && b < 300) mono += .25 * (l[i]+r[i])*(l[i]+r[i]);
+            }
+        }
+        std::cout << "Mode " << mode << " peak " << peak << " body " << 10*std::log10(power[0]/48000)
+                  << " tail " << 10*std::log10(power[1]/24000) << " mono " << 10*std::log10(mono/24000)
+                  << " late " << 10*std::log10(power[2]/72000) << " end " << 10*std::log10(power[3]/96000) << std::endl;
+        check(std::isfinite(power[3]) && peak < 2.f, "Reverb tail headroom");
+        if (mode == int(ReverbMode::Cloud) || mode == int(ReverbMode::Shimmer))
+        {
+            check(power[1]/24000 > .0025 && power[2]/72000 > .0005, "Ambient tail recessed");
+            check(mono > .25 * power[1] && power[3] < power[2], "Ambient tail mono or decay");
+        }
+    }
+}
+
 void reverb()
 {
+    reverbTailLevels();
+    shimmerExtremes();
     basicReverbResponses();
     shimmerVoices();
     supernovaDryPath();

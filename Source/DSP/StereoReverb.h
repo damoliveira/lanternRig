@@ -255,6 +255,8 @@ private:
     ReverbMode previousSpace { ReverbMode::Hall };
     ReverbMode currentSpace { ReverbMode::Hall };
     std::array<ModAllpassLine, kNumDiffusers> cloudLeft, cloudRight;
+    // Independent moving returns, outside the recirculating network.
+    std::array<ModAllpassLine, 4> cloudReturn, shimmerReturn;
 
     // 4-stage stereo input diffusers + 8-channel pitch-locked Walsh-Hadamard FDN tank
     std::array<AllpassLine, kNumDiffusers> diffL;
@@ -274,7 +276,8 @@ private:
     signalsmith::stretch::SignalsmithStretch<float> shimmerStretchB;
     juce::SmoothedValue<float> voiceBalance, shimmerRegen;
     std::vector<float> shimmerVoiceB;
-    int lastShimmerBlock = 0;
+    std::vector<float> shimmerHistory;
+    int shimmerCursor = 0;
     std::vector<float> shimmerFeedBuf;
     std::vector<float> shimmerOutBuf;
     BiquadFilter       shimmerHpf;

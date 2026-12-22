@@ -103,7 +103,23 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 - [ ] True Spillover entre presets compatíveis. Preparar motores fora da thread de áudio, limitar caudas e CPU, testar trocas rápidas. Documentar fallback quando o roteamento muda.
 - [ ] Ambient Engine com macro de transição entre ambiências, integração com Morphing, Freeze e Ducking. Visualização de LFO, repetições e caudas, sem processamento gráfico no callback.
 
+## HEX de Reverb • proposta futura do usuário
+
+Objetivo: permitir que o guitarrista construa, compare e salve um reverb próprio. HEX é o nome de trabalho. A quantidade de motores e o formato do editor ainda estão em aberto. Preservar o Codex atual como referência sonora.
+
+- [ ] Codex — criar uma estrutura de parâmetros versionada para os dois slots e um motor experimental independente. Começar com tamanho, densidade, difusão, reflexões iniciais, pré-delay, tempo de crescimento e volume da cauda separado do Mix. Medir ataque e cauda isolados.
+- [ ] Codex — expor decay por faixa, amortecimento, filtros, largura, profundidade e velocidade de modulação. Permitir ouvir a cauda sozinha e conferir a soma mono. Manter limites de realimentação e transições suaves.
+- [ ] Codex — vozes de pitch com intervalos, níveis, panorama, brilho e regeneração. Testar uníssono, oitavas, quintas, Freeze, troca de cena e blocos irregulares nos dois slots. Verificar CPU e estabilidade nos extremos antes de expandir.
+- [ ] Codex — salvar e restaurar a configuração completa em favoritos, presets e cenas. Incluir comparação A/B, cópia entre slots e leitura de versões antigas. Testar após reiniciar.
+- [ ] Antigravity — após definição dos controles, revisar nomes, unidades, dicas e tamanhos do editor. Escrever guia com exemplos de ajustes e conferir a navegação.
+
 ## Diário de continuidade
+
+### 22/12/2026 • codex/lanternrig • presença das caudas
+
+- StereoReverb.cpp/.h e Tests/Regression.cpp. Cloud com difusão modulada na saída. Shimmer com excitação independente de REGEN, duas vozes, retorno estéreo e atraso de realimentação constante por preparação do dispositivo. Rebalanceados os retornos dos demais espaços, exceto Codex. Sem regravar presets.
+- reverbTailLevels mede um acorde sintético de 1 s a 48 kHz, Mix 100%, Decay 72%, Mod 58%, Shim 65%, Duck 0%. RMS dos primeiros 500 ms após o acorde em dBFS: Cloud -24,67 para -20,77, Shimmer -31,03 para -23,87 e Codex -23,12 nas duas execuções. Em shimmerExtremes, verificar oitava a 440 Hz e decaimento com regeneração máxima, incluindo uníssono.
+- Validar a escuta com guitarra real. Começar com DUCK em zero para avaliar a cauda e conferir picos ao usar os dois slots. O HEX permanece como projeto futuro.
 
 ### 22/12/2026 • codex/lanternrig • corpo das modulações
 
