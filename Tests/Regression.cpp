@@ -7,6 +7,7 @@
 #include "DSP/AmpSection.h"
 #include "DSP/InputSection.h"
 #include "DSP/GlobalOutputEq.h"
+#include "DSP/StereoMonitor.h"
 #include "NAM/get_dsp.h"
 #include <filesystem>
 #include "Audio/CabRouting.h"
@@ -142,10 +143,17 @@ void namProfile(const juce::File& file)
     eq.setSettingsFile(config.getFile());
     eq.selectNamDevice("test", s);
     eq.setNamCalibration(0, 12.f, s);
+    s.stereoWidth = 1.35f;
+    eq.selectProfile(1, s);
+    check(s.stereoWidth == 1.f, "PA width isolated");
+    s.stereoWidth = .75f;
+    eq.selectProfile(0, s);
+    check(s.stereoWidth == 1.35f, "Phones width restored");
     eq.saveToDisk(s);
     GlobalOutputEq copy;
     copy.setSettingsFile(config.getFile());
     copy.loadFromDisk(s);
+    check(s.stereoWidth == 1.35f && copy.getProfileCopy(1).stereoWidth == .75f, "Width profile persistence");
     copy.selectNamDevice("other", s);
     check(s.namInputReference() == RigState::noCalibration, "Calibration leaked to another device");
     copy.selectNamDevice("test", s);
@@ -1178,8 +1186,66 @@ void verifyBpmResponse(int models)
     }
 }
 
+void testStereoMonitor()
+{
+    RigState s;
+    for (const int rate : {44100, 48000, 96000})
+    {
+        StereoMonitor m;
+        float l[137], r[137];
+        const auto run = [&](float a, float b)
+        {
+            for (int block = 0; block < 20; ++block)
+            {
+                std::fill_n(l, 137, a);
+                std::fill_n(r, 137, b);
+                m.processWidth(l, r, 137, s);
+                m.monitor(l, r, 137, s);
+            }
+        };
+        s.stereoWidth = 1; s.monoCheck = false; s.namReferenceActive = false;
+        m.prepare(rate);
+        run(.2f, .2f);
+        check(s.stereoCorrelation > .999f && s.monoLossDb[0] > -.001f && l[136] == .2f, "In-phase mono");
+        m.prepare(rate);
+        run(.2f, -.2f);
+        check(s.stereoCorrelation < -.999f && s.monoLossDb[0] <= -59 && r[136] == -.2f, "Opposite polarity");
+        s.monoCheck = true;
+        run(.2f, -.2f);
+        check(l[136] == 0 && r[136] == 0 && s.stereoCorrelation < -.999f, "Mono after metering");
+        s.monoCheck = false;
+        m.prepare(rate);
+        run(.5f, 0);
+        check(std::abs(s.monoLossDb[0] + 3.0103f) < .001f && s.stereoCorrelation < -1, "Single channel loss");
+        s.stereoWidth = 2;
+        run(.4f, .2f);
+        check(std::abs(l[136] - .5f) < .0001f && std::abs(r[136] - .1f) < .0001f, "Side gain preserves mid");
+        s.namReferenceActive = true;
+        run(.4f, .2f);
+        check(l[136] == .4f && r[136] == .2f, "NAM reference unity");
+        m.prepare(rate);
+        run(0, 0);
+        check(s.monoLossDb[0] > 0 && s.stereoCorrelation < -1, "Silent meter");
+        for (int start = 0; start < rate; start += 137)
+        {
+            const int n = std::min(137, rate - start);
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = juce::MathConstants<double>::twoPi * (start + i) / rate;
+                const float bass = float(.2 * std::sin(70*t)), high = float(.2 * std::sin(6000*t));
+                l[i] = high + bass;
+                r[i] = high - bass;
+            }
+            m.monitor(l, r, n, s);
+        }
+        check(s.monoLossDb[1] < -30 && s.monoLossDb[3] > -.1f && s.monoLossDb[3] <= 0,
+              "Detect low-band cancellation independently");
+    }
+}
+
 void testDsp()
 {
+    testStereoMonitor();
     delayTiming();
     verifyBpmResponse<StereoModulation>(5);
     verifyBpmResponse<StereoDelay>(int(DelayMode::Count));

@@ -291,6 +291,7 @@ namespace ActiveModuleBit
 
 struct GlobalEqProfileData
 {
+    float stereoWidth { 1.0f };
     float hpfHz       { 40.0f };    // 20 .. 150 Hz
     float lowShelfDb  { 0.0f };     // -12 .. +12 dB @ 100 Hz
     float lowMidDb    { 0.0f };     // -12 .. +12 dB @ 350 Hz (Q=1.0)
@@ -625,6 +626,10 @@ struct RigState
     // Section 6D: Global Output EQ (PHONES vs PA/FOH — Preset-Independent!)
     // -------------------------------------------------------------------------
     std::atomic<bool>  globalEqBypass      { false };
+    std::atomic<float> stereoWidth { 1.0f };
+    std::atomic<bool> monoCheck { false }; // local audition only, never saved
+    std::atomic<float> stereoCorrelation { -2.0f }; // -2 = insufficient signal
+    std::atomic<float> monoLossDb[4] { 1.f, 1.f, 1.f, 1.f }; // full, low, mid, high. +1 = silence
     std::atomic<int>   globalEqProfile     { 0 };       // 0 = PHONES, 1 = PA / FOH
     std::atomic<float> globalEqHpfHz       { 40.0f };   // 20 .. 150 Hz
     std::atomic<float> globalEqLowShelfDb  { 0.0f };    // -12 .. +12 dB

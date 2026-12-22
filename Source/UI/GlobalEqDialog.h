@@ -18,7 +18,7 @@ namespace worship
  * - Renders a razor-sharp 2px macro-pixel frequency response curve (20 Hz .. 20 kHz)
  *   with ZERO anti-aliased blur, updating live as you move any band or toggle profile.
  */
-class GlobalEqDialog final : public juce::Component
+class GlobalEqDialog final : public juce::Component, private juce::Timer
 {
 public:
     GlobalEqDialog(const PixelArtAssets& artAssets,
@@ -118,12 +118,34 @@ public:
             band->slider.onDragEnd     = onDragEndSave;
         }
 
+        widthSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+        widthSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 64, 24);
+        widthSlider.setRange(0, 200, 1);
+        widthSlider.setTextValueSuffix(" %");
+        widthSlider.setDoubleClickReturnValue(true, 100);
+        widthSlider.setTooltip("0% mono, 100% original, 200% double side gain. Saved per output profile.");
+        widthSlider.onValueChange = [this]
+        {
+            rigState.stereoWidth.store(float(widthSlider.getValue() * .01));
+            globalEq.syncActiveProfileFromState(rigState);
+        };
+        widthSlider.onDragEnd = onDragEndSave;
+        addAndMakeVisible(widthSlider);
+        monoButton.setClickingTogglesState(true);
+        monoButton.setColour(juce::TextButton::buttonOnColourId, PixelPalette::textGold);
+        monoButton.setColour(juce::TextButton::textColourOnId, PixelPalette::outlineDark);
+        monoButton.setTooltip("Listen to (L + R) / 2 on the main output. Closing this window restores stereo.");
+        monoButton.onClick = [this] { rigState.monoCheck.store(monoButton.getToggleState()); };
+        addAndMakeVisible(monoButton);
         syncControlsFromState();
-        setSize(720, 496);
+        setSize(720, 592);
+        startTimerHz(15);
     }
 
     ~GlobalEqDialog() override
     {
+        stopTimer();
+        rigState.monoCheck.store(false);
         globalEq.syncActiveProfileFromState(rigState);
         globalEq.saveToDisk(rigState);
     }
@@ -153,11 +175,48 @@ public:
         PixelArtAssets::drawPixelBlit(g, assets.getOutputCoreIcon(), 18, 15, 2);
 
         drawPixelResponseGraph(g);
+        auto area = monitorBounds;
+        auto controls = area.removeFromTop(34);
+        g.setFont(juce::FontOptions(13.f, juce::Font::bold));
+        g.setColour(PixelPalette::inputCyan);
+        g.drawText(rigState.namReferenceActive.load() ? "NAM REF" : "WIDTH", controls.removeFromLeft(74),
+                   juce::Justification::centredLeft);
+        const float corr = rigState.stereoCorrelation.load();
+        g.setColour(corr >= -1 && corr < 0 ? PixelPalette::textGold : PixelPalette::textPrimary);
+        g.drawText(juce::String("CORR  ") + (corr < -1 ? juce::String("--") : juce::String(corr, 2)),
+                   controls.removeFromRight(115), juce::Justification::centredRight);
+        area.removeFromTop(6);
+        const char* names[] = { "MONO SUM", "< 200 Hz", "200 Hz - 3 kHz", "> 3 kHz" };
+        const int cellWidth = area.getWidth() / 4;
+        for (int i = 0; i < 4; ++i)
+        {
+            auto cell = area.removeFromLeft(cellWidth).reduced(3, 0);
+            const float db = rigState.monoLossDb[i].load();
+            g.setColour(PixelPalette::panelWell);
+            g.fillRoundedRectangle(cell.toFloat(), 5.f);
+            g.setColour(PixelPalette::textMuted);
+            g.drawText(names[i], cell.removeFromTop(19), juce::Justification::centred);
+            g.setColour(db <= -6 ? juce::Colour(0xffff937b) : db < -3.1f ? PixelPalette::textGold : PixelPalette::inputCyan);
+            g.drawText(db > 0 ? juce::String("--") : juce::String(db > -.05f ? 0.f : db, 1) + " dB",
+                       cell.removeFromTop(19), juce::Justification::centred);
+            if (db <= 0)
+            {
+                cell = cell.reduced(8, 2);
+                g.fillRect(cell.removeFromLeft(juce::roundToInt(cell.getWidth() * std::max(0.f, 1.f + db / 18.f))));
+            }
+        }
     }
 
     void resized() override
     {
         auto b = getLocalBounds().reduced(18);
+        monitorBounds = b.removeFromBottom(86);
+        b.removeFromBottom(10);
+        auto row = monitorBounds.withHeight(34);
+        row.removeFromLeft(74);
+        row.removeFromRight(115);
+        monoButton.setBounds(row.removeFromRight(135).reduced(2));
+        widthSlider.setBounds(row.reduced(4, 1));
         auto hdr = b.removeFromTop(36);
         hdr.removeFromLeft(40);
         titleLabel.setBounds(hdr.removeFromTop(20));
@@ -206,6 +265,7 @@ private:
 
     void syncControlsFromState()
     {
+        widthSlider.setValue(rigState.stereoWidth.load() * 100., juce::dontSendNotification);
         const int  prof   = std::clamp(rigState.globalEqProfile.load(std::memory_order_relaxed), 0, 1);
         const bool reference = rigState.namReferenceActive.load();
         bypassBtn.setEnabled(!reference);
@@ -387,6 +447,17 @@ private:
 
     juce::Label titleLabel;
     juce::Label subLabel;
+    void timerCallback() override
+    {
+        widthSlider.setEnabled(!rigState.namReferenceActive.load());
+        if (!widthSlider.isMouseButtonDown() && !widthSlider.hasKeyboardFocus(true))
+            widthSlider.setValue(rigState.stereoWidth.load() * 100., juce::dontSendNotification);
+        monoButton.setToggleState(rigState.monoCheck.load(), juce::dontSendNotification);
+        repaint(monitorBounds);
+    }
+    juce::Rectangle<int> monitorBounds;
+    juce::Slider widthSlider;
+    juce::TextButton monoButton { "MONO CHECK" };
     juce::TextButton phonesBtn { "PHONES" };
     juce::TextButton paBtn     { "PA / FOH" };
     juce::TextButton bypassBtn { "EQ: ACTIVE" };

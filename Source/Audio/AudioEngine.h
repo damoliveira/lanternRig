@@ -14,6 +14,7 @@
 #include "DSP/DriveSection.h"
 #include "DSP/DspUtils.h"
 #include "DSP/GlobalOutputEq.h"
+#include "DSP/StereoMonitor.h"
 #include "DSP/InputSection.h"
 #include "DSP/ParallelCompressor.h"
 #include "DSP/PitchSection.h"
@@ -164,6 +165,7 @@ private:
     StereoReverb           stereoReverb2{ true };
     WorshipPadSynth        worshipPadSynth;
     GlobalOutputEq         globalOutputEq;
+    StereoMonitor          stereoMonitor;
     WorshipMetronome       metronome;
     BrickwallSafetyLimiter safetyLimiter;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> soloBoostSmoothed  { 1.0f };

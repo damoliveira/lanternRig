@@ -427,6 +427,7 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
     globalOutputEq.prepare(currentSampleRate, kMaxInternalBlockSize);
     metronome.prepare(currentSampleRate, kMaxInternalBlockSize);
     safetyLimiter.prepare(currentSampleRate);
+    stereoMonitor.prepare(currentSampleRate);
     callBroadcaster.preparePrimary(currentSampleRate);
 
     transition.prepare(currentSampleRate);
@@ -915,6 +916,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         juce::FloatVectorOperations::add(outL, metroScratchL.data(), chunk);
         juce::FloatVectorOperations::add(outR, metroScratchR.data(), chunk);
 
+        stereoMonitor.processWidth(outL, outR, chunk, state);
         // Stage 7: Stereo Master Volume -> NaN/Inf Sanitizer -> -1.0 dBFS Safety Limiter
         for (int i = 0; i < chunk; ++i)
         {
@@ -946,6 +948,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
             callBroadcaster.pushFromAudioThread(outL, outR, rawIn1, chunk, state);
         }
 
+        stereoMonitor.monitor(outL, outR, chunk, state);
         outMeterL.update(outL, chunk, currentSampleRate);
         outMeterR.update(outR, chunk, currentSampleRate);
 

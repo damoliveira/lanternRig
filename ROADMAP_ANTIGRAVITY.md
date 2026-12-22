@@ -1,12 +1,25 @@
 # LanternRig • Plano de implementação e retomada
 
-Abra este arquivo primeiro. O objetivo é implementar todas as recomendações abaixo em entregas utilizáveis, das mais simples às mais complexas. Atualize o estado e a próxima tarefa em cada commit. O plano não pressupõe que outro agente esteja em execução.
+Abra este arquivo primeiro. A divisão abaixo tem prioridade sobre a numeração das fases. Cada agente segue sua fila e registra a entrega, os testes e o próximo passo. O plano não inicia agentes automaticamente.
+
+## Antigravity • tarefas de interface e documentação
+
+1. Começar pela busca de efeitos no menu de inserção em Source/UI/ChainEditorView.h. Filtrar por nome, categoria e modelo. Reutilizar buildAddBlockMenu e os comandos de inserção. Manter os slots ocupados indisponíveis, preservar splits e testar Esc, seleção vazia e janela pequena.
+2. Adicionar Ctrl+C/V ao bloco selecionado reutilizando a validação de favoritos. Não capturar atalhos de campos de texto ou diálogos. Testar famílias incompatíveis e clipboard vazio.
+3. Revisar textos, dicas e tamanhos em LibraryManagerDialog, janelas de favoritos e editor numérico. Documentar favoritos, proteção de bancos e o painel de compatibilidade mono no manual. Testar em escala normal e ampliada.
+4. Conferir visualmente as telas e registrar falhas reproduzíveis de áudio para o Codex. Para trabalhar ao mesmo tempo, usar checkout separado e combinar a atualização do único EXE da raiz.
+
+## Codex • motor de áudio e arquitetura
+
+1. Monitor estéreo, largura independente por perfil e análise de compatibilidade mono por bandas. Validar no PA e em fones.
+2. Próxima entrega técnica: alinhamento de IRs A/B. Analisar os impulsos após corte e reamostragem fora do callback. Estimar atraso e polaridade por correlação normalizada. Mostrar confiança, oferecer prévia, aplicar e desfazer. Validar atrasos positivos e negativos, sinais invertidos, silêncio e sinais sem relação. Examinar a interação com a inversão do merge antes de alterar o grafo.
+3. Depois, medição de loudness e compensação de volume, EQ paramétrico com análise espectral, histórico e comparação A/B, morphing de cenas e spillover. Reservar mudanças de DSP, grafo, modelos NAM, persistência e migração para esta fila.
 
 ## Ponto de retomada
 
-- Base anterior em codex/lanternrig, commit 1aca6ea. Inclui os ajustes de BPM e janelas e o perfil NAM Reference. A main pode estar atrás. Confira git log e git status antes de trabalhar.
+- Última integração na main em c087dae. Conferir git log e git status antes de trabalhar.
 - Em validação nesta entrega: menu de bloco na CHAIN para favoritos, padrão, cópia, colagem e reset de Gate, Comp, Wah, Boost, Mod, Delay e Reverb. Arquivos locais em BlockFavorites/<família>. Os slots 1 e 2 compartilham a mesma família. O ajuste padrão é usado ao inserir um bloco e não ao carregar presets.
-- Próxima tarefa: validar o gerenciador e a entrada numérica no app. Validar os favoritos FX e o padrão por modelo. Testar em áudio real a troca de favoritos NAM e IR. Depois avançar para busca de efeitos e atalhos. Seguir a ordem abaixo.
+- Pendências de validação manual incluem favoritos FX e padrão por modelo, entrada numérica e troca de favoritos NAM e IR com áudio real. Para novas implementações, consultar as filas acima.
 - Os cinco presets Bethel e Hillsong em buildFactoryPresets foram aprovados para inclusão em commit separado.
 - Não criar variantes do executável. Atualizar o LanternRig.exe da raiz. Usar a branch codex/lanternrig para salvar o trabalho do GPT. Não fazer push ou merge por conta própria. Preservar presets e arquivos pessoais. Capo, Studio, player e looper foram retirados a pedido do usuário.
 
@@ -62,7 +75,7 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 ### 3 • Utilitários de sinal e palco
 
 - [ ] Medidores por bloco, pico de entrada e saída, alerta de clipping e indicador de sinal entre blocos. Publicar valores atômicos e desenhar na UI.
-- [ ] Mono Check, correlação de fase e Stereo Width com centro preservado. Testar sinais idênticos, invertidos e desbalanceados.
+- [x] Mono Check, correlação e largura com centro preservado. Testes sintéticos de fase, desequilíbrio, silêncio, perfis e cancelamento seletivo. Pendente escuta em equipamento real.
 - [ ] Auto Swell independente com ataque, release, sensibilidade e curva. Verificar palhetadas, legato e reabertura sem estalos.
 - [ ] Macros configuráveis Ambience, Drive, Width e Presence sobre Assign. Permitir destinos múltiplos, limites, inversão e expressão.
 - [ ] Escala de 80 a 150%, tela cheia, bloqueio de edição no palco e interface consistente nos painéis flutuantes.
@@ -91,6 +104,12 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 - [ ] Ambient Engine com macro de transição entre ambiências, integração com Morphing, Freeze e Ducking. Visualização de LFO, repetições e caudas, sem processamento gráfico no callback.
 
 ## Diário de continuidade
+
+### 22/12/2026 • codex/lanternrig • monitor estéreo
+
+- Source/DSP/StereoMonitor.h integrado ao AudioEngine. Largura de 0 a 200% antes do limitador, transição de 20 ms e ganho unitário em NAM Reference. GlobalOutputEq salva por perfil. A largura é independente do botão de bypass das bandas de EQ.
+- GlobalEqDialog mostra correlação e perda na soma mono em relação à potência média dos canais. Medição após o limitador, antes do Mono Check. Bandas aproximadas de análise com cortes em 200 Hz e 3 kHz. A escuta mono altera a saída principal inclusive o PA, sem alterar a transmissão CALL. Fecha em estéreo e não persiste.
+- Release atualizado no mesmo LanternRig.exe. CTest 11/11. Testes de DSP em 44,1/48/96 kHz com blocos irregulares. Validar visualmente e em fones antes de usar ao vivo. Próximas tarefas nas filas do início.
 
 Acrescentar em cada entrega data, branch, escopo, arquivos, testes, bloqueios e próxima caixa. Ver o hash exato em git log. Não considerar uma etapa pronta só porque compila.
 

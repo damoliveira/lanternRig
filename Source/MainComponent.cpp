@@ -940,7 +940,7 @@ MainComponent::MainComponent()
     globalEqButton.setWantsKeyboardFocus(false);
     globalEqButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF142A22));
     globalEqButton.setColour(juce::TextButton::textColourOffId, PixelPalette::textGold);
-    globalEqButton.setTooltip("Open Global Output 5-Band Console EQ + Live Pixel Response Curve");
+    globalEqButton.setTooltip("Global EQ, stereo width, phase correlation and Mono Check");
     globalEqButton.onClick = [this] { openGlobalEqDialog(); };
     addAndMakeVisible(globalEqButton);
 
