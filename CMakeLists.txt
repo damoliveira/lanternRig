@@ -325,6 +325,7 @@ if(BUILD_TESTING)
     target_sources(LanternRigTests PRIVATE
         Tests/Regression.cpp
         Source/DSP/StereoDelay.cpp
+        Source/DSP/StereoModulation.cpp
         Source/DSP/CabSection.cpp
         Source/Audio/CabRouting.h
         Source/DSP/PitchSection.cpp

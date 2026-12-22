@@ -10,6 +10,7 @@
 #include "Audio/RigState.h"
 #include "Audio/SignalChainGraph.h"
 #include "UI/AmpFaceplateComponent.h"
+#include "UI/GlobalBpmCheckBox.h"
 #include "UI/PixelArtAssets.h"
 #include "UI/RealisticAmpHeadView.h"
 
@@ -337,6 +338,7 @@ public:
         if (selectionKind == SelectionKind::Node &&
             (selectedNode == ChainNodeType::Reverb || selectedNode == ChainNodeType::Reverb2
              || selectedNode == ChainNodeType::Delay || selectedNode == ChainNodeType::Delay2
+             || selectedNode == ChainNodeType::Mod || selectedNode == ChainNodeType::Mod2
              || selectedNode == ChainNodeType::Pog))
             rebuildInspectorControls();
         if (realisticAmpView != nullptr && realisticAmpView->isVisible())
@@ -1834,7 +1836,23 @@ private:
         genericKnobs.push_back(std::move(sl));
     }
 
-    void addToggleBtn(const juce::String& txt, bool on, std::function<void(bool)> cb, bool refresh = false)
+    bool addGlobalBpmCheck(std::atomic<bool>& sync)
+    {
+        const bool checked = sync.load();
+        auto box = std::make_unique<GlobalBpmCheckBox>();
+        box->setToggleState(checked, juce::dontSendNotification);
+        box->onClick = [this, b = box.get(), &sync]
+        {
+            sync.store(b->getToggleState());
+            deferInspectorRefresh(*b);
+            notifyEdited();
+        };
+        addAndMakeVisible(*box);
+        genericButtons.push_back(std::move(box));
+        return checked;
+    }
+
+    void addToggleBtn(const juce::String& txt, bool on, std::function<void(bool)> cb)
     {
         auto btn = std::make_unique<juce::TextButton>(txt);
         btn->setWantsKeyboardFocus(false);
@@ -1844,12 +1862,9 @@ private:
         btn->setColour(juce::TextButton::buttonOnColourId, PixelPalette::emeraldWill);
         btn->setColour(juce::TextButton::textColourOffId, PixelPalette::textSecondary);
         btn->setColour(juce::TextButton::textColourOnId, PixelPalette::textDarkInk);
-        btn->onClick = [this, b = btn.get(), f = std::move(cb), refresh]
+        btn->onClick = [this, b = btn.get(), f = std::move(cb)]
         {
-            if (refresh) deferInspectorRefresh(*b);
             f(b->getToggleState());
-
-
             notifyEdited();
             repaint(canvasBounds);
         };
@@ -2247,9 +2262,21 @@ private:
                 auto& mixA   = s2 ? rigState.mod2Mix    : rigState.modMix;
                 addComboBox("MODE", { "Chorus", "Harm Trem", "Opt Trem", "MicroPitch", "Phaser" }, modeA.load(),
                            [&modeA](int i) { modeA.store(i, std::memory_order_relaxed); });
-                addKnob("RATE", 0.15, 8.0, rateA.load(), 0.65, " Hz", 2, acc,
-                        [&rateA](float v) { rateA.store(v, std::memory_order_relaxed); });
-                addKnob("DEPTH", 0.0, 100.0, depA.load() * 100.0, 55.0, "%", 0, acc,
+                auto& sub = s2 ? rigState.mod2Subdiv : rigState.modSubdiv;
+                const bool micro = modeA.load() == static_cast<int>(ModMode::MicroPitch);
+                if (addGlobalBpmCheck(s2 ? rigState.mod2Sync : rigState.modSync))
+                    addComboBox("SUBDIV", { "1/2", "1/4", "1/8", ".1/8", "1/16" }, sub.load(),
+                                [&sub](int i) { sub.store(i); });
+                else if (micro)
+                {
+                    const double spreadMs = 4 + 21 * std::log(std::clamp(rateA.load(), 0.15f, 8.f) / 0.15) / std::log(8 / 0.15);
+                    addKnob("SPREAD", 4, 25, spreadMs, s2 ? 9.8 : 11.7, " ms", 1, acc,
+                            [&rateA](float v) { rateA.store(0.15f * std::pow(8.f / 0.15f, (v - 4) / 21.f)); }, 0.1);
+                }
+                else
+                    addKnob("RATE", 0.15, 8.0, rateA.load(), s2 ? 0.45 : 0.65, " Hz", 2, acc,
+                            [&rateA](float v) { rateA.store(v, std::memory_order_relaxed); });
+                addKnob(micro ? "DETUNE" : "DEPTH", 0.0, 100.0, depA.load() * 100.0, 55.0, "%", 0, acc,
                         [&depA](float v) { depA.store(v * 0.01f, std::memory_order_relaxed); });
                 addKnob("TONE / RES", 0.0, 100.0, toneA.load() * 100.0, 60.0, "%", 0, acc,
                         [&toneA](float v) { toneA.store(v * 0.01f, std::memory_order_relaxed); });
@@ -2284,8 +2311,7 @@ private:
 
                 auto& sync = s2 ? rigState.delay2Sync : rigState.delaySync;
                 const bool dual = modeA.load() == static_cast<int>(DelayMode::DualStereo);
-                addToggleBtn("TAP SYNC", sync.load(), [&sync](bool on) { sync.store(on); }, true);
-                if (sync.load())
+                if (addGlobalBpmCheck(sync))
                 {
                     juce::StringArray rhythm;
                     for (int i = 1; i < static_cast<int>(DelaySubdivision::Count); ++i)
@@ -2749,7 +2775,7 @@ private:
 
     std::vector<std::unique_ptr<StudioHardwareKnob>> genericKnobs;
     std::vector<std::unique_ptr<juce::Label>>        genericLabels;
-    std::vector<std::unique_ptr<juce::TextButton>>   genericButtons;
+    std::vector<std::unique_ptr<juce::Button>>       genericButtons;
     std::vector<std::unique_ptr<juce::ComboBox>>     genericCombos;
     std::vector<std::unique_ptr<juce::Label>>        genericComboLabels;
 

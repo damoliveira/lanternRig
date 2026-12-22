@@ -46,6 +46,7 @@ void StereoModulation::prepare(double sampleRate, int maxBlockSize)
     bypass.prepare(fs, 0.012);
     bypass.reset(false);
 
+    detuneSync.reset(fs, 0.020);
     rateSmooth.reset(fs, 0.020);
     spreadSmooth.reset(fs, 0.025);
     depthSmooth.reset(fs, 0.015);
@@ -122,7 +123,7 @@ void StereoModulation::processStereo(float* left, float* right, int numSamples, 
     const float mix    = std::clamp((secondarySlot ? state.mod2Mix : state.modMix).load(std::memory_order_relaxed), 0.0f, 1.0f);
 
     float targetHz = freeHz;
-    if (syncOn && mode != ModMode::MicroPitch)
+    if (syncOn)
     {
         const float quarterHz = bpm / 60.0f;
         switch (subdiv)
@@ -133,7 +134,6 @@ void StereoModulation::processStereo(float* left, float* right, int numSamples, 
             case ModSubdivision::Dotted8th: targetHz = quarterHz / 0.75f;        break;
             case ModSubdivision::Sixteenth: targetHz = quarterHz * 4.0f;         break;
         }
-        targetHz = std::clamp(targetHz, 0.15f, 12.0f);
     }
 
     // In MicroPitch mode, Rate smoothly maps logarithmically to stereo micro-delay spread (4 ms .. 25 ms)
@@ -158,6 +158,7 @@ void StereoModulation::processStereo(float* left, float* right, int numSamples, 
     }
     prevModeInt = modeInt;
 
+    detuneSync.setTargetValue(syncOn ? 1.f : 0.f);
     rateSmooth.setTargetValue(targetHz);
     depthSmooth.setTargetValue(depth);
     mixSmooth.setTargetValue(mix);
@@ -176,6 +177,7 @@ void StereoModulation::processStereo(float* left, float* right, int numSamples, 
         const float inL = left[i];
         const float inR = right[i];
 
+        const float syncGain = detuneSync.getNextValue();
         const float rateHz   = rateSmooth.getNextValue();
         const float spreadMs = spreadSmooth.getNextValue();
         const float dep      = depthSmooth.getNextValue();
@@ -263,7 +265,9 @@ void StereoModulation::processStereo(float* left, float* right, int numSamples, 
         if (mpB > 0.0005f)
         {
             // Fast 2nd-order exp approximation for small pitch detune (±2..25 cents: accuracy < 0.0002 cents!)
-            const float detuneCents = 2.0f + dep * 23.0f;
+            // Sync moves the detune between unison and the chosen depth once
+            // per subdivision. Free mode keeps the original fixed detune.
+            const float detuneCents = (2.0f + dep * 23.0f) * (1.f - 0.5f * syncGain * (1.f - sinL));
             const float ln2x = detuneCents * (0.69314718f / 1200.0f);
             const float ratioL = 1.0f - ln2x + 0.5f * ln2x * ln2x;
             const float ratioR = 1.0f + ln2x + 0.5f * ln2x * ln2x;

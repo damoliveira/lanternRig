@@ -60,6 +60,7 @@ private:
 
     // Smoothers & clickless bypass
     BypassCrossfade bypass;
+    juce::SmoothedValue<float> detuneSync { 0.f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> rateSmooth   { 0.65f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> spreadSmooth { 11.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> depthSmooth  { 0.55f };

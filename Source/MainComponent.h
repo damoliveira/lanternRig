@@ -11,6 +11,7 @@
 #include "Network/WebRemoteServer.h"
 #include "UI/AmpFaceplateComponent.h"
 #include "UI/ChainEditorView.h"
+#include "UI/GlobalBpmCheckBox.h"
 #include "UI/CodexPanel.h"
 #include "UI/LibraryManagerDialog.h"
 #include "UI/PixelArtAssets.h"
@@ -515,7 +516,7 @@ private:
     // Section 6A-0: Stereo Modulation (Neon Magenta)
     juce::ToggleButton modEnableButton { "ON" };
     juce::ComboBox     modModeBox;
-    juce::TextButton   modSyncButton   { "FREE" };
+    GlobalBpmCheckBox  modSyncButton;
     juce::ComboBox     modSubdivBox;
     juce::Slider       modRateSlider, modDepthSlider, modToneSlider, modMixSlider;
     juce::Label        modRateLabel,  modDepthLabel,  modToneLabel,  modMixLabel;
@@ -524,7 +525,7 @@ private:
     juce::ToggleButton delayEnableButton { "ON" };
     juce::ToggleButton delayTrailsButton { "TRAILS" };
     juce::ComboBox     delayModeBox;
-    juce::TextButton   delaySyncButton { "TAP SYNC" };
+    GlobalBpmCheckBox  delaySyncButton;
     juce::ComboBox     delaySubdivBox;
     juce::ComboBox     delaySubdivBBox;
     juce::Label        delayDuckLabel;

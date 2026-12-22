@@ -191,6 +191,12 @@ SceneSnapshot SceneSnapshot::captureFromState(const RigState& s, const juce::Str
     sc.mergeLevelBDb      = s.mergeLevelBDb.load(std::memory_order_relaxed);
     sc.mergePhaseInvertB  = s.mergePhaseInvertB.load(std::memory_order_relaxed);
 
+    sc.modSync = s.modSync.load();
+    sc.modRateHz = s.modRateHz.load();
+    sc.modSubdiv = s.modSubdiv.load();
+    sc.mod2Sync = s.mod2Sync.load();
+    sc.mod2RateHz = s.mod2RateHz.load();
+    sc.mod2Subdiv = s.mod2Subdiv.load();
     sc.modMode            = s.modMode.load(std::memory_order_relaxed);
     sc.modDepth           = s.modDepth.load(std::memory_order_relaxed);
     sc.modMix             = s.modMix.load(std::memory_order_relaxed);
@@ -333,6 +339,12 @@ void SceneSnapshot::applyToStateGapless(const SceneSnapshot& sc, RigState& s) no
     s.mergeLevelBDb.store(sc.mergeLevelBDb, std::memory_order_relaxed);
     s.mergePhaseInvertB.store(sc.mergePhaseInvertB, std::memory_order_relaxed);
 
+    s.modSync.store(sc.modSync);
+    s.modRateHz.store(sc.modRateHz);
+    s.modSubdiv.store(sc.modSubdiv);
+    s.mod2Sync.store(sc.mod2Sync);
+    s.mod2RateHz.store(sc.mod2RateHz);
+    s.mod2Subdiv.store(sc.mod2Subdiv);
     s.modMode.store(sc.modMode, std::memory_order_relaxed);
     s.modDepth.store(sc.modDepth, std::memory_order_relaxed);
     s.modMix.store(sc.modMix, std::memory_order_relaxed);
@@ -474,6 +486,12 @@ juce::var SceneSnapshot::toJsonVar() const
     o->setProperty("mergeLevelBDb", mergeLevelBDb);
     o->setProperty("mergePhaseInvertB", mergePhaseInvertB);
 
+    o->setProperty("modSync", modSync);
+    o->setProperty("modRateHz", modRateHz);
+    o->setProperty("modSubdiv", modSubdiv);
+    o->setProperty("mod2Sync", mod2Sync);
+    o->setProperty("mod2RateHz", mod2RateHz);
+    o->setProperty("mod2Subdiv", mod2Subdiv);
     o->setProperty("modMode", modMode);
     o->setProperty("modDepth", modDepth);
     o->setProperty("modMix", modMix);
@@ -624,6 +642,15 @@ bool SceneSnapshot::fromJsonVar(const juce::var& v, SceneSnapshot& out)
     out.mergeLevelBDb      = gF("mergeLevelBDb", 0.0f);
     out.mergePhaseInvertB  = gB("mergePhaseInvertB", false);
 
+    out.modSync = gB("modSync", false);
+    out.modRateHz = std::clamp(gF("modRateHz", 0.65f), 0.15f, 8.f);
+    out.modSubdiv = std::clamp(gI("modSubdiv", static_cast<int>(ModSubdivision::Quarter)), 0, 4);
+    out.mod2Sync = gB("mod2Sync", false);
+    out.mod2RateHz = std::clamp(gF("mod2RateHz", 0.45f), 0.15f, 8.f);
+    out.mod2Subdiv = std::clamp(gI("mod2Subdiv", static_cast<int>(ModSubdivision::Quarter)), 0, 4);
+    out.mod2Mode = std::clamp(gI("mod2Mode", static_cast<int>(ModMode::Phaser)), 0, 4);
+    out.mod2Depth = gF("mod2Depth", 0.68f);
+    out.mod2Mix = gF("mod2Mix", 0.55f);
     out.modMode            = gI("modMode", 0);
     out.modDepth           = gF("modDepth", 0.55f);
     out.modMix             = gF("modMix", 0.50f);
@@ -718,6 +745,14 @@ void PresetData::ensureDefaultScenesPopulated()
         sc.ampBFusionRock = ampBFusionRock; sc.ampBFusionMidBoost = ampBFusionMidBoost; sc.ampBMaster = ampBMaster;
         sc.mergeBalance = mergeBalance; sc.mergePanA = mergePanA; sc.mergePanB = mergePanB;
         sc.mergeLevelADb = mergeLevelADb; sc.mergeLevelBDb = mergeLevelBDb; sc.mergePhaseInvertB = mergePhaseInvertB;
+        sc.modSync = modSync;
+        sc.modRateHz = modRateHz;
+        sc.modSubdiv = modSubdiv;
+        sc.mod2Sync = mod2Sync;
+        sc.mod2RateHz = mod2RateHz;
+        sc.mod2Subdiv = mod2Subdiv;
+        sc.mod2Enabled = mod2Enabled;
+        sc.mod2Mode = mod2Mode; sc.mod2Depth = mod2Depth; sc.mod2Mix = mod2Mix;
         sc.modMode = modMode; sc.modDepth = modDepth; sc.modMix = modMix;
         sc.delayMode = delayMode; sc.delaySubdiv = delaySubdiv; sc.delayFeedback = delayFeedback;
         sc.delaySubdivB = delaySubdivB;
@@ -2766,6 +2801,12 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
                 auto& sc = out.scenes[static_cast<size_t>(i)];
                 if (SceneSnapshot::fromJsonVar((*arr)[i], sc))
                 {
+                    if (!(*arr)[i].hasProperty("modSync")) sc.modSync = out.modSync;
+                    if (!(*arr)[i].hasProperty("modRateHz")) sc.modRateHz = out.modRateHz;
+                    if (!(*arr)[i].hasProperty("modSubdiv")) sc.modSubdiv = out.modSubdiv;
+                    if (!(*arr)[i].hasProperty("mod2Sync")) sc.mod2Sync = out.mod2Sync;
+                    if (!(*arr)[i].hasProperty("mod2RateHz")) sc.mod2RateHz = out.mod2RateHz;
+                    if (!(*arr)[i].hasProperty("mod2Subdiv")) sc.mod2Subdiv = out.mod2Subdiv;
                     if (!(*arr)[i].hasProperty("delayTimeAMs")) sc.delayTimeAMs = out.delayTimeAMs;
                     if (!(*arr)[i].hasProperty("delayTimeBMs")) sc.delayTimeBMs = out.delayTimeBMs;
                     if (!(*arr)[i].hasProperty("delay2TimeAMs")) sc.delay2TimeAMs = out.delay2TimeAMs;

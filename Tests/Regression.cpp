@@ -6,6 +6,7 @@
 #include "Audio/CabRouting.h"
 #include "DSP/StereoReverb.h"
 #include "DSP/StereoDelay.h"
+#include "DSP/StereoModulation.h"
 #include "UI/CodexPanel.h"
 #include "UI/BpmField.h"
 #include <cmath>
@@ -798,6 +799,10 @@ void delayTiming()
     state.delaySubdivB = int(DelaySubdivision::Quarter);
     state.delay2Sync = true;
     state.delay2TimeBMs = 731;
+    state.modSync = true;
+    state.modSubdiv = int(ModSubdivision::Sixteenth);
+    state.mod2RateHz = 2.75f;
+    state.mod2Mode = int(ModMode::MicroPitch);
     AssignManager assigns;
     const auto patch = PresetManager::captureFromState("Tempo", state, assigns, {}, {});
     PresetData decoded;
@@ -814,6 +819,9 @@ void delayTiming()
           "delay scene read");
     RigState recalled;
     SceneSnapshot::applyToStateGapless(scene, recalled);
+    check(recalled.modSync && !recalled.mod2Sync && recalled.mod2RateHz == 2.75f
+          && recalled.mod2Mode == int(ModMode::MicroPitch)
+          && recalled.modSubdiv == int(ModSubdivision::Sixteenth), "independent modulation timing");
     check(!recalled.delaySync && recalled.delay2Sync && recalled.delayTimeAMs == 91
           && recalled.delayTimeBMs == 137 && recalled.delay2TimeBMs == 731, "independent delay timing");
     for (auto mode : { DelayMode::DualStereo, DelayMode::Digital, DelayMode::PingPong })
@@ -845,9 +853,46 @@ void delayTiming()
     }
 }
 
+// Exercise the actual stereo paths. Only synced models should respond to a BPM change.
+template<class Effect>
+void verifyBpmResponse(int models)
+{
+    for (bool second : { false, true })
+    for (int mode = 0; mode < models; ++mode)
+    for (bool sync : { false, true })
+    {
+        auto render = [=](float bpm)
+        {
+            RigState s;
+            s.bpm = bpm;
+            (second ? s.mod2Enabled : s.modEnabled) = true;
+            (second ? s.delay2Enabled : s.delayEnabled) = true;
+            (second ? s.mod2Mode : s.modMode) = mode;
+            (second ? s.delay2Mode : s.delayMode) = mode;
+            (second ? s.mod2Sync : s.modSync) = sync;
+            (second ? s.delay2Sync : s.delaySync) = sync;
+            (second ? s.delay2Subdiv : s.delaySubdiv) = int(DelaySubdivision::Eighth);
+            Effect effect(second);
+            effect.prepare(48000, 128);
+            std::vector<float> l(48000), r(48000);
+            for (int i = 0; i < 48000; ++i)
+                l[i] = r[i] = 0.15f * std::sin(0.0341f * i);
+            for (int i = 0; i < 48000; i += 128)
+                effect.processStereo(l.data() + i, r.data() + i, 128, s);
+            return l;
+        };
+        const auto a = render(100), b = render(150);
+        double diff = 0;
+        for (size_t i = 0; i < a.size(); ++i) diff += std::abs(a[i] - b[i]);
+        check(sync ? diff > 0.01 : diff == 0, "global BPM response");
+    }
+}
+
 void testDsp()
 {
     delayTiming();
+    verifyBpmResponse<StereoModulation>(5);
+    verifyBpmResponse<StereoDelay>(int(DelayMode::Count));
     for (double rate : { 44100.0, 48000.0, 96000.0 })
     {
         BrickwallSafetyLimiter limiter;

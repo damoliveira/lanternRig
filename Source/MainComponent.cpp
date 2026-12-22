@@ -1761,13 +1761,11 @@ MainComponent::MainComponent()
     };
     addAndMakeVisible(modModeBox);
 
-    modSyncButton.setWantsKeyboardFocus(false);
-    modSyncButton.setTooltip("Modulation LFO Rate: FREE Hz or BPM SYNC locked to Tap Tempo");
     modSyncButton.onClick = [this]
     {
-        const bool next = !rigState.modSync.load(std::memory_order_relaxed);
-        rigState.modSync.store(next, std::memory_order_relaxed);
+        rigState.modSync.store(modSyncButton.getToggleState());
         updateModSyncVisibility();
+        markPatchDirty();
     };
     addAndMakeVisible(modSyncButton);
 
@@ -1782,6 +1780,7 @@ MainComponent::MainComponent()
     modSubdivBox.onChange = [this]
     {
         rigState.modSubdiv.store(std::clamp(modSubdivBox.getSelectedId() - 1, 0, 4), std::memory_order_relaxed);
+        markPatchDirty();
     };
     addAndMakeVisible(modSubdivBox);
 
@@ -1854,9 +1853,6 @@ MainComponent::MainComponent()
     };
     addAndMakeVisible(delaySubdivBBox);
 
-    delaySyncButton.setClickingTogglesState(true);
-    delaySyncButton.setColour(juce::TextButton::buttonOnColourId, PixelPalette::emeraldMint);
-    delaySyncButton.setColour(juce::TextButton::textColourOnId, PixelPalette::textDarkInk);
     delaySyncButton.onClick = [this]
     {
         rigState.delaySync.store(delaySyncButton.getToggleState());
@@ -3903,38 +3899,14 @@ void MainComponent::updateModSyncVisibility()
         return;
 
     const bool isMicroPitch = (rigState.modMode.load(std::memory_order_relaxed) == static_cast<int>(ModMode::MicroPitch));
-    const bool synced = !isMicroPitch && rigState.modSync.load(std::memory_order_relaxed);
-
-    if (isMicroPitch)
-    {
-        modSyncButton.setButtonText("H3000");
-        modSyncButton.setEnabled(false);
-        modSyncButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF1F2D4A));
-        modSyncButton.setColour(juce::TextButton::textColourOffId, PixelPalette::modCyan);
-
-        modRateSlider.setVisible(true);
-        modSubdivBox.setVisible(false);
-        modRateLabel.setText("SPREAD", juce::dontSendNotification);
-        modDepthLabel.setText("DETUNE", juce::dontSendNotification);
-        modRateSlider.setTooltip("MicroPitch Stereo Micro-Delay Spread (4 ms .. 25 ms asymmetric L/R offset)");
-        modDepthSlider.setTooltip("MicroPitch Detune Amount (±2 cents .. ±25 cents; sweet spot ~30% = ±9 cents)");
-    }
-    else
-    {
-        modSyncButton.setEnabled(true);
-        modSyncButton.setButtonText(synced ? "SYNC" : "FREE");
-        modSyncButton.setColour(juce::TextButton::buttonColourId,
-                                synced ? PixelPalette::modMagenta.darker(0.15f) : juce::Colour(0xFF12261F));
-        modSyncButton.setColour(juce::TextButton::textColourOffId,
-                                synced ? juce::Colours::white : PixelPalette::modCyan);
-
-        modRateSlider.setVisible(!synced);
-        modSubdivBox.setVisible(synced);
-        modRateLabel.setText(synced ? "SUBDIV" : "RATE", juce::dontSendNotification);
-        modDepthLabel.setText("DEPTH", juce::dontSendNotification);
-        modRateSlider.setTooltip("Modulation LFO Rate (0.15 Hz .. 8.0 Hz)");
-        modDepthSlider.setTooltip("Modulation Depth (0% .. 100%)");
-    }
+    const bool synced = rigState.modSync.load();
+    modSyncButton.setToggleState(synced, juce::dontSendNotification);
+    modRateSlider.setVisible(!synced);
+    modSubdivBox.setVisible(synced);
+    modRateLabel.setText(synced ? "SUBDIV" : (isMicroPitch ? "SPREAD" : "RATE"), juce::dontSendNotification);
+    modDepthLabel.setText(isMicroPitch ? "DETUNE" : "DEPTH", juce::dontSendNotification);
+    modRateSlider.setTooltip(isMicroPitch ? "Stereo spread (4 to 25 ms)" : "Modulation rate (0.15 to 8 Hz)");
+    modDepthSlider.setTooltip(isMicroPitch ? "Detune amount" : "Modulation depth");
 }
 
 void MainComponent::updateStageHudVisuals()
@@ -5154,7 +5126,7 @@ void MainComponent::resized()
     modArea.removeFromTop(4);
 
     auto modSelRow = modArea.removeFromTop(22);
-    modSyncButton.setBounds(modSelRow.removeFromRight(48));
+    modSyncButton.setBounds(modSelRow.removeFromRight(102));
     modSelRow.removeFromRight(3);
     modModeBox.setBounds(modSelRow);
     modArea.removeFromTop(4);
@@ -5177,7 +5149,7 @@ void MainComponent::resized()
     delArea.removeFromTop(3);
 
     auto delSelectors = delArea.removeFromTop(22);
-    delaySyncButton.setBounds(delSelectors.removeFromRight(78));
+    delaySyncButton.setBounds(delSelectors.removeFromRight(102));
     delSelectors.removeFromRight(4);
     delayModeBox.setBounds(delSelectors);
     delArea.removeFromTop(3);

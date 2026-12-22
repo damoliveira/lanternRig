@@ -116,6 +116,12 @@ struct SceneSnapshot
     bool  mergePhaseInvertB  { false };
 
     // Stereo Ambience (Mod 1/2, Delay 1/2, Reverb 1/2)
+    bool modSync { false };
+    float modRateHz { 0.65f };
+    int modSubdiv { static_cast<int>(ModSubdivision::Quarter) };
+    bool mod2Sync { false };
+    float mod2RateHz { 0.45f };
+    int mod2Subdiv { static_cast<int>(ModSubdivision::Quarter) };
     int   modMode            { static_cast<int>(ModMode::StereoChorus) };
     float modDepth           { 0.55f };
     float modMix             { 0.50f };
