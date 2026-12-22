@@ -6,15 +6,7 @@
 namespace worship
 {
 
-/**
- * High-Bit Pixel Art LookAndFeel (Pokémon GBA/DS/HD-2D + Justice League 16/32-Bit Arcade HUD).
- *
- * Rendering Guarantees:
- * - ZERO blurred rounded rectangles or anti-aliased shadows.
- * - Strict nearest-neighbor sprite blitting (lowResamplingQuality) at integer scales.
- * - 2px macro-pixel snapped chamfered borders, bevels, segmented pixel-LED knob arcs,
- *   arcade faders, glowing crystal gem switches, and RPG dialogue tooltips.
- */
+// Shared theme for the main editor, floating windows and menus.
 class PixelHeroLookAndFeel final : public juce::LookAndFeel_V4
 {
 public:
@@ -57,6 +49,9 @@ public:
                       int buttonX, int buttonY, int buttonW, int buttonH,
                       juce::ComboBox& box) override;
 
+    void drawDocumentWindowTitleBar(juce::DocumentWindow&, juce::Graphics&, int, int, int, int,
+                                    const juce::Image*, bool) override;
+    void getIdealPopupMenuItemSize(const juce::String&, bool, int, int&, int&) override;
     void drawPopupMenuBackground(juce::Graphics& g, int width, int height) override;
 
     void drawPopupMenuItem(juce::Graphics& g,

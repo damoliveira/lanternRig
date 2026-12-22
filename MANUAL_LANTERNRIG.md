@@ -222,10 +222,29 @@ Tanto `Amp A` quanto `Amp B` (que dorme em `0% CPU` quando não usado) oferecem 
 | Parâmetro | Faixa / Opções | Padrão | Significado |
 | :--- | :--- | :--- | :--- |
 | **Seletor `.nam` / `LOAD` / `REF`** | Arquivos `.nam` em `Models/` | — | Escolhe ou carrega qualquer captura `.nam` em background. |
-| **`NORM` (Normalize)** | `ON / OFF` | `ON` | Usa os metadados de loudness da captura `.nam` para evitar saltos bruscos de volume entre modelos. |
+| **`REFERENCE`** | Ligado ou desligado | Desligado | Compara o preset com uma configuração de referência comum aos dois amps NAM. |
+| **`NAM SETUP`** | Raw, Normalized, Calibrated | Conforme o preset | Mostra a taxa, o tipo de captura, os picos de entrada e saída e a calibração. |
 | **`IN`** | `-18.0` a `+18.0 dB` | `0.0 dB` | Ganho de entrada antes da rede neural (aumentar = mais saturação no `.nam`). |
 | **`OUT`** | `-24.0` a `+24.0 dB` | `0.0 dB` | Volume de saída pós-rede neural. |
 | **`EQ` (Post-NAM 3-Band)** | `ON / OFF` + `BASS`, `MID`, `TREBLE` (`-12` a `+12 dB`) | `OFF` / `0 dB` | Equalizador rápido de 3 bandas pós-NAM para ajustes de palco sem trocar captura. |
+
+#### Comparar o som da captura
+
+Na tela **CHAIN**, selecione um amplificador NAM com uma captura carregada. Comece com o volume de monitoração baixo. Toque a mesma frase alternando **REFERENCE** e compare em volumes percebidos semelhantes.
+
+Com pelo menos um amp NAM ativo, **REFERENCE** suspende o filtro de entrada de 80 Hz e o EQ global, usa cortes de 45 Hz e 12 kHz nos gabinetes ativos e coloca os amps NAM em **Raw** com o pós-EQ desligado. O bloqueador de DC continua ativo. A escolha afeta o preset inteiro, inclusive os caminhos paralelos. Os ganhos manuais, a calibração de entrada, os IRs e os demais efeitos continuam valendo. Desligue **REFERENCE** para recuperar as regulagens anteriores. Salve o preset para lembrar a escolha.
+
+Em **NAM SETUP**, com **REFERENCE** desligado, escolha a saída de cada amp.
+
+- **Raw** mantém o nível da captura antes do ganho manual de saída.
+- **Normalized** usa o loudness informado pelo autor, com alvo de -18 dB e ajuste limitado a ±18 dB.
+- **Calibrated** usa o nível de retorno da captura e a referência da interface. Sem dados suficientes, a saída permanece em **Raw**.
+
+#### Calibrar a entrada
+
+Em **NAM SETUP**, informe em dBu o nível máximo da entrada de instrumento que corresponde a 0 dBFS no ajuste de ganho utilizado. Clique em **APPLY**. Se desconhecer esse valor, mantenha **CAL OFF**. A leitura em dBFS do medidor enquanto você toca é diferente dessa especificação.
+
+A calibração fica salva por driver, dispositivo e canal de entrada, fora dos presets. Confira o valor se mudar o ganho físico, o pad ou o hardware associado ao mesmo driver. **OFF** remove a calibração dessa entrada. A compensação de entrada depende do nível de envio gravado no modelo. Nos pedais NAM com nível de retorno disponível, o sinal volta à referência da interface antes de seguir para o próximo bloco. Cada compensação é limitada a ±36 dB.
 
 #### Controles nos Modos DSP (`AC30` / `Fender` / `Marshall` / `Fusion`)
 | Parâmetro | Faixa | Padrão | Significado |

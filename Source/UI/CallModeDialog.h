@@ -432,7 +432,7 @@ public:
         opts.dialogBackgroundColour  = PixelPalette::bgCanvas;
         opts.content.setOwned(new CallModePanel(assets, engine, state));
         opts.componentToCentreAround = parent;
-        opts.useNativeTitleBar       = true;
+        opts.useNativeTitleBar = false;
         opts.resizable               = false;
         opts.launchAsync();
     }

@@ -8,6 +8,7 @@
 #include "Audio/AudioEngine.h"
 #include "Audio/RigState.h"
 #include "UI/PixelArtAssets.h"
+#include "UI/NamSetup.h"
 
 namespace worship
 {
@@ -126,15 +127,13 @@ public:
         namSrBadge.setColour(juce::Label::textColourId, PixelPalette::ts8Glow);
         addAndMakeVisible(namSrBadge);
 
-        namNormButton.setWantsKeyboardFocus(false);
-        namNormButton.setColour(juce::ToggleButton::tickColourId, PixelPalette::ts8Glow);
-        namNormButton.onClick = [this]
+        namSetupButton.setWantsKeyboardFocus(false);
+        namSetupButton.onClick = [this]
         {
-            (isSlotB() ? rigState.namBNormalize : rigState.namNormalize)
-                .store(namNormButton.getToggleState(), std::memory_order_relaxed);
-            notifyEdited();
+            NamSetup::show(*this, audioEngine, rigState, isSlotB() ? 1 : 0,
+                           [this] { syncFromState(); notifyEdited(); });
         };
-        addAndMakeVisible(namNormButton);
+        addAndMakeVisible(namSetupButton);
 
         namEqButton.setWantsKeyboardFocus(false);
         namEqButton.setColour(juce::ToggleButton::tickColourId, PixelPalette::inputCyan);
@@ -298,7 +297,7 @@ public:
         namRefreshBtn.setVisible(isNam);
         namStatusLabel.setVisible(isNam);
         namSrBadge.setVisible(isNam);
-        namNormButton.setVisible(isNam);
+        namSetupButton.setVisible(isNam);
         namEqButton.setVisible(isNam);
         namInSlider.setVisible(isNam);     namInLabel.setVisible(isNam);
         namOutSlider.setVisible(isNam);    namOutLabel.setVisible(isNam);
@@ -324,8 +323,11 @@ public:
         namBassSlider.setValue((isSlotB() ? rigState.namBBass   : rigState.namBass).load(std::memory_order_relaxed) * 24.0 - 12.0, juce::dontSendNotification);
         namMidSlider.setValue((isSlotB() ? rigState.namBMid     : rigState.namMid).load(std::memory_order_relaxed) * 24.0 - 12.0, juce::dontSendNotification);
         namTrebleSlider.setValue((isSlotB() ? rigState.namBTreble : rigState.namTreble).load(std::memory_order_relaxed) * 24.0 - 12.0, juce::dontSendNotification);
-        namNormButton.setToggleState((isSlotB() ? rigState.namBNormalize : rigState.namNormalize).load(std::memory_order_relaxed), juce::dontSendNotification);
-        namEqButton.setToggleState((isSlotB() ? rigState.namBEqEnabled : rigState.namEqEnabled).load(std::memory_order_relaxed), juce::dontSendNotification);
+        namSetupButton.setButtonText(rigState.namReference.load() ? "REF ON" : "SETUP");
+        namEqButton.setEnabled(!rigState.namReference.load());
+        for (auto* slider : { &namBassSlider, &namMidSlider, &namTrebleSlider })
+            slider->setEnabled(!rigState.namReference.load());
+        namEqButton.setToggleState(!rigState.namReference.load() && (isSlotB() ? rigState.namBEqEnabled : rigState.namEqEnabled).load(std::memory_order_relaxed), juce::dontSendNotification);
 
         gainSlider.setValue((isSlotB() ? rigState.ampBGain : rigState.ampGain).load(std::memory_order_relaxed) * 10.0, juce::dontSendNotification);
         bassSlider.setValue((isSlotB() ? rigState.ampBBass : rigState.ampBass).load(std::memory_order_relaxed) * 10.0, juce::dontSendNotification);
@@ -553,7 +555,7 @@ public:
 
             nam.removeFromTop(6);
             auto metaRow = nam.removeFromTop(24);
-            namNormButton.setBounds(metaRow.removeFromRight(86));
+            namSetupButton.setBounds(metaRow.removeFromRight(86));
             metaRow.removeFromRight(6);
             namEqButton.setBounds(metaRow.removeFromRight(86));
             metaRow.removeFromRight(8);
@@ -833,7 +835,7 @@ private:
     juce::TextButton        namRefreshBtn { "Ref" };
     juce::Label             namStatusLabel;
     juce::Label             namSrBadge;
-    juce::ToggleButton      namNormButton { "Norm" };
+    juce::TextButton        namSetupButton { "SETUP" };
     juce::ToggleButton      namEqButton   { "Post EQ" };
     juce::Slider            namInSlider, namOutSlider, namBassSlider, namMidSlider, namTrebleSlider;
     juce::Label             namInLabel,  namOutLabel,  namBassLabel,  namMidLabel,  namTrebleLabel;
@@ -884,7 +886,7 @@ public:
                                                 : "LanternRig — Amp A Faceplate";
         opts.dialogBackgroundColour       = PixelPalette::bgCanvas;
         opts.escapeKeyTriggersCloseButton = true;
-        opts.useNativeTitleBar            = true;
+        opts.useNativeTitleBar = false;
         opts.resizable                    = true;
         opts.componentToCentreAround      = parent;
         opts.launchAsync();

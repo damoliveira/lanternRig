@@ -124,7 +124,7 @@ public:
         opts.dialogBackgroundColour = PixelPalette::bgCanvas;
         opts.content.setOwned(new SystemTelemetryDialog(artAssets, engine, state, std::move(onStateUpdatedCb)));
         opts.componentToCentreAround = parent;
-        opts.useNativeTitleBar = true;
+        opts.useNativeTitleBar = false;
         opts.resizable = false;
         opts.launchAsync();
     }

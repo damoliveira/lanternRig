@@ -11,8 +11,58 @@
 namespace worship
 {
 
+namespace
+{
+// Polyphase Blackman-windowed sinc. Coefficients are built by the loader.
+// A bank for each direction limits bandwidth to the lower Nyquist frequency.
+struct NamRateFilter
+{
+    static constexpr int radius = 32, phases = 512;
+    using Kernel = std::array<double, 2 * radius>;
+    std::vector<Kernel> bank;
+
+    void prepare(double ratio)
+    {
+        const double cutoff = 0.94 * std::min(1.0, ratio);
+        constexpr double pi = juce::MathConstants<double>::pi;
+        bank.resize(phases + 1);
+        for (int p = 0; p <= phases; ++p)
+        {
+            auto& row = bank[p];
+            double sum = 0;
+            for (int i = 0; i < 2 * radius; ++i)
+            {
+                const double x = i - (radius - 1) - double(p) / phases;
+                const double w = pi * x / radius;
+                const double sinc = x == 0 ? cutoff : std::sin(pi * cutoff * x) / (pi * x);
+                row[i] = sinc * (0.42 + 0.5 * std::cos(w) + 0.08 * std::cos(2 * w));
+                sum += row[i];
+            }
+            for (double& tap : row) tap /= sum;
+        }
+    }
+
+    double read(const double* samples, double pos) const noexcept
+    {
+        const int idx = int(pos);
+        const auto& kernel = bank[size_t((pos - idx) * phases + 0.5)];
+        const auto* start = samples + idx - (radius - 1);
+        double sum = 0;
+        for (int i = 0; i < 2 * radius; ++i) sum += start[i] * kernel[i];
+        return sum;
+    }
+};
+
+float validLevel(double dbu) noexcept
+{
+    return dbu >= -60 && dbu <= 60 ? float(dbu) : RigState::noCalibration;
+}
+}
+
 struct AmpSection::NamSlot
 {
+    CaptureInfo capture;
+    NamRateFilter toModel, toHost;
     bool includesCab = false;
     uint64_t generation = 0;
     std::unique_ptr<nam::DSP> dsp;
@@ -36,15 +86,6 @@ struct AmpSection::NamSlot
 
 namespace
 {
-inline double cubicHermiteDouble(double xm1, double x0, double x1, double x2, double t) noexcept
-{
-    const double c0 = x0;
-    const double c1 = 0.5 * (x1 - xm1);
-    const double c2 = xm1 - 2.5 * x0 + 2.0 * x1 - 0.5 * x2;
-    const double c3 = 0.5 * (x2 - xm1) + 1.5 * (x0 - x1);
-    return ((c3 * t + c2) * t + c1) * t + c0;
-}
-
 // Asymmetric 12AX7 / EL84 triode saturation with DC-cancelled dynamic cathode bias shift
 inline float dynamicTriodeStage(float x, float drive, float dynamicBias) noexcept
 {
@@ -124,20 +165,13 @@ void AmpSection::NamSlot::processMono(float* samples, int numSamples) noexcept
     inFifoCount += toAppend;
 
     int modelFrames = 0;
-    while (modelFrames < modCap && (inReadPos + 2.0) < static_cast<double>(inFifoCount))
+    while (modelFrames < modCap && int(inReadPos) + NamRateFilter::radius < inFifoCount)
     {
-        const int idx = static_cast<int>(inReadPos);
-        const double frac = inReadPos - static_cast<double>(idx);
-        modelInBuf[static_cast<size_t>(modelFrames++)] = cubicHermiteDouble(
-            inFifo[static_cast<size_t>(idx - 1)],
-            inFifo[static_cast<size_t>(idx)],
-            inFifo[static_cast<size_t>(idx + 1)],
-            inFifo[static_cast<size_t>(idx + 2)],
-            frac);
+        modelInBuf[size_t(modelFrames++)] = toModel.read(inFifo.data(), inReadPos);
         inReadPos += stepIn;
     }
 
-    const int inConsume = std::max(0, static_cast<int>(inReadPos) - 1);
+    const int inConsume = std::max(0, int(inReadPos) - (NamRateFilter::radius - 1));
     if (inConsume > 0 && inConsume < inFifoCount)
     {
         const int remaining = inFifoCount - inConsume;
@@ -161,16 +195,9 @@ void AmpSection::NamSlot::processMono(float* samples, int numSamples) noexcept
     }
 
     int produced = 0;
-    while (produced < numSamples && (outReadPos + 2.0) < static_cast<double>(outFifoCount))
+    while (produced < numSamples && int(outReadPos) + NamRateFilter::radius < outFifoCount)
     {
-        const int idx = static_cast<int>(outReadPos);
-        const double frac = outReadPos - static_cast<double>(idx);
-        samples[produced++] = static_cast<float>(cubicHermiteDouble(
-            outFifo[static_cast<size_t>(idx - 1)],
-            outFifo[static_cast<size_t>(idx)],
-            outFifo[static_cast<size_t>(idx + 1)],
-            outFifo[static_cast<size_t>(idx + 2)],
-            frac));
+        samples[produced++] = float(toHost.read(outFifo.data(), outReadPos));
         outReadPos += stepOut;
     }
 
@@ -178,7 +205,7 @@ void AmpSection::NamSlot::processMono(float* samples, int numSamples) noexcept
     while (produced < numSamples)
         samples[produced++] = padSample;
 
-    const int outConsume = std::max(0, static_cast<int>(outReadPos) - 1);
+    const int outConsume = std::max(0, int(outReadPos) - (NamRateFilter::radius - 1));
     if (outConsume > 0 && outConsume < outFifoCount)
     {
         const int remaining = outFifoCount - outConsume;
@@ -309,6 +336,7 @@ void AmpSection::loadNamFileAsync(const juce::File& file)
 
     {
         const juce::ScopedLock sl(uiMetaLock);
+        info = {};
         currentNamFile = file;
         namStatusText = "Loading: " + file.getFileName() + "...";
     }
@@ -330,6 +358,10 @@ void AmpSection::loadNamFileAsync(const juce::File& file)
             if (expectedSr <= 1000.0)
                 expectedSr = 48000.0;
 
+            if (dsp->NumInputChannels() != 1 || dsp->NumOutputChannels() != 1)
+                throw std::runtime_error("Expected a mono capture");
+            if (!std::isfinite(expectedSr) || expectedSr < 8000 || expectedSr > 384000)
+                throw std::runtime_error("Unsupported capture sample rate");
             const bool arbitrarySr = dsp->SupportsArbitrarySampleRate();
             const bool needResamp  = !arbitrarySr && (std::abs(expectedSr - targetHostSr) > 1.0);
             const double runSr     = needResamp ? expectedSr : targetHostSr;
@@ -347,6 +379,14 @@ void AmpSection::loadNamFileAsync(const juce::File& file)
             const auto gearType = gear != config.metadata.end() && gear->is_string()
                 ? juce::String(gear->get<std::string>()) : juce::String();
             slot->includesCab = captureIncludesCab(gearType, file.getFileNameWithoutExtension());
+            auto& metadata = slot->capture;
+            metadata.type = slot->includesCab ? "FULL RIG" : gearType == "pedal" ? "PEDAL"
+                          : gearType == "amp" ? "AMP ONLY" : "OTHER";
+            metadata.rate = expectedSr;
+            metadata.resampled = needResamp;
+            if (dsp->HasInputLevel()) metadata.input = validLevel(dsp->GetInputLevel());
+            if (dsp->HasOutputLevel()) metadata.output = validLevel(dsp->GetOutputLevel());
+            metadata.normalized = dsp->HasLoudness() && std::isfinite(dsp->GetLoudness());
             slot->generation = gen;
             const bool fullRig = slot->includesCab;
             slot->modelSampleRate = expectedSr;
@@ -354,7 +394,7 @@ void AmpSection::loadNamFileAsync(const juce::File& file)
             slot->needsResampling = needResamp;
 
             // Respect NAM loudness metadata targeting balanced -18 dB reference
-            if (dsp->HasLoudness())
+            if (metadata.normalized)
             {
                 const double normDb = std::clamp(-18.0 - dsp->GetLoudness(), -18.0, 18.0);
                 slot->normalizeGain = static_cast<float>(juce::Decibels::decibelsToGain(normDb));
@@ -369,12 +409,14 @@ void AmpSection::loadNamFileAsync(const juce::File& file)
 
             if (needResamp)
             {
-                slot->inFifo.assign(static_cast<size_t>(targetMaxBlock * 2 + 64), 0.0);
-                slot->outFifo.assign(static_cast<size_t>(std::max(maxModelFrames, targetMaxBlock) * 2 + 128), 0.0);
-                slot->inFifoCount  = 2;
-                slot->inReadPos    = 1.0;
-                slot->outFifoCount = 8;
-                slot->outReadPos   = 1.0;
+                slot->toModel.prepare(expectedSr / targetHostSr);
+                slot->toHost.prepare(targetHostSr / expectedSr);
+                constexpr int pad = 2 * NamRateFilter::radius;
+                slot->inFifo.assign(size_t(targetMaxBlock + pad + 8), 0.0);
+                slot->outFifo.assign(size_t(maxModelFrames + pad + 128), 0.0);
+                slot->inFifoCount = pad;
+                slot->outFifoCount = pad;
+                slot->inReadPos = slot->outReadPos = NamRateFilter::radius - 1;
             }
 
             slot->dsp = std::move(dsp);
@@ -383,12 +425,15 @@ void AmpSection::loadNamFileAsync(const juce::File& file)
                 return;
 
             clearNamFlag.store(false, std::memory_order_release);
+            const auto loadedInfo = slot->capture;
             NamSlot* oldPending = pendingNamSlot.exchange(slot.release(), std::memory_order_acq_rel);
             delete oldPending; // Safe: background loader thread
 
             const juce::String status = (fullRig ? juce::String("FULL RIG | ") : juce::String()) + file.getFileNameWithoutExtension();
             {
                 const juce::ScopedLock sl(uiMetaLock);
+                if (loadGeneration.load() != gen) return;
+                info = loadedInfo;
                 namStatusText = status;
             }
         }
@@ -397,6 +442,7 @@ void AmpSection::loadNamFileAsync(const juce::File& file)
             if (loadGeneration.load(std::memory_order_acquire) == gen)
             {
                 const juce::ScopedLock sl(uiMetaLock);
+                if (loadGeneration.load() != gen) return;
                 namStatusText = "NAM Error: " + juce::String(e.what());
             }
         }
@@ -409,6 +455,7 @@ void AmpSection::clearNamModel()
     clearNamFlag.store(true, std::memory_order_release);
     {
         const juce::ScopedLock sl(uiMetaLock);
+        info = {};
         currentNamFile = juce::File();
         namStatusText  = "No .nam loaded (Models/)";
     }
@@ -428,6 +475,12 @@ juce::String AmpSection::getNamStatusText() const
 {
     const juce::ScopedLock sl(uiMetaLock);
     return namStatusText;
+}
+
+AmpSection::CaptureInfo AmpSection::captureInfo() const
+{
+    const juce::ScopedLock sl(uiMetaLock);
+    return info;
 }
 
 juce::File AmpSection::getCurrentNamFile() const
@@ -655,15 +708,37 @@ void AmpSection::processNamPath(float* samples, int numSamples, RigState& state,
 
     const float inDb   = std::clamp((od ? od->inputDb : (isB ? state.namBInputDb  : state.namInputDb)).load(std::memory_order_relaxed), -18.0f, 18.0f);
     const float outDb  = std::clamp((od ? od->outputDb : (isB ? state.namBOutputDb : state.namOutputDb)).load(std::memory_order_relaxed), -24.0f, 24.0f);
-    const bool  normOn = !od && (isB ? state.namBNormalize : state.namNormalize).load(std::memory_order_relaxed);
-    const float normG  = (hasModel && normOn) ? activeNamSlot->normalizeGain : 1.0f;
+    constexpr auto relaxed = std::memory_order_relaxed;
+    const bool reference = !od && state.namReferenceActive.load();
+    const bool normOn = !od && !reference && (isB ? state.namBNormalize : state.namNormalize).load(relaxed);
+    const bool calibratedOut = od || (!reference && !normOn &&
+                                (isB ? state.namBCalibrated : state.namCalibrated).load(relaxed));
+    const float interfaceDb = state.namInputReference();
+    float inputCorrection = 0, outputCorrection = 0;
+    if (hasModel && interfaceDb != RigState::noCalibration)
+    {
+        // Convert the device reference to the capture's send level. Return
+        // pedals to the same reference so the next block sees the right drive.
+        const auto& meta = activeNamSlot->capture;
+        if (meta.input != RigState::noCalibration)
+            inputCorrection = std::clamp(interfaceDb - meta.input, -36.f, 36.f);
+        if (calibratedOut && meta.output != RigState::noCalibration)
+            outputCorrection = std::clamp(meta.output - interfaceDb, -36.f, 36.f);
+    }
+    const float normG = hasModel && normOn ? activeNamSlot->normalizeGain : 1.f;
+    namInGain.setTargetValue(juce::Decibels::decibelsToGain(inDb + inputCorrection));
+    namOutGain.setTargetValue(juce::Decibels::decibelsToGain(outDb + outputCorrection) * normG);
 
-    namInGain.setTargetValue(juce::Decibels::decibelsToGain(inDb));
-    namOutGain.setTargetValue(juce::Decibels::decibelsToGain(outDb) * normG);
-
+    const auto meter = [samples, numSamples](std::atomic<float>& peak)
+    {
+        const auto block = juce::FloatVectorOperations::findMinAndMax(samples, numSamples);
+        const float value = std::max(std::abs(block.getStart()), std::abs(block.getEnd()));
+        if (value > peak.load(std::memory_order_relaxed)) peak.store(value, std::memory_order_relaxed);
+    };
     for (int i = 0; i < numSamples; ++i)
         samples[i] *= namInGain.getNextValue();
 
+    meter(inputPeak);
     if (hasModel)
         activeNamSlot->processMono(samples, numSamples);
 
@@ -671,7 +746,7 @@ void AmpSection::processNamPath(float* samples, int numSamples, RigState& state,
         samples[i] *= namOutGain.getNextValue();
 
     // Toggleable Post-NAM 3-band EQ (+/- 12 dB) with clickless crossfade
-    namEqBypass.setEngaged((od ? od->eq : (isB ? state.namBEqEnabled : state.namEqEnabled)).load(std::memory_order_relaxed));
+    namEqBypass.setEngaged(!reference && (od ? od->eq : (isB ? state.namBEqEnabled : state.namEqEnabled)).load(std::memory_order_relaxed));
     updateNamEqIfNeeded(state, od);
 
     for (int i = 0; i < numSamples; ++i)
@@ -683,6 +758,7 @@ void AmpSection::processNamPath(float* samples, int numSamples, RigState& state,
         const float wet = namEqBypass.getNextWetGain();
         samples[i] = dry + wet * (eq - dry);
     }
+    meter(outputPeak);
 }
 
 void AmpSection::processAc30Oversampled(float* os, int osNumSamples,
@@ -953,6 +1029,14 @@ void AmpSection::processDspAmpPath(float* samples, int numSamples, AmpMode mode,
 
     activeOs.processSamplesDown(baseBlock);
     postDcBlocker.processBlock(samples, numSamples);
+}
+
+float AmpSection::resamplingLatencyMs() const noexcept
+{
+    if (!namRunningNow || !activeNamSlot || !activeNamSlot->needsResampling) return 0;
+    // Each FIFO starts with 2 * radius zeros and reads from radius - 1.
+    return float(1000.0 * (NamRateFilter::radius + 1)
+                 * (1.0 / activeNamSlot->hostSampleRate + 1.0 / activeNamSlot->modelSampleRate));
 }
 
 bool AmpSection::isFullRigActive() const noexcept

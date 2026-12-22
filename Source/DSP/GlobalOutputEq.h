@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include <array>
+#include <map>
 #include "Audio/RigState.h"
 #include "DSP/DspUtils.h"
 
@@ -37,6 +38,8 @@ public:
     void setSettingsFile(const juce::File& file) { settingsFile = file; }
     juce::File getSettingsFile() const { return settingsFile; }
 
+    void selectNamDevice(const juce::String& device, RigState& state);
+    void setNamCalibration(int channel, float dbu, RigState& state);
     void loadFromDisk(RigState& state);
     void saveToDisk(const RigState& state) const;
 
@@ -57,6 +60,10 @@ public:
 private:
     void updateFiltersIfNeeded(float hpfHz, float loDb, float lmDb, float hmDb, float hiDb, float lpfHz) noexcept;
 
+    // Access only during device setup and on the message thread.
+    mutable juce::CriticalSection calibrationLock;
+    juce::String namDevice;
+    std::map<juce::String, float> calibration;
     double fs { 48000.0 };
 
     // Stereo 6-stage console filter cascades

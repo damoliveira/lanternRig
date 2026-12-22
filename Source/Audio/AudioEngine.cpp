@@ -387,6 +387,7 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
     if (device == nullptr)
         return;
 
+    globalOutputEq.selectNamDevice(device->getTypeName() + "/" + device->getName(), state);
     currentSampleRate = std::max(8000.0, device->getCurrentSampleRate());
     const int blockSize = std::max(16, device->getCurrentBufferSizeSamples());
 
@@ -768,6 +769,12 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     {
         const int chunk = transition.chunkSize(std::min(numSamples - offset, kMaxInternalBlockSize));
         const auto& rtTopology = transition.current();
+        const bool reference = state.namReference.load() &&
+            ((state.ampEnabled.load() && state.ampMode.load() == int(AmpMode::NAM)
+              && state.namModelLoaded.load() && rtTopology.contains(ChainNodeType::AmpA))
+          || (state.ampBEnabled.load() && state.ampBMode.load() == int(AmpMode::NAM)
+              && state.namBModelLoaded.load() && rtTopology.contains(ChainNodeType::AmpB)));
+        state.namReferenceActive.store(reference);
         CabRoute route;
         cabSection.beginBlock();
 
@@ -1009,8 +1016,33 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     if (worshipPadSynth.isCurrentlyActive())    modMask |= ActiveModuleBit::Pad;
     state.activeModuleMask.store(modMask, std::memory_order_relaxed);
 
-    // Live Split Latency Telemetry: Driver Round-Trip + Active DSP Added Latency (0.0 ms when Whammy=0%!)
+    // Sum serial conversion delays and use the longer path at each split.
+    const auto laneLatency = [&](const auto& nodes, int count)
+    {
+        float total = 0;
+        for (int i = 0; i < count; ++i)
+            switch (nodes[size_t(i)])
+            {
+                case ChainNodeType::AmpA: total += ampSection.resamplingLatencyMs(); break;
+                case ChainNodeType::AmpB: total += ampSectionB.resamplingLatencyMs(); break;
+                case ChainNodeType::Bb:
+                    if (state.od1Model.load() == int(OdModel::Nam)) total += odNam[0].resamplingLatencyMs();
+                    break;
+                case ChainNodeType::Ts8:
+                    if (state.od2Model.load() == int(OdModel::Nam)) total += odNam[1].resamplingLatencyMs();
+                    break;
+                default: break;
+            }
+        return total;
+    };
     float dspAddedMs = 0.0f;
+    const auto& graph = transition.current();
+    for (int i = 0; i < graph.stageCount; ++i)
+    {
+        const auto& stage = graph.stages[size_t(i)];
+        dspAddedMs += std::max(laneLatency(stage.topNodes, stage.topCount),
+                              laneLatency(stage.bottomNodes, stage.bottomCount));
+    }
     if (pitchSection.isWhammyShiftingNow())
         dspAddedMs += pitchSection.getWhammyLatencyMs();
     const float drvMs = state.driverLatencyMs.load(std::memory_order_relaxed);

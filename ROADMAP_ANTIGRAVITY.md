@@ -1,0 +1,111 @@
+# LanternRig • Plano de implementação e retomada
+
+Abra este arquivo primeiro. O objetivo é implementar todas as recomendações abaixo em entregas utilizáveis, das mais simples às mais complexas. Atualize o estado e a próxima tarefa em cada commit. O plano não pressupõe que outro agente esteja em execução.
+
+## Ponto de retomada
+
+- Base anterior em codex/lanternrig, commit 1aca6ea. Inclui os ajustes de BPM e janelas e o perfil NAM Reference. A main pode estar atrás. Confira git log e git status antes de trabalhar.
+- Em validação nesta entrega: menu de bloco na CHAIN para favoritos, padrão, cópia, colagem e reset de Gate, Comp, Wah, Boost, Mod, Delay e Reverb. Arquivos locais em BlockFavorites/<família>. Os slots 1 e 2 compartilham a mesma família. O ajuste padrão é usado ao inserir um bloco e não ao carregar presets.
+- Próxima tarefa: validar o gerenciador e a entrada numérica no app. Validar os favoritos FX e o padrão por modelo. Testar em áudio real a troca de favoritos NAM e IR. Depois avançar para busca de efeitos e atalhos. Seguir a ordem abaixo.
+- Os cinco presets Bethel e Hillsong em buildFactoryPresets foram aprovados para inclusão em commit separado.
+- Não criar variantes do executável. Atualizar o LanternRig.exe da raiz. Usar a branch codex/lanternrig para salvar o trabalho do GPT. Não fazer push ou merge por conta própria. Preservar presets e arquivos pessoais. Capo, Studio, player e looper foram retirados a pedido do usuário.
+
+## Regras de entrega
+
+1. Leia git status -sb, git log -5 --oneline e git diff --stat. Confira a implementação atual antes de criar código paralelo. Use o manual como apoio, o código como referência do estado atual.
+2. UI principal em Source/UI/ChainEditorView.h e Source/MainComponent.cpp. Usar PixelHeroLookAndFeel e PixelArtAssets. Seletores de modelo em lista. Testar em janela pequena e maximizada, escala normal e ampliada. Evitar destruir controles dentro do próprio callback. Usar SafePointer em callbacks assíncronos.
+3. Estado em Source/Audio/RigState.h. Persistência em PresetManager.h/.cpp. Cobrir captura, aplicação, JSON, migração, cenas e ambos os slots. Não renumerar IDs já publicados de modelos, MIDI, Assign ou grafo. Manter presets antigos audivelmente equivalentes.
+4. Áudio em Source/Audio/AudioEngine.cpp e Source/DSP. Nada de arquivos, alocações, locks ou UI no callback. Preparar fora da thread de áudio e suavizar mudanças. Medir CPU, latência, bypass, clipping, silêncio, valores finitos e transições. Testar 44,1/48/96 kHz e blocos irregulares. Usar sinais de teste e gravação DI autorizada para comparar em volumes percebidos próximos.
+5. Manter BPM global por checkbox independente em todos os delays e modulações. Desligado usa ms/Hz ou controle original. Ligado usa uma figura por efeito, duas apenas no Dual. Não sobrescrever valores livres. Preservar o modo NAM Reference e o bypass automático de gabinete em Full Rig.
+6. Adicionar testes a Tests/Regression.cpp e CMakeLists.txt. Compilar Release, rodar CTest, validar no app, revisar o diff, salvar um commit por entrega. Se o EXE estiver bloqueado, pedir para salvar e fechar normalmente. Não encerrar à força. Registrar resultados e pendências aqui.
+
+### Comandos locais no PowerShell
+
+```powershell
+git status -sb
+git log -5 --oneline
+$cmake = (Select-String CMAKE_COMMAND: build/CMakeCache.txt).Line.Split("=")[1]
+& $cmake --build build --config Release --target WorshipRig LanternRigTests
+if ($LASTEXITCODE) { throw "Falha no build" }
+$ctest = Join-Path (Split-Path $cmake) ctest.exe
+& $ctest --test-dir build -C Release --output-on-failure
+if ($LASTEXITCODE) { throw "Falha nos testes" }
+git diff --check
+```
+
+Se não existir build/CMakeCache.txt, configurar primeiro com CMake e BUILD_TESTING=ON conforme README. Para conferir todas as capturas locais após mudanças de áudio, executar build/LanternRigTests_artefacts/Release/LanternRigTests.exe nam Models. Não versionar os modelos.
+
+## Sequência de trabalho
+
+Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As referências comerciais indicam a intenção sonora. Usar DSP próprio ou bibliotecas com licença compatível.
+
+### 1 • Edição básica e biblioteca de blocos
+
+- [x] Proteger exclusão de 01 - Worship e 02 - Gospel Groove pelo nome. Recuperar apenas arquivos ausentes pelo botão Restore missing presets na biblioteca. Outros bancos pedem confirmação e usam a Lixeira. CTest Release 11/11 com recuperação isolada e preservação de arquivo editado em Tests/Regression.cpp.
+- [ ] Conferir visualmente LibraryManagerDialog.h e cancelamento da exclusão. Avaliar proteção após renomear e revisar o comando antigo Restore Factory do Assign, que sobrescreve arquivos.
+
+- [ ] Menu de contexto com bypass, copiar, colar, salvar e carregar favoritos, padrão pessoal e reset. Núcleo em Source/Audio/BlockSettings.h. Testar entre slots, famílias incompatíveis, arquivos inválidos, reboot e mudança de preset. Não copiar BPM, bypass, Freeze ou roteamento por acidente.
+- [ ] Entrada numérica nos knobs, vírgula e ponto, unidades, limites, Esc, Enter e reset. Preservar o gesto atual de reset e tratar parâmetros com conversão não linear.
+- [ ] Validar no app o gerenciador de favoritos implementado em ChainEditorView.h. Buscar, renomear, apagar com confirmação e remover padrão.
+- [x] Favoritos FX (POG, Whammy e Octave). Cada captura contém apenas o modelo escolhido. Preservar bypass, MIDI, os outros modelos e Whammy separado em cadeias antigas.
+- [x] Padrão manual por modelo em FX, Comp, Wah, Mod, Delay e Reverb. Current model default salva, carrega ou remove o padrão do modelo selecionado. Set default for new blocks continua independente e automático na inserção.
+- [x] Favoritos OD, Amp e Cab com AssetLibrary, caminho portátil e verificação de conteúdo. Cobertura de arquivo movido, alterado e ausente antes da aplicação.
+- [ ] Busca de efeitos por nome, categoria e modelo no menu de inserção. Preservar splits e mostrar o que já está ocupado. Adicionar atalhos Ctrl+C/V sem interceptar campos de texto.
+- [ ] Indicadores de alteração não salva, vínculo MIDI e diferenças entre cenas. Menu para atribuir MIDI e Assign por parâmetro.
+
+### 2 • Histórico e controle de edição
+
+- [ ] Um comando reversível por gesto, incluindo arrastar knobs, colar, resetar, carregar favoritos e editar o grafo. Undo/Redo com Ctrl+Z/Y. Limitar memória, separar histórico por preset e ignorar telemetria.
+- [ ] Compare A/B com duas versões, copiar A para B, retornar ao original e comparar volumes sem alterar o preset salvo.
+- [ ] Bloqueio por bloco na troca de presets e cenas. Definir precedência diante de MIDI, Assign, ativos ausentes e undo. Mostrar cadeado na cadeia.
+
+### 3 • Utilitários de sinal e palco
+
+- [ ] Medidores por bloco, pico de entrada e saída, alerta de clipping e indicador de sinal entre blocos. Publicar valores atômicos e desenhar na UI.
+- [ ] Mono Check, correlação de fase e Stereo Width com centro preservado. Testar sinais idênticos, invertidos e desbalanceados.
+- [ ] Auto Swell independente com ataque, release, sensibilidade e curva. Verificar palhetadas, legato e reabertura sem estalos.
+- [ ] Macros configuráveis Ambience, Drive, Width e Presence sobre Assign. Permitir destinos múltiplos, limites, inversão e expressão.
+- [ ] Escala de 80 a 150%, tela cheia, bloqueio de edição no palco e interface consistente nos painéis flutuantes.
+
+### 4 • EQ, biblioteca NAM e gabinete
+
+- [ ] EQ móvel na cadeia, modos Low/High Cut, gráfico de 10 bandas e paramétrico de 6 bandas com frequência, ganho e Q. Resposta plana no reset.
+- [ ] Curva interativa com pontos arrastáveis e espectro em tempo real por FIFO e FFT fora da thread de áudio. Confirmar curva teórica contra impulso.
+- [ ] Central NAM/IR com busca, favoritos, classificação Clean/Crunch/Drive/High Gain, fabricante, tipo, taxa e calibração. Ganhos por captura, IR preferido e A/B com compensação. Reutilizar detecção Full Rig, NAM SETUP, medidores e calibração existentes.
+- [ ] Alinhamento temporal e polaridade dos IRs com verificação mono. Conferir o que o mixer já aplica. Evitar alterar a fase de um preset sem opção de retorno.
+
+### 5 • Expansão de efeitos
+
+- [ ] OD 3 com slot independente e roteamento livre. Auditar limites da cadeia, máscaras, serialização, MIDI e Assign. Depois adicionar drives nas famílias Klon, Timmy, Morning Glory, OCD, RAT, Big Muff, Fuzz Face e EP Booster. Testar dinâmica, aliasing e ganho unitário.
+- [ ] Modulações em ordem crescente de complexidade sugerida: Auto Pan, Vibrato, Flanger, Dimension Chorus, Tri-Chorus, Uni-Vibe, Pattern Tremolo e Rotary com aceleração/desaceleração.
+- [ ] Delays: Dotted Worship como regulagem inicial, Filter, Lo-Fi, Swell, Dual Series e Ice com transposição. Dual Series deve ser uma variante do Dual se expuser duas figuras.
+- [ ] Reverbs: Dynamic Hall, Bloom, Nonlinear, Reverse, Magneto, Chorale, Convolution com IR de ambiente e Granular. Diferenciar por resposta ao impulso, densidade, envelope e cauda. Testar os dois slots.
+
+### 6 • Apresentação ao vivo e transições
+
+- [ ] Setlist com música, ordem, tom, BPM, referência estável ao preset, cenas, pad, observações e partes. Tela de apresentação com música atual/próxima, navegação MIDI e teclado. Tratar preset ausente e reordenação.
+- [ ] Morphing entre cenas com tempos de ida e volta, footswitch e expressão. Interpolar valores contínuos em escala musical. Transição segura de seletores discretos. Testar reversão no meio do percurso.
+- [ ] Auto Gain Match por bloco e Preset Level Match. Usar medição de loudness, limites de ganho, proteção de pico e confirmação antes de gravar. Não normalizar silêncio ou caudas.
+- [ ] Smart Ducking compartilhado de delay e reverb com envelope da DI. Freeze/Infinite independente com captura de acorde, sinal novo livre e rampas de entrada e saída.
+- [ ] True Spillover entre presets compatíveis. Preparar motores fora da thread de áudio, limitar caudas e CPU, testar trocas rápidas. Documentar fallback quando o roteamento muda.
+- [ ] Ambient Engine com macro de transição entre ambiências, integração com Morphing, Freeze e Ducking. Visualização de LFO, repetições e caudas, sem processamento gráfico no callback.
+
+## Diário de continuidade
+
+Acrescentar em cada entrega data, branch, escopo, arquivos, testes, bloqueios e próxima caixa. Ver o hash exato em git log. Não considerar uma etapa pronta só porque compila.
+
+### 22/12/2026 • codex/lanternrig • fase 1
+
+- Implementado o menu de contexto em ChainEditorView.h com BlockSettings.h e pasta local ignorada pelo Git. Em RealisticAmpHeadView.h, clique direito nos controles StudioHardwareKnob com escala direta abre o editor numérico. Aceita ponto ou vírgula, valida limites e mantém o duplo clique. Controles com customTextFormatter ainda precisam da conversão inversa.
+- CTest Release passou em 11/11, incluindo os casos em Tests/Regression.cpp. Compilação do código da UI concluída. Após fechar o aplicativo, o build Release atualizou LanternRig.exe na raiz e o CTest passou novamente em 11/11. Código em 47d99d8. O binário inclui também o trabalho local de presets ainda fora do commit.
+- Validação manual pendente. Copiar Delay 1 para Delay 2 com BPM livre e sincronizado. Salvar favorito, reabrir e carregar. Validar padrão ao inserir bloco sem alterar preset carregado. Testar número negativo com vírgula, limite inválido, cancelamento e reset. Manter as duas primeiras caixas abertas até concluir a validação e cobrir as conversões.
+
+### 22/12/2026 • codex/lanternrig • gerenciador de favoritos
+
+- Menu junto ao clique aprovado pelo usuário (73549c8). Em Source/UI/ChainEditorView.h foram adicionados Manage favorites e Remove my default. A busca ignora maiúsculas e preserva a seleção quando possível. Exclusões solicitam confirmação e usam a lixeira.
+- CTest Release 11/11. EXE atualizado na entrega de proteção dos bancos. Validar manualmente filtro sem resultados, escolha do segundo item filtrado, nome duplicado, cancelamento e remoção do padrão sem alterar o som atual.
+
+### 22/12/2026 • codex/lanternrig • favoritos OD, Amp e Cab
+
+- BlockSettings.h, ChainEditorView.h e Tests/Regression.cpp. Cópia entre slots da mesma família. O arquivo NAM ou IR permanece na biblioteca. Uma mudança de pasta mantendo nome e conteúdo é aceita. Arquivo ausente ou diferente interrompe a carga antes de aplicar parâmetros.
+- Release e CTest 11/11, teste nam Models aprovado. Os testes de resolução usam arquivos temporários. Validar manualmente o som e a interface, incluindo a carga assíncrona do NAM. Os favoritos não incorporam arquivos nem fazem rollback de falha posterior do decodificador.

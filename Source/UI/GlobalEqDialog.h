@@ -139,7 +139,7 @@ public:
         opts.dialogBackgroundColour = PixelPalette::bgCanvas;
         opts.content.setOwned(new GlobalEqDialog(artAssets, eq, state, std::move(onEqChangedCb)));
         opts.componentToCentreAround = parent;
-        opts.useNativeTitleBar = true;
+        opts.useNativeTitleBar = false;
         opts.resizable = false;
         opts.launchAsync();
     }
@@ -207,7 +207,9 @@ private:
     void syncControlsFromState()
     {
         const int  prof   = std::clamp(rigState.globalEqProfile.load(std::memory_order_relaxed), 0, 1);
-        const bool active = !rigState.globalEqBypass.load(std::memory_order_relaxed);
+        const bool reference = rigState.namReferenceActive.load();
+        bypassBtn.setEnabled(!reference);
+        const bool active = !reference && !rigState.globalEqBypass.load(std::memory_order_relaxed);
 
         const auto profAccent = (prof == 0) ? PixelPalette::inputCyan : PixelPalette::bbGold;
         phonesBtn.setColour(juce::TextButton::buttonColourId, prof == 0 ? PixelPalette::inputCyan : juce::Colour(0xFF1F2742));
@@ -216,7 +218,7 @@ private:
         paBtn.setColour(juce::TextButton::textColourOffId, prof == 1 ? PixelPalette::outlineDark : PixelPalette::textMuted);
 
         bypassBtn.setToggleState(active, juce::dontSendNotification);
-        bypassBtn.setButtonText(active ? "EQ: ACTIVE" : "EQ: BYPASS");
+        bypassBtn.setButtonText(reference ? "NAM REF" : active ? "EQ: ACTIVE" : "EQ: BYPASS");
         bypassBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF282238));
         bypassBtn.setColour(juce::TextButton::buttonOnColourId, PixelPalette::ts8Emerald);
         bypassBtn.setColour(juce::TextButton::textColourOffId, PixelPalette::textMuted);
@@ -316,7 +318,7 @@ private:
         prof.highShelfDb = rigState.globalEqHighShelfDb.load(std::memory_order_relaxed);
         prof.lpfHz       = rigState.globalEqLpfHz.load(std::memory_order_relaxed);
 
-        const bool bypassed = rigState.globalEqBypass.load(std::memory_order_relaxed);
+        const bool bypassed = rigState.namReferenceActive.load() || rigState.globalEqBypass.load(std::memory_order_relaxed);
         const int  profIdx  = rigState.globalEqProfile.load(std::memory_order_relaxed);
         const auto lineCol  = bypassed
             ? PixelPalette::textMuted.withAlpha(0.55f)

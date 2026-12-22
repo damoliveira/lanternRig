@@ -8,8 +8,10 @@
 #include <vector>
 #include "Audio/AudioEngine.h"
 #include "Audio/RigState.h"
+#include "Audio/BlockSettings.h"
 #include "Audio/SignalChainGraph.h"
 #include "UI/AmpFaceplateComponent.h"
+#include "UI/GlobalBpmCheckBox.h"
 #include "UI/PixelArtAssets.h"
 #include "UI/RealisticAmpHeadView.h"
 
@@ -337,6 +339,7 @@ public:
         if (selectionKind == SelectionKind::Node &&
             (selectedNode == ChainNodeType::Reverb || selectedNode == ChainNodeType::Reverb2
              || selectedNode == ChainNodeType::Delay || selectedNode == ChainNodeType::Delay2
+             || selectedNode == ChainNodeType::Mod || selectedNode == ChainNodeType::Mod2
              || selectedNode == ChainNodeType::Pog))
             rebuildInspectorControls();
         if (realisticAmpView != nullptr && realisticAmpView->isVisible())
@@ -352,6 +355,9 @@ public:
         if ((frameCounter % 5u) == 0u && selectionKind == SelectionKind::Node
             && (isCabNode(selectedNode) || selectedNode == ChainNodeType::Bb || selectedNode == ChainNodeType::Ts8))
             syncInspectorHeader();
+        if (selectionKind == SelectionKind::Node && inspectorReference != rigState.namReferenceActive.load()
+            && (isCabNode(selectedNode) || selectedNode == ChainNodeType::Gate))
+            rebuildInspectorControls();
         // Live telemetry for realistic amp head & curved chain canvas (UnifiedFootswitchDock owns the bottom tuner!)
         if (realisticAmpView != nullptr && realisticAmpView->isVisible())
             realisticAmpView->updateLiveTelemetry(frameCounter);
@@ -611,6 +617,12 @@ public:
             if (!nb.hitBounds.contains(pt))
                 continue;
 
+            if (e.mods.isPopupMenu())
+            {
+                showBlockMenu(nb.node, e.getScreenPosition());
+                return;
+            }
+
             // Floating top-right (×) remove icon
             if (nb.node == hoveredNode && nb.removeBtnBounds.expanded(2).contains(pt))
             {
@@ -627,8 +639,7 @@ public:
                 return;
             }
 
-            // Right-click OR clicking directly on stompbox footswitch -> toggle Bypass!
-            if (e.mods.isPopupMenu() || (nb.hasFootswitch && nb.footswitchBounds.expanded(3).contains(pt)))
+            if (nb.hasFootswitch && nb.footswitchBounds.expanded(3).contains(pt))
             {
                 toggleNodeBypass(nb.node);
                 selectionKind = SelectionKind::Node;
@@ -1072,8 +1083,290 @@ private:
         return m;
     }
 
-    void enableAddedNodeDefault(ChainNodeType n) noexcept
+    juce::var blockClipboard;
+
+    static juce::File blockFolder(ChainNodeType n)
     {
+        return AssetLibrary::getRootDirectory().getChildFile("BlockFavorites").getChildFile(blockSettings::family(n));
+    }
+
+    static void blockError()
+    {
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+            "Block settings", "Cannot read or save these settings. Check the file and folder permissions.");
+    }
+
+    static void saveBlock(juce::File file, const juce::var& data)
+    {
+        if (file.getParentDirectory().createDirectory().failed()
+            || !file.replaceWithText(juce::JSON::toString(data))) blockError();
+    }
+
+    void confirmRemoval(juce::File file, bool isDefault)
+    {
+        auto* dialog = new juce::AlertWindow(isDefault ? "Remove default?" : "Delete favorite?",
+            isDefault ? juce::String("Remove the saved default? The current sound stays unchanged.")
+                      : file.getFileNameWithoutExtension(),
+            juce::MessageBoxIconType::WarningIcon, this);
+        dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+        dialog->addButton(isDefault ? "Remove" : "Delete", 1);
+        dialog->enterModalState(true, juce::ModalCallbackFunction::create([file](int result)
+        {
+            if (result == 1 && (!file.existsAsFile() || !file.moveToTrash())) blockError();
+        }), true);
+    }
+
+    static void assetError(const juce::String& path)
+    {
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Block settings",
+            "NAM or IR missing, changed or unreadable. Load the original file and try again.\n" + path);
+    }
+
+    bool captureAsset(ChainNodeType node, juce::var& data)
+    {
+        using N = ChainNodeType;
+        if (!blockSettings::needsAsset(node, data)) return true;
+        juce::File file;
+        if (node == N::Bb || node == N::Ts8)
+            file = audioEngine.getOdNam(node == N::Bb ? 0 : 1).getCurrentNamFile();
+        else if (node == N::AmpA || node == N::AmpB)
+            file = (node == N::AmpA ? audioEngine.getAmpSection() : audioEngine.getAmpSectionB()).getCurrentNamFile();
+        else
+        {
+            auto& cab = audioEngine.getCabSection();
+            file = node == N::CabA ? cab.getCurrentIrFile() : cab.getCurrentIrFileB();
+            if (file == juce::File())
+            {
+                data.getDynamicObject()->setProperty("Custom", false);
+                return true;
+            }
+        }
+        if (blockSettings::attachAsset(node, data, file)) return true;
+        assetError(file.getFileName());
+        return false;
+    }
+
+    bool applyBlock(ChainNodeType node, const juce::var& data)
+    {
+        using N = ChainNodeType;
+        juce::File file;
+        if (!blockSettings::apply(rigState, node, data, cachedTopology.contains(N::Whammy), &file))
+        {
+            if (blockSettings::needsAsset(node, data)) assetError(data.getProperty("Asset", "").toString());
+            else blockError();
+            return false;
+        }
+        if (node == N::CabA || node == N::CabB)
+        {
+            auto& cab = audioEngine.getCabSection();
+            if (node == N::CabB)
+            {
+                if (file == juce::File()) cab.clearIrB();
+                else cab.loadIrFileB(file);
+            }
+            else if (file == juce::File()) cab.selectBuiltInCab();
+            else cab.loadIrFile(file);
+        }
+        else if (file != juce::File())
+        {
+            if (node == N::Bb || node == N::Ts8) selectOdFile(node == N::Bb ? 0 : 1, file);
+            else (node == N::AmpA ? audioEngine.getAmpSection() : audioEngine.getAmpSectionB()).loadNamFileAsync(file);
+        }
+        return true;
+    }
+
+    static juce::File modelDefault(ChainNodeType node, const juce::var& data)
+    {
+        const char* key = node == ChainNodeType::Comp ? "Type"
+                        : blockSettings::family(node) == "FX" ? "FxModel" : "Mode";
+        if (!data.hasProperty(key)) return {};
+        return blockFolder(node).getChildFile("model-" + juce::String(int(data.getProperty(key, -1))) + ".settings");
+    }
+
+    void manageFavorites(ChainNodeType node, juce::Array<juce::File> files)
+    {
+        auto* dialog = new juce::AlertWindow("Manage favorites", blockSettings::family(node),
+            juce::MessageBoxIconType::NoIcon, this);
+        dialog->addTextEditor("filter", "", "Search");
+        dialog->addComboBox("matches", {}, "Favorite");
+        auto* search = dialog->getTextEditor("filter");
+        auto* matches = dialog->getComboBoxComponent("matches");
+        matches->setTextWhenNothingSelected("No matches");
+        dialog->addButton("Load", 1, juce::KeyPress(juce::KeyPress::returnKey));
+        dialog->addButton("Rename", 2);
+        dialog->addButton("Delete", 3);
+        dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+        search->onTextChange = [dialog, search, matches, files]
+        {
+            const auto query = search->getText().trim();
+            const int previous = matches->getSelectedId();
+            matches->clear(juce::dontSendNotification);
+            for (int i = 0; i < files.size(); ++i)
+            {
+                const auto name = files[i].getFileNameWithoutExtension();
+                if (query.isEmpty() || name.containsIgnoreCase(query))
+                    matches->addItem(name, i + 1);
+            }
+            const bool any = matches->getNumItems() > 0;
+            if (any)
+                matches->setSelectedId(matches->indexOfItemId(previous) >= 0 ? previous : matches->getItemId(0),
+                                       juce::dontSendNotification);
+            matches->setEnabled(any);
+            for (int i = 0; i < 3; ++i) dialog->getButton(i)->setEnabled(any);
+        };
+        search->onTextChange();
+        dialog->enterModalState(true, juce::ModalCallbackFunction::create(
+            [safe = juce::Component::SafePointer<ChainEditorView>(this), matches, files, node](int action)
+        {
+            if (!safe || !action || !safe->cachedTopology.contains(node)) return;
+            const int index = matches->getSelectedId() - 1;
+            if (!juce::isPositiveAndBelow(index, files.size())) return;
+            const auto file = files[index];
+            if (action == 3) { safe->confirmRemoval(file, false); return; }
+            if (action == 2)
+            {
+                auto* rename = new juce::AlertWindow("Rename favorite", "New name",
+                    juce::MessageBoxIconType::NoIcon, safe.getComponent());
+                rename->addTextEditor("name", file.getFileNameWithoutExtension());
+                rename->getTextEditor("name")->selectAll();
+                rename->addButton("Rename", 1, juce::KeyPress(juce::KeyPress::returnKey));
+                rename->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+                rename->enterModalState(true, juce::ModalCallbackFunction::create([rename, file](int ok)
+                {
+                    if (!ok) return;
+                    const auto name = rename->getTextEditorContents("name").trim();
+                    if (name == file.getFileNameWithoutExtension()) return;
+                    if (name.isEmpty() || name.length() > 64 || name != juce::File::createLegalFileName(name))
+                    {
+                        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                            "Invalid name", "Use a valid file name with 1 to 64 characters.");
+                        return;
+                    }
+                    const auto target = file.getSiblingFile(name + ".json");
+                    if (target.exists())
+                        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                            "Name already in use", "Choose another favorite name.");
+                    else if (!file.moveFileTo(target)) blockError();
+                }), true);
+                return;
+            }
+            if (!safe->applyBlock(node, juce::JSON::parse(file))) return;
+            safe->selectionKind = SelectionKind::Node;
+            safe->selectedNode = node;
+            safe->rebuildInspectorControls();
+            safe->notifyEdited();
+            safe->repaint();
+        }), true);
+    }
+
+    void showBlockMenu(ChainNodeType node, juce::Point<int> clickPosition)
+    {
+        const auto family = blockSettings::family(node);
+        juce::PopupMenu menu;
+        menu.addSectionHeader(ChainTopology::getNodeFullName(node));
+        menu.addItem(1, isNodeEngaged(node) ? "Bypass" : "Enable");
+        juce::Array<juce::File> files;
+        if (family.isNotEmpty())
+        {
+            menu.addSeparator();
+            menu.addItem(2, "Copy settings");
+            menu.addItem(3, "Paste settings", blockClipboard.getProperty("family", "").toString() == family);
+            menu.addItem(4, "Save favorite...");
+            const auto folder = blockFolder(node);
+            files = folder.findChildFiles(juce::File::findFiles, false, "*.json");
+            files.sort();
+            juce::PopupMenu favorites;
+            for (int i = 0; i < files.size(); ++i)
+                favorites.addItem(100+i, files[i].getFileNameWithoutExtension());
+            if (!files.isEmpty()) menu.addSubMenu("Favorites", favorites);
+            menu.addItem(9, "Manage favorites...", !files.isEmpty());
+            menu.addSeparator();
+            menu.addItem(5, "Set default for new blocks");
+            menu.addItem(6, "Load my default", folder.getChildFile("default.settings").existsAsFile());
+            menu.addItem(10, "Remove my default...", folder.getChildFile("default.settings").existsAsFile());
+            const auto modelFile = modelDefault(node, blockSettings::capture(rigState, node, fxSelection()));
+            if (modelFile != juce::File())
+            {
+                juce::PopupMenu modelMenu;
+                modelMenu.addItem(11, "Save current settings");
+                modelMenu.addItem(12, "Load saved settings", modelFile.existsAsFile());
+                modelMenu.addItem(13, "Remove saved settings...", modelFile.existsAsFile());
+                menu.addSubMenu("Current model default", modelMenu);
+            }
+            menu.addItem(7, "Reset settings");
+        }
+        menu.addSeparator();
+        menu.addItem(8, "Remove block");
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this)
+                               .withTargetScreenArea(juce::Rectangle<int>().withPosition(clickPosition)),
+            [safe = juce::Component::SafePointer<ChainEditorView>(this), files, node](int action)
+        {
+            if (!safe || !action || !safe->cachedTopology.contains(node)) return;
+            if (action == 9) { safe->manageFavorites(node, files); return; }
+            if (action == 10) { safe->confirmRemoval(blockFolder(node).getChildFile("default.settings"), true); return; }
+            if (action == 8)
+            {
+                auto topo = safe->cachedTopology;
+                if (topo.removeNode(node)) safe->publishAndRefresh(topo);
+                return;
+            }
+            if (action == 1) safe->toggleNodeBypass(node);
+            else
+            {
+                auto current = blockSettings::capture(safe->rigState, node, safe->fxSelection());
+                if ((action == 2 || action == 4 || action == 5 || action == 11)
+                    && !safe->captureAsset(node, current)) return;
+                const auto modelFile = modelDefault(node, current);
+                if (action == 11) { saveBlock(modelFile, current); return; }
+                if (action == 13) { safe->confirmRemoval(modelFile, true); return; }
+                const auto folder = blockFolder(node);
+                const auto defaults = folder.getChildFile("default.settings");
+                if (action == 2) { safe->blockClipboard = current; return; }
+                if (action == 4)
+                {
+                    auto* dialog = new juce::AlertWindow("Save favorite", "Name", juce::MessageBoxIconType::NoIcon, safe.getComponent());
+                    dialog->addTextEditor("name", "");
+                    dialog->addButton("Save", 1, juce::KeyPress(juce::KeyPress::returnKey));
+                    dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+                    dialog->enterModalState(true, juce::ModalCallbackFunction::create([dialog, folder, current](int result)
+                    {
+                        if (!result) return;
+                        const auto name = juce::File::createLegalFileName(dialog->getTextEditorContents("name").trim()).substring(0,64);
+                        if (name.isEmpty()) { blockError(); return; }
+                        saveBlock(folder.getNonexistentChildFile(name, ".json", true), current);
+                    }), true);
+                    return;
+                }
+                if (action == 5) { saveBlock(defaults, current); return; }
+                juce::var data;
+                if (action == 3) data = safe->blockClipboard;
+                else if (action == 6) data = juce::JSON::parse(defaults);
+                else if (action == 12) data = juce::JSON::parse(modelFile);
+                else if (action == 7)
+                {
+                    RigState stock;
+                    stock.cabUseCustomIr = false;
+                    stock.cabUseCustomIrB = false;
+                    data = blockSettings::capture(stock, node, safe->fxSelection());
+                }
+                else if (action >= 100 && action-100 < files.size()) data = juce::JSON::parse(files[action-100]);
+                if (!safe->applyBlock(node, data)) return;
+            }
+            safe->selectionKind = SelectionKind::Node;
+            safe->selectedNode = node;
+            safe->rebuildInspectorControls();
+            safe->notifyEdited();
+            safe->repaint();
+        });
+    }
+
+    void enableAddedNodeDefault(ChainNodeType n)
+    {
+        if (blockSettings::family(n).isNotEmpty())
+        {
+            const auto file = blockFolder(n).getChildFile("default.settings");
+            if (file.existsAsFile()) applyBlock(n, juce::JSON::parse(file));
+        }
         switch (n)
         {
             case ChainNodeType::Pog:    selectFx(fxSelection(), true); break;
@@ -1834,7 +2127,23 @@ private:
         genericKnobs.push_back(std::move(sl));
     }
 
-    void addToggleBtn(const juce::String& txt, bool on, std::function<void(bool)> cb, bool refresh = false)
+    bool addGlobalBpmCheck(std::atomic<bool>& sync)
+    {
+        const bool checked = sync.load();
+        auto box = std::make_unique<GlobalBpmCheckBox>();
+        box->setToggleState(checked, juce::dontSendNotification);
+        box->onClick = [this, b = box.get(), &sync]
+        {
+            sync.store(b->getToggleState());
+            deferInspectorRefresh(*b);
+            notifyEdited();
+        };
+        addAndMakeVisible(*box);
+        genericButtons.push_back(std::move(box));
+        return checked;
+    }
+
+    void addToggleBtn(const juce::String& txt, bool on, std::function<void(bool)> cb)
     {
         auto btn = std::make_unique<juce::TextButton>(txt);
         btn->setWantsKeyboardFocus(false);
@@ -1844,12 +2153,9 @@ private:
         btn->setColour(juce::TextButton::buttonOnColourId, PixelPalette::emeraldWill);
         btn->setColour(juce::TextButton::textColourOffId, PixelPalette::textSecondary);
         btn->setColour(juce::TextButton::textColourOnId, PixelPalette::textDarkInk);
-        btn->onClick = [this, b = btn.get(), f = std::move(cb), refresh]
+        btn->onClick = [this, b = btn.get(), f = std::move(cb)]
         {
-            if (refresh) deferInspectorRefresh(*b);
             f(b->getToggleState());
-
-
             notifyEdited();
             repaint(canvasBounds);
         };
@@ -1957,6 +2263,10 @@ private:
         };
         addAndMakeVisible(*load);
         genericButtons.push_back(std::move(load));
+        auto setup = std::make_unique<juce::TextButton>("NAM SETUP");
+        setup->onClick = [this, index] { NamSetup::show(*this, audioEngine, rigState, index + 2, {}); };
+        addAndMakeVisible(*setup);
+        genericButtons.push_back(std::move(setup));
         addToggleBtn("POST EQ", od.eq.load(), [&od](bool on) { od.eq.store(on); });
         auto* eq = genericButtons.back().get();
         const auto band = [this, eq, &od](const char* name, std::atomic<float>& value)
@@ -2011,8 +2321,10 @@ private:
         genericCombos.back()->setTextWhenNothingSelected("Load voice...");
     }
 
+    bool inspectorReference = false;
     void rebuildInspectorControls()
     {
+        inspectorReference = rigState.namReferenceActive.load();
         clearGenericInspector();
         syncInspectorHeader();
 
@@ -2099,8 +2411,10 @@ private:
                         [this](float v) { rigState.gateHoldMs.store(v, std::memory_order_relaxed); });
                 addKnob("RELEASE", 10.0, 1000.0, rigState.gateReleaseMs.load(), 160.0, " ms", 0, acc,
                         [this](float v) { rigState.gateReleaseMs.store(v, std::memory_order_relaxed); });
-                addToggleBtn("80 Hz HPF", rigState.hpf80Enabled.load(),
+                addToggleBtn(inspectorReference ? "REF: HPF OFF" : "80 Hz HPF",
+                             !inspectorReference && rigState.hpf80Enabled.load(),
                              [this](bool on) { rigState.hpf80Enabled.store(on, std::memory_order_relaxed); });
+                genericButtons.back()->setEnabled(!inspectorReference);
                 break;
 
             case ChainNodeType::Comp:
@@ -2222,10 +2536,14 @@ private:
                 cabBuiltInBtn.setButtonText("2x12");
                 refreshCabIrList();
 
-                addKnob("LO CUT", 20.0, 250.0, (cabEditingSlotB ? rigState.cabBLowCutHz : rigState.cabLowCutHz).load(), 80.0, " Hz", 0, PixelPalette::cabCopper,
-                        [this](float v) { (cabEditingSlotB ? rigState.cabBLowCutHz : rigState.cabLowCutHz).store(v, std::memory_order_relaxed); });
-                addKnob("HI CUT", 3000.0, 18000.0, (cabEditingSlotB ? rigState.cabBHighCutHz : rigState.cabHighCutHz).load(), 8500.0, " Hz", 0, PixelPalette::cabCopper,
-                        [this](float v) { (cabEditingSlotB ? rigState.cabBHighCutHz : rigState.cabHighCutHz).store(v, std::memory_order_relaxed); });
+                addKnob(inspectorReference ? "REF LOW" : "LO CUT", 20.0, 250.0,
+                        inspectorReference ? 45.f : (cabEditingSlotB ? rigState.cabBLowCutHz : rigState.cabLowCutHz).load(), 80.0, " Hz", 0, PixelPalette::cabCopper,
+                        [this](float v) { (cabEditingSlotB ? rigState.cabBLowCutHz : rigState.cabLowCutHz).store(v, std::memory_order_relaxed); }, 0.1);
+                genericKnobs.back()->setEnabled(!inspectorReference);
+                addKnob(inspectorReference ? "REF HIGH" : "HI CUT", 3000.0, 18000.0,
+                        inspectorReference ? 12000.f : (cabEditingSlotB ? rigState.cabBHighCutHz : rigState.cabHighCutHz).load(), 8500.0, " Hz", 0, PixelPalette::cabCopper,
+                        [this](float v) { (cabEditingSlotB ? rigState.cabBHighCutHz : rigState.cabHighCutHz).store(v, std::memory_order_relaxed); }, 1.0);
+                genericKnobs.back()->setEnabled(!inspectorReference);
                 addKnob("CAB LVL", -12.0, 12.0, (cabEditingSlotB ? rigState.cabBOutputDb : rigState.cabOutputDb).load(), 12.0, " dB", 1, PixelPalette::cabSilver,
                         [this](float v) { (cabEditingSlotB ? rigState.cabBOutputDb : rigState.cabOutputDb).store(v, std::memory_order_relaxed); });
                 addToggleBtn("Full IR", audioEngine.getCabSection().isFullIrLengthMode(),
@@ -2247,9 +2565,21 @@ private:
                 auto& mixA   = s2 ? rigState.mod2Mix    : rigState.modMix;
                 addComboBox("MODE", { "Chorus", "Harm Trem", "Opt Trem", "MicroPitch", "Phaser" }, modeA.load(),
                            [&modeA](int i) { modeA.store(i, std::memory_order_relaxed); });
-                addKnob("RATE", 0.15, 8.0, rateA.load(), 0.65, " Hz", 2, acc,
-                        [&rateA](float v) { rateA.store(v, std::memory_order_relaxed); });
-                addKnob("DEPTH", 0.0, 100.0, depA.load() * 100.0, 55.0, "%", 0, acc,
+                auto& sub = s2 ? rigState.mod2Subdiv : rigState.modSubdiv;
+                const bool micro = modeA.load() == static_cast<int>(ModMode::MicroPitch);
+                if (addGlobalBpmCheck(s2 ? rigState.mod2Sync : rigState.modSync))
+                    addComboBox("SUBDIV", { "1/2", "1/4", "1/8", ".1/8", "1/16" }, sub.load(),
+                                [&sub](int i) { sub.store(i); });
+                else if (micro)
+                {
+                    const double spreadMs = 4 + 21 * std::log(std::clamp(rateA.load(), 0.15f, 8.f) / 0.15) / std::log(8 / 0.15);
+                    addKnob("SPREAD", 4, 25, spreadMs, s2 ? 9.8 : 11.7, " ms", 1, acc,
+                            [&rateA](float v) { rateA.store(0.15f * std::pow(8.f / 0.15f, (v - 4) / 21.f)); }, 0.1);
+                }
+                else
+                    addKnob("RATE", 0.15, 8.0, rateA.load(), s2 ? 0.45 : 0.65, " Hz", 2, acc,
+                            [&rateA](float v) { rateA.store(v, std::memory_order_relaxed); });
+                addKnob(micro ? "DETUNE" : "DEPTH", 0.0, 100.0, depA.load() * 100.0, 55.0, "%", 0, acc,
                         [&depA](float v) { depA.store(v * 0.01f, std::memory_order_relaxed); });
                 addKnob("TONE / RES", 0.0, 100.0, toneA.load() * 100.0, 60.0, "%", 0, acc,
                         [&toneA](float v) { toneA.store(v * 0.01f, std::memory_order_relaxed); });
@@ -2284,8 +2614,7 @@ private:
 
                 auto& sync = s2 ? rigState.delay2Sync : rigState.delaySync;
                 const bool dual = modeA.load() == static_cast<int>(DelayMode::DualStereo);
-                addToggleBtn("TAP SYNC", sync.load(), [&sync](bool on) { sync.store(on); }, true);
-                if (sync.load())
+                if (addGlobalBpmCheck(sync))
                 {
                     juce::StringArray rhythm;
                     for (int i = 1; i < static_cast<int>(DelaySubdivision::Count); ++i)
@@ -2749,7 +3078,7 @@ private:
 
     std::vector<std::unique_ptr<StudioHardwareKnob>> genericKnobs;
     std::vector<std::unique_ptr<juce::Label>>        genericLabels;
-    std::vector<std::unique_ptr<juce::TextButton>>   genericButtons;
+    std::vector<std::unique_ptr<juce::Button>>       genericButtons;
     std::vector<std::unique_ptr<juce::ComboBox>>     genericCombos;
     std::vector<std::unique_ptr<juce::Label>>        genericComboLabels;
 

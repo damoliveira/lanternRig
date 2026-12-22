@@ -73,7 +73,7 @@ public:
         opts.dialogBackgroundColour = PixelPalette::bgCanvas;
         opts.content.setOwned(new PhoneRemoteDialog(srv));
         opts.componentToCentreAround = parent;
-        opts.useNativeTitleBar = true;
+        opts.useNativeTitleBar = false;
         opts.resizable = false;
         opts.launchAsync();
     }

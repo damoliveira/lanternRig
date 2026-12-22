@@ -135,7 +135,7 @@ public:
         opts.dialogBackgroundColour = PixelPalette::bgCanvas;
         opts.content.setOwned(new WorshipPadDialog(artAssets, state, std::move(onStateChangedCb)));
         opts.componentToCentreAround = parent;
-        opts.useNativeTitleBar = true;
+        opts.useNativeTitleBar = false;
         opts.resizable = false;
         opts.launchAsync();
     }

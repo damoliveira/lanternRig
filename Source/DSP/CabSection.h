@@ -68,6 +68,8 @@ private:
     std::vector<float> builtInBuf;
 
     // Built-in 2x12 Alnico Blue speaker EQ curve (Path A) + warm 2x12 Greenback/Alnico curve (independent Path B)
+    BiquadFilter referenceHp[2], referenceLp[2];
+    BypassCrossfade referenceMix[2];
     BiquadFilter alnicoHpf;
     BiquadFilter alnicoThumpPeak;
     BiquadFilter alnicoBoxDip;

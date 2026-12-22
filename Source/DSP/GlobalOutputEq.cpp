@@ -125,7 +125,7 @@ void GlobalOutputEq::processStereo(float* left, float* right, int numSamples, co
     if (left == nullptr || right == nullptr || numSamples <= 0)
         return;
 
-    const bool active = !state.globalEqBypass.load(std::memory_order_relaxed);
+    const bool active = !state.namReferenceActive.load() && !state.globalEqBypass.load(std::memory_order_relaxed);
     eqBypass.setEngaged(active);
     if (eqBypass.isFullyBypassed())
         return;
@@ -226,6 +226,27 @@ GlobalEqProfileData GlobalOutputEq::getProfileCopy(int profileIdx) const
     return profiles[static_cast<size_t>(std::clamp(profileIdx, 0, 1))];
 }
 
+void GlobalOutputEq::selectNamDevice(const juce::String& device, RigState& state)
+{
+    const juce::ScopedLock lock(calibrationLock);
+    namDevice = device;
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        const auto entry = calibration.find(device + "/" + juce::String(ch));
+        state.namInterfaceDbu[ch].store(entry == calibration.end() ? RigState::noCalibration : entry->second);
+    }
+}
+
+void GlobalOutputEq::setNamCalibration(int channel, float dbu, RigState& state)
+{
+    const juce::ScopedLock lock(calibrationLock);
+    if (channel < 0 || channel > 1 || namDevice.isEmpty()) return;
+    const auto key = namDevice + "/" + juce::String(channel);
+    if (dbu >= -30 && dbu <= 36) calibration[key] = dbu;
+    else { calibration.erase(key); dbu = RigState::noCalibration; }
+    state.namInterfaceDbu[channel].store(dbu);
+}
+
 void GlobalOutputEq::loadFromDisk(RigState& state)
 {
     profiles[0] = makeDefaultPhonesProfile();
@@ -242,6 +263,14 @@ void GlobalOutputEq::loadFromDisk(RigState& state)
         const auto parsed = juce::JSON::parse(settingsFile);
         if (auto* root = parsed.getDynamicObject())
         {
+            const auto entries = root->getProperty("namCalibration");
+            if (auto* list = entries.getArray())
+                for (const auto& entry : *list)
+                {
+                    const auto key = entry.getProperty("device", "").toString();
+                    const float level = float(entry.getProperty("dBu", RigState::noCalibration));
+                    if (key.isNotEmpty() && level >= -30 && level <= 36) calibration[key] = level;
+                }
             if (root->hasProperty("activeProfile"))
                 activeProf = std::clamp(static_cast<int>(root->getProperty("activeProfile")), 0, 1);
             if (root->hasProperty("bypass"))
@@ -330,6 +359,18 @@ void GlobalOutputEq::saveToDisk(const RigState& state) const
     activeRef.lpfHz       = state.globalEqLpfHz.load(std::memory_order_relaxed);
 
     auto* root = new juce::DynamicObject();
+    juce::Array<juce::var> entries;
+    {
+        const juce::ScopedLock lock(calibrationLock);
+        for (const auto& [device, level] : calibration)
+        {
+            auto* entry = new juce::DynamicObject();
+            entry->setProperty("device", device);
+            entry->setProperty("dBu", level);
+            entries.add(juce::var(entry));
+        }
+    }
+    root->setProperty("namCalibration", entries);
     root->setProperty("schemaVersion",      2);
     root->setProperty("activeProfile",      activeIdx);
     root->setProperty("bypass",             state.globalEqBypass.load(std::memory_order_relaxed));

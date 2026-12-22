@@ -1,11 +1,18 @@
 #include "Audio/PresetManager.h"
+#include "Audio/BlockSettings.h"
 #include "Audio/ChainTransition.h"
 #include "DSP/DspUtils.h"
 #include "DSP/PitchSection.h"
 #include "DSP/CabSection.h"
+#include "DSP/AmpSection.h"
+#include "DSP/InputSection.h"
+#include "DSP/GlobalOutputEq.h"
+#include "NAM/get_dsp.h"
+#include <filesystem>
 #include "Audio/CabRouting.h"
 #include "DSP/StereoReverb.h"
 #include "DSP/StereoDelay.h"
+#include "DSP/StereoModulation.h"
 #include "UI/CodexPanel.h"
 #include "UI/BpmField.h"
 #include <cmath>
@@ -22,6 +29,190 @@ void check(bool ok, const char* message)
 {
     if (!ok)
         throw std::runtime_error(message);
+}
+
+// Null the loaded amp against an independent instance of the linked NAM core.
+// Both see identical mono samples at the capture rate, without cab or global EQ.
+void compareNam(const juce::File& file)
+{
+    constexpr int block = 64;
+    constexpr int maxBlock = 4096;
+    auto reference = nam::get_dsp(std::filesystem::path(file.getFullPathName().toWideCharPointer()));
+    check(reference && reference->NumInputChannels() == 1 && reference->NumOutputChannels() == 1,
+          "Expected a mono NAM");
+    double rate = reference->GetExpectedSampleRate();
+    if (rate <= 1000) rate = 48000;
+    reference->SetPrewarmOnReset(true);
+    reference->Reset(rate, maxBlock);
+
+    RigState state;
+    state.ampMode = int(AmpMode::NAM);
+    state.namNormalize = false;
+    state.namEqEnabled = true; // neutral post-EQ must be transparent
+    AmpSection amp;
+    amp.prepare(rate, maxBlock);
+    amp.loadNamFileAsync(file);
+    for (int i = 0; i < 5000 && amp.getNamStatusText().startsWith("Loading:"); ++i)
+        juce::Thread::sleep(2);
+    if (amp.getNamStatusText().startsWith("NAM Error:"))
+        throw std::runtime_error(amp.getNamStatusText().toStdString());
+
+    double signal = 0, residual = 0, peak = 0;
+    for (int b = 0; b < 224; ++b)
+    {
+        std::array<float, block> actual {};
+        std::array<double, block> input {}, output {};
+        // Silence during the intentional amp-switch fade, then a guitar-range multitone.
+        if (b >= 32)
+            for (int i = 0; i < block; ++i)
+            {
+                const double t = (b * block + i) * juce::MathConstants<double>::twoPi / rate;
+                actual[i] = float(0.08 * std::sin(82.41*t) + 0.04 * std::sin(196*t)
+                                + 0.02 * std::sin(659*t) + 0.01 * std::sin(3150*t));
+                input[i] = actual[i];
+            }
+        double* in = input.data();
+        double* out = output.data();
+        reference->process(&in, &out, block);
+        amp.process(actual.data(), block, state);
+        check(amp.isNamCurrentlyActive() && !state.namRateMismatch, "NAM not running natively");
+        if (b < 32) continue;
+        for (int i = 0; i < block; ++i)
+        {
+            const double diff = actual[i] - float(output[i]);
+            signal += output[i] * output[i];
+            residual += diff * diff;
+            peak = std::max(peak, std::abs(diff));
+        }
+    }
+    std::cout << file.getFileName() << " fullRig=" << amp.isFullRigActive()
+              << " peakError=" << peak << " relativeRMS=" << std::sqrt(residual / signal) << std::endl;
+    check(signal > 0 && std::isfinite(signal) && residual < 1.e-10 * signal, "NAM null test failed");
+}
+
+void namProfile(const juce::File& file)
+{
+    RigState s;
+    s.namReference = true;
+    s.namBCalibrated = true;
+    s.namBNormalize = false;
+    s.cabLowCutHz = 112;
+    s.cabHighCutHz = 5325;
+    s.globalEqHpfHz = 80;
+    s.globalEqBypass = false;
+    AssignManager assigns;
+    auto json = PresetManager::toJsonVar(PresetManager::captureFromState("NAM", s, assigns, {}, {}));
+    PresetData p;
+    check(PresetManager::fromJsonVar(json, p) && p.namReference && p.namBCalibrated
+          && !p.namBNormalize && p.cabLowCutHz == 112, "NAM preset overlay");
+    json.getDynamicObject()->removeProperty("namReference");
+    check(PresetManager::fromJsonVar(json, p) && !p.namReference, "Legacy NAM preset");
+
+    GlobalOutputEq eq;
+    eq.prepare(48000, 64);
+    InputSection input;
+    input.prepare(48000, 64);
+    auto cab = std::make_unique<CabSection>();
+    cab->prepare(48000, 64);
+    s.cabEnabled = true;
+    s.cabUseCustomIr = false;
+    const auto measure = [&](bool enabled)
+    {
+        s.namReferenceActive = enabled;
+        double energy = 0;
+        for (int b = 0; b < 375; ++b)
+        {
+            std::array<float,64> x {};
+            for (int i = 0; i < 64; ++i)
+                x[i] = 0.05f * std::sin(float(juce::MathConstants<double>::twoPi * 82 * (b*64+i) / 48000));
+            input.processInputConditioning(x.data(), 64, s);
+            cab->processSlot(false, x.data(), 64, s);
+            auto right = x;
+            eq.processStereo(x.data(), right.data(), 64, s);
+            if (b >= 125) for (float sample : x) energy += sample * sample;
+        }
+        return energy;
+    };
+    const double before = measure(false), after = measure(true), restored = measure(false);
+    std::cout << "82 Hz filter change (dB): " << 10*std::log10(after/before) << std::endl;
+    check(after > 9*before && std::abs(restored/before - 1) < 0.002 && s.cabLowCutHz == 112
+          && s.hpf80Enabled && !s.globalEqBypass, "Reference filter restoration");
+
+    juce::TemporaryFile config(".json");
+    eq.setSettingsFile(config.getFile());
+    eq.selectNamDevice("test", s);
+    eq.setNamCalibration(0, 12.f, s);
+    eq.saveToDisk(s);
+    GlobalOutputEq copy;
+    copy.setSettingsFile(config.getFile());
+    copy.loadFromDisk(s);
+    copy.selectNamDevice("other", s);
+    check(s.namInputReference() == RigState::noCalibration, "Calibration leaked to another device");
+    copy.selectNamDevice("test", s);
+    check(s.namInputReference() == 12 && s.namInterfaceDbu[1] == RigState::noCalibration, "Device calibration");
+
+    juce::TemporaryFile fixture(".nam");
+    check(fixture.getFile().replaceWithText(R"({"version":"0.5.4","architecture":"Linear","sample_rate":48000,
+          "metadata":{"input_level_dbu":6,"output_level_dbu":9,"loudness":-24,"gear_type":"amp"},
+          "config":{"receptive_field":1,"bias":false},"weights":[1.0]})"), "NAM fixture");
+    auto load = [](AmpSection& amp, const juce::File& model, double rate)
+    {
+        amp.prepare(rate, 128);
+        amp.loadNamFileAsync(model);
+        for (int i = 0; i < 3000 && amp.getNamStatusText().startsWith("Loading:"); ++i)
+            juce::Thread::sleep(2);
+        if (!amp.captureInfo().rate) throw std::runtime_error(amp.getNamStatusText().toStdString());
+    };
+    s.ampMode = int(AmpMode::NAM);
+    AmpSection amp;
+    load(amp, fixture.getFile(), 48000);
+    auto gain = [&](bool pedal)
+    {
+        std::array<float,64> x {};
+        for (int b = 0; b < 60; ++b)
+        {
+            x.fill(0.05f);
+            if (pedal) amp.processOd(x.data(), 64, s, 0, true);
+            else amp.process(x.data(), 64, s);
+        }
+        return juce::Decibels::gainToDecibels(x.back()/0.05f);
+    };
+    s.namNormalize = false;
+    check(std::abs(gain(false)-6) < .02f, "Input calibration gain");
+    s.namCalibrated = true;
+    check(std::abs(gain(false)-3) < .02f, "Calibrated return");
+    s.namNormalize = true;
+    s.namCalibrated = false;
+    check(std::abs(gain(false)-12) < .02f, "Normalized return");
+    s.namReferenceActive = true;
+    s.namBass = 1.f;
+    check(std::abs(gain(false)-6) < .02f, "Reference overrides normalization and EQ");
+    check(std::abs(gain(true)-3) < .02f, "Pedal return");
+
+    for (double rate : {44100., 96000.})
+    {
+        auto render = [&](int block)
+        {
+            AmpSection other;
+            load(other, file, rate);
+            std::vector<float> x(16384);
+            for (int i = 0; i < int(x.size()); ++i)
+                x[i] = float(0.1 * std::sin(i * 2 * juce::MathConstants<double>::pi * 220 / rate));
+            for (int i = 0; i < int(x.size()); i += block)
+                other.process(x.data()+i, std::min(block, int(x.size())-i), s);
+            check(s.namRateMismatch, "Missing rate conversion");
+            return x;
+        };
+        const auto x = render(64), y = render(113);
+        double error = 0, energy = 0;
+        for (size_t i = 2048; i < x.size(); ++i)
+        {
+            error += (x[i]-y[i])*(x[i]-y[i]);
+            energy += x[i]*x[i];
+        }
+        std::cout << rate << " Hz block relative RMS: " << std::sqrt(error/energy) << std::endl;
+        check(energy > 0 && error < 1.e-6 * energy, "NAM rate conversion block dependence");
+    }
 }
 
 void cab()
@@ -232,6 +423,93 @@ void pog()
 void presets()
 {
     {
+        RigState src, dst;
+        src.shimmer.pitchB = 7;
+        src.codex.width = 1.32f;
+        src.delaySync = true;
+        src.delayTimeBMs = 612;
+        src.modSubdiv = 4;
+        dst.bpm = 117;
+        dst.reverb2Freeze = true;
+        using N = ChainNodeType;
+        src.bbGain = .77f;
+        src.ts8Level = .32f;
+        src.ampGain = .63f;
+        dst.ampBEnabled = false;
+        check(blockSettings::apply(dst, N::Ts8, blockSettings::capture(src, N::Bb))
+              && dst.od2Model == int(OdModel::Bb) && dst.od2BbGain == .77f && !dst.ts8Enabled, "BB to OD2");
+        check(blockSettings::apply(dst, N::Bb, blockSettings::capture(src, N::Ts8))
+              && dst.od1Ts8Level == .32f && dst.bbGain == .5f, "TS8 to OD1");
+        check(blockSettings::apply(dst, N::AmpB, blockSettings::capture(src, N::AmpA))
+              && dst.ampBGain == .63f && !dst.ampBEnabled, "Amp A to B");
+        src.cabUseCustomIr = false;
+        src.cabOutputDb = -3;
+        check(blockSettings::apply(dst, N::CabB, blockSettings::capture(src, N::CabA))
+              && !dst.cabUseCustomIrB && dst.cabBOutputDb == -3, "Built-in cab");
+        src.cabUseCustomIr = true;
+        src.ampMode = int(AmpMode::NAM);
+        src.namInputDb = 6;
+        src.od1Model = int(OdModel::Nam);
+        src.odNam[0].outputDb = -4;
+        for (const auto node : {N::CabA, N::AmpA, N::Bb})
+        {
+            const auto target = node == N::CabA ? N::CabB : node == N::AmpA ? N::AmpB : N::Ts8;
+            const auto dir = AssetLibrary::getDirectoryForType(blockSettings::assetType(node));
+            const auto name = juce::Uuid().toString() + (node == N::CabA ? ".wav" : ".nam");
+            const auto file = dir.getChildFile(name);
+            const auto moved = dir.getChildFile("moved-" + juce::Uuid().toString()).getChildFile(name);
+            auto data = blockSettings::capture(src, node);
+            juce::File resolved;
+            check(dir.createDirectory().wasOk() && file.replaceWithText("fixture")
+                  && blockSettings::attachAsset(node, data, file), "Attach favorite file");
+            data = juce::JSON::parse(juce::JSON::toString(data));
+            const auto before = juce::JSON::toString(blockSettings::capture(dst, target));
+            check(file.replaceWithText("changed") && !blockSettings::apply(dst, target, data, false, &resolved)
+                  && file.deleteFile() && !blockSettings::apply(dst, target, data, false, &resolved)
+                  && before == juce::JSON::toString(blockSettings::capture(dst, target)), "Missing or changed asset");
+            check(moved.getParentDirectory().createDirectory().wasOk() && moved.replaceWithText("fixture")
+                  && blockSettings::apply(dst, target, data, false, &resolved) && resolved == moved, "Moved favorite file");
+            moved.deleteFile();
+            moved.getParentDirectory().deleteFile();
+        }
+        check(dst.cabUseCustomIrB && dst.namBInputDb == 6 && dst.odNam[1].outputDb == -4, "Favorite slots");
+        src.pogDetune = 13;
+        src.whammyMode = 4;
+        src.octaveTone = .73f;
+        dst.whammyMidiCc = 22;
+        dst.octaveEnabled = true;
+        auto fxData = [&](int mode)
+        {
+            return juce::JSON::parse(juce::JSON::toString(blockSettings::capture(src, N::Pog, mode)));
+        };
+        check(blockSettings::apply(dst, N::Pog, fxData(0)) && dst.pogEnabled && !dst.octaveEnabled
+              && dst.pogDetune == 13, "POG favorite");
+        check(blockSettings::apply(dst, N::Pog, fxData(1)) && dst.whammyEnabled && !dst.pogEnabled
+              && dst.whammyMode == 4 && dst.whammyMidiCc == 22, "Whammy favorite and MIDI");
+        dst.whammyEnabled = false;
+        check(blockSettings::apply(dst, N::Pog, fxData(2)) && !dst.octaveEnabled && dst.fxMode == 2
+              && dst.octaveTone == .73f && dst.pogDetune == 13, "Octave favorite while bypassed");
+        auto brokenFx = fxData(1);
+        brokenFx.getDynamicObject()->setProperty("Interval", 7);
+        check(!blockSettings::apply(dst, N::Pog, brokenFx) && dst.fxMode == 2
+              && !blockSettings::apply(dst, N::Pog, fxData(1), true)
+              && !blockSettings::apply(dst, N::Whammy, fxData(0))
+              && blockSettings::apply(dst, N::Whammy, fxData(1)) && dst.fxMode == 2, "Legacy FX isolation");
+        for (auto node : {N::Delay, N::Mod, N::Reverb, N::Gate, N::Wah, N::Comp, N::SoloBoost})
+        {
+            auto data = juce::JSON::parse(juce::JSON::toString(blockSettings::capture(src,node)));
+            auto target = node == N::Delay ? N::Delay2 : node == N::Mod ? N::Mod2 : node == N::Reverb ? N::Reverb2 : node;
+            check(blockSettings::apply(dst,target,data), "Block settings JSON");
+        }
+        check(dst.shimmer2.pitchB == 7 && dst.codex2.width == 1.32f && dst.delay2Sync
+              && dst.delay2TimeBMs == 612 && dst.mod2Subdiv == 4 && dst.bpm == 117
+              && dst.reverb2Freeze && !dst.delay2Enabled, "Block isolation");
+        auto bad = blockSettings::capture(src,N::Delay);
+        bad.getDynamicObject()->setProperty("Feedback", 2);
+        check(!blockSettings::apply(dst,N::Delay,bad) && !dst.delaySync
+              && !blockSettings::apply(dst,N::Mod,bad), "Invalid block data");
+    }
+    {
         RigState original, restored;
         AssignManager assigns;
         original.od1Model = int(OdModel::Nam);
@@ -265,6 +543,19 @@ void presets()
     } temp;
     check(temp.root.createDirectory().wasOk(), "temp directory");
     PresetManager library(temp.root.getChildFile("legacy"), temp.root.getChildFile("library"));
+    check(library.isFactoryBank(0) && library.isFactoryBank(1)
+          && !library.deleteBank(0) && !library.deleteBank(1), "protect factory banks");
+    const auto edited = library.getPatch(0, 0)->file;
+    const auto editedJson = edited.loadFileAsString() + "  ";
+    const auto missing = library.getPatch(0, 1)->file;
+    const auto gospel = library.getPatch(1, 0)->file;
+    check(edited.replaceWithText(editedJson) && missing.deleteFile() && gospel.deleteFile(), "stage recovery");
+    check(library.restoreMissingPresets(PresetManager::FactoryBank::Worship) == 1
+          && missing.existsAsFile() && !gospel.exists() && edited.loadFileAsString() == editedJson,
+          "restore Worship alone without overwriting edits");
+    check(library.restoreMissingPresets(PresetManager::FactoryBank::Gospel) == 1
+          && gospel.existsAsFile() && library.getBanks()[1].patches.size() == 2
+          && library.restoreMissingPresets(PresetManager::FactoryBank::Gospel) == 0, "restore Gospel once");
     const int bank = library.createBank("Test");
     check(bank >= 0 && library.getBanks().at(static_cast<size_t>(bank)).name == "Test", "create bank");
     check(library.createBlankPatch(bank, "A"), "create A");
@@ -798,6 +1089,10 @@ void delayTiming()
     state.delaySubdivB = int(DelaySubdivision::Quarter);
     state.delay2Sync = true;
     state.delay2TimeBMs = 731;
+    state.modSync = true;
+    state.modSubdiv = int(ModSubdivision::Sixteenth);
+    state.mod2RateHz = 2.75f;
+    state.mod2Mode = int(ModMode::MicroPitch);
     AssignManager assigns;
     const auto patch = PresetManager::captureFromState("Tempo", state, assigns, {}, {});
     PresetData decoded;
@@ -814,6 +1109,9 @@ void delayTiming()
           "delay scene read");
     RigState recalled;
     SceneSnapshot::applyToStateGapless(scene, recalled);
+    check(recalled.modSync && !recalled.mod2Sync && recalled.mod2RateHz == 2.75f
+          && recalled.mod2Mode == int(ModMode::MicroPitch)
+          && recalled.modSubdiv == int(ModSubdivision::Sixteenth), "independent modulation timing");
     check(!recalled.delaySync && recalled.delay2Sync && recalled.delayTimeAMs == 91
           && recalled.delayTimeBMs == 137 && recalled.delay2TimeBMs == 731, "independent delay timing");
     for (auto mode : { DelayMode::DualStereo, DelayMode::Digital, DelayMode::PingPong })
@@ -845,9 +1143,46 @@ void delayTiming()
     }
 }
 
+// Exercise the actual stereo paths. Only synced models should respond to a BPM change.
+template<class Effect>
+void verifyBpmResponse(int models)
+{
+    for (bool second : { false, true })
+    for (int mode = 0; mode < models; ++mode)
+    for (bool sync : { false, true })
+    {
+        auto render = [=](float bpm)
+        {
+            RigState s;
+            s.bpm = bpm;
+            (second ? s.mod2Enabled : s.modEnabled) = true;
+            (second ? s.delay2Enabled : s.delayEnabled) = true;
+            (second ? s.mod2Mode : s.modMode) = mode;
+            (second ? s.delay2Mode : s.delayMode) = mode;
+            (second ? s.mod2Sync : s.modSync) = sync;
+            (second ? s.delay2Sync : s.delaySync) = sync;
+            (second ? s.delay2Subdiv : s.delaySubdiv) = int(DelaySubdivision::Eighth);
+            Effect effect(second);
+            effect.prepare(48000, 128);
+            std::vector<float> l(48000), r(48000);
+            for (int i = 0; i < 48000; ++i)
+                l[i] = r[i] = 0.15f * std::sin(0.0341f * i);
+            for (int i = 0; i < 48000; i += 128)
+                effect.processStereo(l.data() + i, r.data() + i, 128, s);
+            return l;
+        };
+        const auto a = render(100), b = render(150);
+        double diff = 0;
+        for (size_t i = 0; i < a.size(); ++i) diff += std::abs(a[i] - b[i]);
+        check(sync ? diff > 0.01 : diff == 0, "global BPM response");
+    }
+}
+
 void testDsp()
 {
     delayTiming();
+    verifyBpmResponse<StereoModulation>(5);
+    verifyBpmResponse<StereoDelay>(int(DelayMode::Count));
     for (double rate : { 44100.0, 48000.0, 96000.0 })
     {
         BrickwallSafetyLimiter limiter;
@@ -874,6 +1209,23 @@ int main(int argc, char** argv)
 {
     try
     {
+        if (argc == 3 && juce::String(argv[1]) == "nam-profile")
+        {
+            namProfile(juce::File(argv[2]));
+            return 0;
+        }
+        if (argc == 3 && juce::String(argv[1]) == "nam")
+        {
+            const auto path = juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]);
+            if (path.isDirectory())
+            {
+                const auto files = path.findChildFiles(juce::File::findFiles, true, "*.nam");
+                check(!files.isEmpty(), "No NAM files");
+                for (const auto& file : files) compareNam(file);
+            }
+            else compareNam(path);
+            return 0;
+        }
         if (argc == 3 && juce::String(argv[1]) == "preview-codex")
         {
             juce::ScopedJuceInitialiser_GUI gui;

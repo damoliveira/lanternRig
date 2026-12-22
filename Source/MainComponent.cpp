@@ -675,6 +675,7 @@ void MidiLearnOverlay::mouseDown(const juce::MouseEvent& e)
 MainComponent::MainComponent()
     : audioEngine(rigState)
 {
+    juce::LookAndFeel::setDefaultLookAndFeel(&pixelLnf);
     setLookAndFeel(&pixelLnf);
     setWantsKeyboardFocus(true);
 
@@ -1603,12 +1604,13 @@ MainComponent::MainComponent()
     namEqButton.onClick = [this] { rigState.namEqEnabled.store(namEqButton.getToggleState(), std::memory_order_relaxed); };
     addAndMakeVisible(namEqButton);
 
-    namNormButton.setWantsKeyboardFocus(false);
-    namNormButton.setToggleState(true, juce::dontSendNotification);
-    namNormButton.setColour(juce::ToggleButton::tickColourId, PixelPalette::ampTubeAmber);
-    namNormButton.setTooltip("Apply NAM loudness metadata normalization");
-    namNormButton.onClick = [this] { rigState.namNormalize.store(namNormButton.getToggleState(), std::memory_order_relaxed); };
-    addAndMakeVisible(namNormButton);
+    namSetupButton.setWantsKeyboardFocus(false);
+    namSetupButton.onClick = [this]
+    {
+        NamSetup::show(*this, audioEngine, rigState, 0, [this] { syncUiFromRigState(); markPatchDirty(); });
+    };
+    addAndMakeVisible(namSetupButton);
+
 
     configureRotary(namInSlider, namInLabel, "IN", -18.0, 18.0, 0.0, " dB", 1, PixelPalette::ampCrimson,
                     [this](float v) { rigState.namInputDb.store(v, std::memory_order_relaxed); });
@@ -1761,13 +1763,11 @@ MainComponent::MainComponent()
     };
     addAndMakeVisible(modModeBox);
 
-    modSyncButton.setWantsKeyboardFocus(false);
-    modSyncButton.setTooltip("Modulation LFO Rate: FREE Hz or BPM SYNC locked to Tap Tempo");
     modSyncButton.onClick = [this]
     {
-        const bool next = !rigState.modSync.load(std::memory_order_relaxed);
-        rigState.modSync.store(next, std::memory_order_relaxed);
+        rigState.modSync.store(modSyncButton.getToggleState());
         updateModSyncVisibility();
+        markPatchDirty();
     };
     addAndMakeVisible(modSyncButton);
 
@@ -1782,6 +1782,7 @@ MainComponent::MainComponent()
     modSubdivBox.onChange = [this]
     {
         rigState.modSubdiv.store(std::clamp(modSubdivBox.getSelectedId() - 1, 0, 4), std::memory_order_relaxed);
+        markPatchDirty();
     };
     addAndMakeVisible(modSubdivBox);
 
@@ -1854,9 +1855,6 @@ MainComponent::MainComponent()
     };
     addAndMakeVisible(delaySubdivBBox);
 
-    delaySyncButton.setClickingTogglesState(true);
-    delaySyncButton.setColour(juce::TextButton::buttonOnColourId, PixelPalette::emeraldMint);
-    delaySyncButton.setColour(juce::TextButton::textColourOnId, PixelPalette::textDarkInk);
     delaySyncButton.onClick = [this]
     {
         rigState.delaySync.store(delaySyncButton.getToggleState());
@@ -2239,6 +2237,7 @@ MainComponent::~MainComponent()
         webRemote->stopServer();
     activeFileChooser.reset();
     audioEngine.shutdownAudio();
+    juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
     setLookAndFeel(nullptr);
 }
 
@@ -3073,7 +3072,7 @@ void MainComponent::setAllInOneBoardVisible(bool show)
 
         &ampEnableButton, &ampFaceplateBtn,
         &ampTabNam, &ampTabAc30, &ampTabFender, &ampTabMarshall, &ampTabFusion,
-        &namFileBox, &namBrowseButton, &namRefreshButton, &namStatusLabel, &namSrBadgeLabel, &namEqButton, &namNormButton,
+        &namFileBox, &namBrowseButton, &namRefreshButton, &namStatusLabel, &namSrBadgeLabel, &namEqButton, &namSetupButton,
         &namInSlider, &namOutSlider, &namBassSlider, &namMidSlider, &namTrebleSlider,
         &namInLabel, &namOutLabel, &namBassLabel, &namMidLabel, &namTrebleLabel,
         &ampBrightButton, &ampFusionVoiceButton, &ampFusionPabButton,
@@ -3179,7 +3178,7 @@ void MainComponent::syncUiFromRigState()
 {
     // Input & Gate & Parallel Comp
     inputGainSlider.setValue(rigState.inputGainDb.load(std::memory_order_relaxed), juce::dontSendNotification);
-    hpf80Button.setToggleState(rigState.hpf80Enabled.load(std::memory_order_relaxed), juce::dontSendNotification);
+    hpf80Button.setToggleState(!rigState.namReferenceActive.load() && rigState.hpf80Enabled.load(std::memory_order_relaxed), juce::dontSendNotification);
     gateEnableButton.setToggleState(rigState.gateEnabled.load(std::memory_order_relaxed), juce::dontSendNotification);
     gateThreshSlider.setValue(rigState.gateThresholdDb.load(std::memory_order_relaxed), juce::dontSendNotification);
     gateHoldSlider.setValue(rigState.gateHoldMs.load(std::memory_order_relaxed), juce::dontSendNotification);
@@ -3241,8 +3240,11 @@ void MainComponent::syncUiFromRigState()
     ampEnableButton.setToggleState(rigState.ampEnabled.load(std::memory_order_relaxed), juce::dontSendNotification);
     namInSlider.setValue(rigState.namInputDb.load(std::memory_order_relaxed), juce::dontSendNotification);
     namOutSlider.setValue(rigState.namOutputDb.load(std::memory_order_relaxed), juce::dontSendNotification);
-    namEqButton.setToggleState(rigState.namEqEnabled.load(std::memory_order_relaxed), juce::dontSendNotification);
-    namNormButton.setToggleState(rigState.namNormalize.load(std::memory_order_relaxed), juce::dontSendNotification);
+    namEqButton.setToggleState(!rigState.namReference.load() && rigState.namEqEnabled.load(std::memory_order_relaxed), juce::dontSendNotification);
+    namSetupButton.setButtonText(rigState.namReference.load() ? "REF" : "SETUP");
+    namEqButton.setEnabled(!rigState.namReference.load());
+    for (auto* slider : { &namBassSlider, &namMidSlider, &namTrebleSlider })
+        slider->setEnabled(!rigState.namReference.load());
     namBassSlider.setValue(rigState.namBass.load(std::memory_order_relaxed) * 24.0 - 12.0, juce::dontSendNotification);
     namMidSlider.setValue(rigState.namMid.load(std::memory_order_relaxed) * 24.0 - 12.0, juce::dontSendNotification);
     namTrebleSlider.setValue(rigState.namTreble.load(std::memory_order_relaxed) * 24.0 - 12.0, juce::dontSendNotification);
@@ -3261,8 +3263,8 @@ void MainComponent::syncUiFromRigState()
     // Cab A
     refreshIrFileList();
     updateCabBypassButtonVisual();
-    cabLowCutSlider.setValue(rigState.cabLowCutHz.load(std::memory_order_relaxed), juce::dontSendNotification);
-    cabHighCutSlider.setValue(rigState.cabHighCutHz.load(std::memory_order_relaxed), juce::dontSendNotification);
+    cabLowCutSlider.setValue(rigState.namReferenceActive.load() ? 45.f : rigState.cabLowCutHz.load(std::memory_order_relaxed), juce::dontSendNotification);
+    cabHighCutSlider.setValue(rigState.namReferenceActive.load() ? 12000.f : rigState.cabHighCutHz.load(std::memory_order_relaxed), juce::dontSendNotification);
     cabLevelSlider.setValue(rigState.cabOutputDb.load(std::memory_order_relaxed), juce::dontSendNotification);
 
     // Stereo Modulation
@@ -3903,38 +3905,14 @@ void MainComponent::updateModSyncVisibility()
         return;
 
     const bool isMicroPitch = (rigState.modMode.load(std::memory_order_relaxed) == static_cast<int>(ModMode::MicroPitch));
-    const bool synced = !isMicroPitch && rigState.modSync.load(std::memory_order_relaxed);
-
-    if (isMicroPitch)
-    {
-        modSyncButton.setButtonText("H3000");
-        modSyncButton.setEnabled(false);
-        modSyncButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF1F2D4A));
-        modSyncButton.setColour(juce::TextButton::textColourOffId, PixelPalette::modCyan);
-
-        modRateSlider.setVisible(true);
-        modSubdivBox.setVisible(false);
-        modRateLabel.setText("SPREAD", juce::dontSendNotification);
-        modDepthLabel.setText("DETUNE", juce::dontSendNotification);
-        modRateSlider.setTooltip("MicroPitch Stereo Micro-Delay Spread (4 ms .. 25 ms asymmetric L/R offset)");
-        modDepthSlider.setTooltip("MicroPitch Detune Amount (±2 cents .. ±25 cents; sweet spot ~30% = ±9 cents)");
-    }
-    else
-    {
-        modSyncButton.setEnabled(true);
-        modSyncButton.setButtonText(synced ? "SYNC" : "FREE");
-        modSyncButton.setColour(juce::TextButton::buttonColourId,
-                                synced ? PixelPalette::modMagenta.darker(0.15f) : juce::Colour(0xFF12261F));
-        modSyncButton.setColour(juce::TextButton::textColourOffId,
-                                synced ? juce::Colours::white : PixelPalette::modCyan);
-
-        modRateSlider.setVisible(!synced);
-        modSubdivBox.setVisible(synced);
-        modRateLabel.setText(synced ? "SUBDIV" : "RATE", juce::dontSendNotification);
-        modDepthLabel.setText("DEPTH", juce::dontSendNotification);
-        modRateSlider.setTooltip("Modulation LFO Rate (0.15 Hz .. 8.0 Hz)");
-        modDepthSlider.setTooltip("Modulation Depth (0% .. 100%)");
-    }
+    const bool synced = rigState.modSync.load();
+    modSyncButton.setToggleState(synced, juce::dontSendNotification);
+    modRateSlider.setVisible(!synced);
+    modSubdivBox.setVisible(synced);
+    modRateLabel.setText(synced ? "SUBDIV" : (isMicroPitch ? "SPREAD" : "RATE"), juce::dontSendNotification);
+    modDepthLabel.setText(isMicroPitch ? "DETUNE" : "DEPTH", juce::dontSendNotification);
+    modRateSlider.setTooltip(isMicroPitch ? "Stereo spread (4 to 25 ms)" : "Modulation rate (0.15 to 8 Hz)");
+    modDepthSlider.setTooltip(isMicroPitch ? "Detune amount" : "Modulation depth");
 }
 
 void MainComponent::updateStageHudVisuals()
@@ -3947,14 +3925,24 @@ void MainComponent::updateStageHudVisuals()
                        padOn ? PixelPalette::outlineDark : PixelPalette::padGold);
 
     const int  prof   = std::clamp(rigState.globalEqProfile.load(std::memory_order_relaxed), 0, 1);
-    const bool eqByp  = rigState.globalEqBypass.load(std::memory_order_relaxed);
+    const bool ref = rigState.namReferenceActive.load();
+    if (!chainEditorMode && hpf80Button.isEnabled() == ref)
+    {
+        hpf80Button.setEnabled(!ref);
+        hpf80Button.setToggleState(!ref && rigState.hpf80Enabled.load(), juce::dontSendNotification);
+        cabLowCutSlider.setEnabled(!ref);
+        cabHighCutSlider.setEnabled(!ref);
+        cabLowCutSlider.setValue(ref ? 45.f : rigState.cabLowCutHz.load(), juce::dontSendNotification);
+        cabHighCutSlider.setValue(ref ? 12000.f : rigState.cabHighCutHz.load(), juce::dontSendNotification);
+    }
+    const bool eqByp  = ref || rigState.globalEqBypass.load(std::memory_order_relaxed);
     setButtonIfChanged(outProfileButton,
                        prof == 0 ? "PHONES" : "PA/FOH",
                        prof == 0 ? juce::Colour(0xFF0C4A6E) : juce::Colour(0xFF78350F),
                        prof == 0 ? PixelPalette::inputCyan : PixelPalette::textGold);
 
     setButtonIfChanged(globalEqButton,
-                       "EQ",
+                       ref ? "REF" : "EQ",
                        eqByp ? juce::Colour(0xFF25283B) : juce::Colour(0xFF142A22),
                        eqByp ? PixelPalette::textMuted : PixelPalette::textGold);
 }
@@ -4047,7 +4035,7 @@ void MainComponent::toggleStudioDeckWindow()
                 : DocumentWindow(title, PixelPalette::bgCanvas, DocumentWindow::closeButton | DocumentWindow::minimiseButton),
                   onCloseCb(std::move(onClose))
             {
-                setUsingNativeTitleBar(true);
+                setUsingNativeTitleBar(false);
             }
             void closeButtonPressed() override
             {
@@ -4183,7 +4171,7 @@ void MainComponent::updateAmpModeVisibility()
     namStatusLabel.setVisible(isNam);
     namSrBadgeLabel.setVisible(isNam);
     namEqButton.setVisible(isNam);
-    namNormButton.setVisible(isNam);
+    namSetupButton.setVisible(isNam);
     namInSlider.setVisible(isNam);
     namInLabel.setVisible(isNam);
     namOutSlider.setVisible(isNam);
@@ -5079,7 +5067,7 @@ void MainComponent::resized()
     namFileBox.setBounds(namFileRow);
 
     auto namMetaRow = namArea.removeFromTop(19);
-    namNormButton.setBounds(namMetaRow.removeFromRight(56));
+    namSetupButton.setBounds(namMetaRow.removeFromRight(56));
     namEqButton.setBounds(namMetaRow.removeFromRight(44));
     namMetaRow.removeFromRight(3);
     namSrBadgeLabel.setBounds(namMetaRow.removeFromRight(62).reduced(0, 1));
@@ -5154,7 +5142,7 @@ void MainComponent::resized()
     modArea.removeFromTop(4);
 
     auto modSelRow = modArea.removeFromTop(22);
-    modSyncButton.setBounds(modSelRow.removeFromRight(48));
+    modSyncButton.setBounds(modSelRow.removeFromRight(102));
     modSelRow.removeFromRight(3);
     modModeBox.setBounds(modSelRow);
     modArea.removeFromTop(4);
@@ -5177,7 +5165,7 @@ void MainComponent::resized()
     delArea.removeFromTop(3);
 
     auto delSelectors = delArea.removeFromTop(22);
-    delaySyncButton.setBounds(delSelectors.removeFromRight(78));
+    delaySyncButton.setBounds(delSelectors.removeFromRight(102));
     delSelectors.removeFromRight(4);
     delayModeBox.setBounds(delSelectors);
     delArea.removeFromTop(3);
