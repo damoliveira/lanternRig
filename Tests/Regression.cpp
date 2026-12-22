@@ -5,7 +5,9 @@
 #include "DSP/CabSection.h"
 #include "Audio/CabRouting.h"
 #include "DSP/StereoReverb.h"
+#include "DSP/StereoDelay.h"
 #include "UI/CodexPanel.h"
+#include "UI/BpmField.h"
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -259,6 +261,15 @@ void presets()
 
 void topology()
 {
+    ChainTopology migrated;
+    check(ChainTopology::fromJsonVar(juce::JSON::parse(R"({"preSplit":["gate","transpose","pog"]})"), migrated)
+          && migrated.totalNodeCount() == 2 && migrated.contains(ChainNodeType::Gate)
+          && migrated.contains(ChainNodeType::Pog), "legacy capo removal");
+    std::vector<AssignSlot> slots;
+    AssignManager::assignSlotsFromJson(juce::JSON::parse(
+        R"([{"target":"TransposeSemitones"},{"target":"SoloBoostDb"}])"), slots);
+    check(slots.size() == 1 && slots.front().target == RigParamId::SoloBoostDb, "legacy capo assignment");
+
     SignalChainGraph graph;
     ChainTopology result = graph.getCurrentTopology();
     check(!graph.fetchForAudioThread(result), "unexpected initial publication");
@@ -353,6 +364,27 @@ void transitions()
 void codexControls()
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    RigState tempo;
+    BpmField bpm(tempo);
+    bpm.setBounds(0, 0, 90, 24);
+    bpm.onApply = [&tempo](float value) { tempo.bpm.store(value); };
+    for (int value : { 40, 123, 240, 241, 39 })
+    {
+        const auto before = tempo.bpm.load();
+        bpm.showEditor();
+        auto* editor = bpm.getCurrentTextEditor();
+        check(editor != nullptr, "BPM editor");
+        editor->setText(juce::String(value), false);
+        bpm.refresh();
+        check(editor->getText() == juce::String(value), "pulse overwrote BPM");
+        bpm.hideEditor(false);
+        const int expected = value >= 40 && value <= 240 ? value : juce::roundToInt(before);
+        check(tempo.bpm == expected && bpm.getText() == juce::String(expected) + " BPM", "BPM range");
+    }
+    bpm.showEditor();
+    bpm.getCurrentTextEditor()->setText("110", false);
+    bpm.hideEditor(true);
+    check(tempo.bpm == 240 && bpm.getText() == "240 BPM", "BPM cancellation");
     juce::ScopedNoDenormals noDenormals;
     RigState s;
     loadCodexGlory(s, false);
@@ -499,6 +531,38 @@ void renderCodex(const juce::File& source, const juce::File& destination)
 }
 
 // A floating-point amp/cab signal may exceed unity before master volume.
+void supernovaTail()
+{
+    RigState state;
+    state.reverbEnabled = true;
+    state.reverbMode = static_cast<int>(ReverbMode::Supernova);
+    state.reverbDecay = 0.55f;
+    state.reverbMix = 0.30f;
+    state.reverbShimmer = 0.25f;
+    StereoReverb effect;
+    constexpr int rate = 48000, block = 96;
+    effect.prepare(rate, block);
+    std::array<float, block> left {}, right {};
+    double sum[3] {};
+    for (int pos = 0; pos < rate * 3; pos += block)
+    {
+        for (int i = 0; i < block; ++i)
+        {
+            const double t = double(pos + i) / rate;
+            const double phase = juce::MathConstants<double>::twoPi * t;
+            left[i] = right[i] = t < 1.0 ? float(0.1 * std::exp(-3 * t)
+                * (std::sin(110 * phase) + std::sin(164.81 * phase) + std::sin(277.18 * phase))) : 0.0f;
+        }
+        effect.processStereo(left.data(), right.data(), block, state);
+        for (int i = 0; i < block; ++i)
+            sum[pos / rate] += 0.5 * (left[i] * left[i] + right[i] * right[i]);
+    }
+    for (double energy : sum)
+        std::cout << "Supernova RMS dBFS " << 10 * std::log10(energy / rate) << std::endl;
+    check(sum[1] > 0.002 * sum[0] && sum[1] < 0.05 * sum[0], "Supernova tail balance");
+    check(sum[2] > 0.02 * sum[1] && sum[2] < 0.5 * sum[1], "Supernova sustain");
+}
+
 void supernovaDryPath()
 {
     RigState state;
@@ -526,9 +590,133 @@ void supernovaDryPath()
     }
 }
 
+void shimmerVoices()
+{
+    RigState state;
+    state.shimmer.set({ 12, 19, 0.32f, 0.65f, 0.75f });
+    state.shimmer2.set({ -12, 7, 0.1f, 0.25f, 0.3f });
+    SceneSnapshot scene;
+    check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(state, "Shimmer", CtrlColor::Gold).toJsonVar(), scene),
+          "Shimmer scene read");
+    RigState restored;
+    SceneSnapshot::applyToStateGapless(scene, restored);
+    check(restored.shimmer.balance == 0.32f && restored.shimmer2.pitchA == -12
+          && restored.shimmer2.pitchB == 7 && restored.shimmer.colour == 0.75f, "Shimmer scene recall");
+    AssignManager assigns;
+    const auto patch = PresetManager::captureFromState("Shimmer", state, assigns, {}, {});
+    PresetData copy;
+    check(PresetManager::fromJsonVar(PresetManager::toJsonVar(patch), copy)
+          && copy.shimmer.regen == 0.65f && copy.shimmer2.colour == 0.3f, "Shimmer preset recall");
+
+    state.reverbEnabled = true;
+    state.reverbMode = static_cast<int>(ReverbMode::Shimmer);
+    state.reverbMix = 1.0f;
+    state.reverbShimmer = 1.0f;
+    state.reverbMod = 0.0f;
+    state.shimmer.regen = 0.0f;
+    for (int voice = 0; voice < 2; ++voice)
+    {
+        state.shimmer.balance = float(voice);
+        StereoReverb effect;
+        effect.prepare(48000, 240);
+        double real[2] {}, imag[2] {};
+        for (int pos = 0; pos < 96000; pos += 240)
+        {
+            std::array<float, 240> left {}, right {};
+            for (int i = 0; i < 240; ++i)
+                left[i] = right[i] = 0.1f * std::sin(juce::MathConstants<double>::twoPi * 220 * (pos + i) / 48000);
+            effect.processStereo(left.data(), right.data(), 240, state);
+            if (pos < 48000) continue;
+            for (int k = 0; k < 2; ++k)
+            {
+                const double hz = k == 0 ? 440.0 : 220.0 * std::exp2(19.0 / 12.0);
+                for (int i = 0; i < 240; ++i)
+                {
+                    const double phase = juce::MathConstants<double>::twoPi * hz * (pos + i) / 48000;
+                    real[k] += left[i] * std::cos(phase);
+                    imag[k] += left[i] * std::sin(phase);
+                }
+            }
+        }
+        check(std::hypot(real[voice], imag[voice]) > 10 * std::hypot(real[1 - voice], imag[1 - voice]) + 1,
+              "Shimmer voice isolation");
+    }
+}
+
+void basicReverbResponses()
+{
+    RigState state;
+    state.reverbEnabled = true;
+    state.reverbMix = 1.0f;
+    state.reverbPreDelayMs = 0.0f;
+    state.reverbDecay = 0.55f;
+    state.reverbShimmer = 0.4f;
+    for (auto mode : { ReverbMode::TightRoom, ReverbMode::Plate, ReverbMode::Hall,
+                       ReverbMode::Cloud, ReverbMode::Shimmer, ReverbMode::Spring })
+    {
+        StereoReverb effect;
+        state.reverbMode = static_cast<int>(mode);
+        effect.prepare(48000, 240);
+        std::array<float, 240> left {}, right {};
+        double early = 0, body = 0, tail = 0;
+        double mid = 0, side = 0, onset = 0;
+        for (int block = -30; block < 400; ++block)
+        {
+            left.fill(0);
+            right.fill(0);
+            if (block == 0) left[0] = right[0] = 0.5f;
+            effect.processStereo(left.data(), right.data(), 240, state);
+            auto& energy = block < 4 ? early : block < 100 ? body : tail;
+            for (int i = 0; i < 240; ++i)
+            {
+                energy += left[i] * left[i] + right[i] * right[i];
+                if (block >= 4 && block < 12)
+                    onset += left[i] * left[i] + right[i] * right[i];
+                if (block >= 100)
+                {
+                    mid += (left[i] + right[i]) * (left[i] + right[i]);
+                    side += (left[i] - right[i]) * (left[i] - right[i]);
+                }
+            }
+        }
+        check(body > 0.001 && std::isfinite(tail), "missing reverb body");
+        const double attackRatio = early / body;
+        const double tailRatio = tail / body;
+        switch (mode)
+        {
+            case ReverbMode::TightRoom:
+                check(attackRatio > 0.8 && tailRatio < 0.001, "room reflections");
+                break;
+            case ReverbMode::Plate:
+                check(attackRatio > 0.05 && tailRatio < 0.015, "plate attack");
+                break;
+            case ReverbMode::Hall:
+                check(attackRatio > 0.04 && tailRatio > 0.015 && tailRatio < 0.08, "hall depth");
+                break;
+            case ReverbMode::Cloud:
+                std::cout << "Cloud onset " << onset << " body " << body << " tail " << tail
+                          << " side/mid " << side / mid << std::endl;
+                check(attackRatio < 0.01 && onset > early && onset < body * 0.08, "cloud swell");
+                check(tailRatio > 0.32 && tailRatio < 0.85, "cloud sustain");
+                check(side > mid * 0.5 && side < mid * 2.5, "cloud stereo and mono balance");
+                break;
+            case ReverbMode::Shimmer:
+                check(attackRatio < 0.01 && tailRatio > 0.05, "shimmer sustain");
+                break;
+            case ReverbMode::Spring:
+                check(attackRatio > 0.1 && tailRatio < 0.01, "spring splash");
+                break;
+            default: break;
+        }
+    }
+}
+
 void reverb()
 {
+    basicReverbResponses();
+    shimmerVoices();
     supernovaDryPath();
+    supernovaTail();
     juce::ScopedNoDenormals noDenormals;
     RigState state;
     state.reverbEnabled = true;
@@ -567,8 +755,70 @@ void reverb()
     }
 }
 
+void delayTiming()
+{
+    RigState state;
+    state.delayEnabled = true;
+    state.delayMix = 1.0f;
+    state.delayMod = 0.0f;
+    state.delaySpread = 1.0f;
+    state.delayFeedback = 0.0f;
+    state.delayTimeAMs = 91;
+    state.delayTimeBMs = 137;
+    state.delaySubdiv = int(DelaySubdivision::Eighth);
+    state.delaySubdivB = int(DelaySubdivision::Quarter);
+    state.delay2Sync = true;
+    state.delay2TimeBMs = 731;
+    AssignManager assigns;
+    const auto patch = PresetManager::captureFromState("Tempo", state, assigns, {}, {});
+    PresetData decoded;
+    auto json = PresetManager::toJsonVar(patch);
+    check(PresetManager::fromJsonVar(json, decoded) && !decoded.delaySync && decoded.delay2Sync
+          && decoded.delayTimeBMs == 137 && decoded.delay2TimeBMs == 731, "delay preset recall");
+    json.getDynamicObject()->removeProperty("delaySync");
+    json.getDynamicObject()->removeProperty("delay2Sync");
+    json.getDynamicObject()->setProperty("delay2Subdiv", 0);
+    check(PresetManager::fromJsonVar(json, decoded) && decoded.delaySync && !decoded.delay2Sync,
+          "legacy rhythm and free times");
+    SceneSnapshot scene;
+    check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(state, "Tempo", CtrlColor::Gold).toJsonVar(), scene),
+          "delay scene read");
+    RigState recalled;
+    SceneSnapshot::applyToStateGapless(scene, recalled);
+    check(!recalled.delaySync && recalled.delay2Sync && recalled.delayTimeAMs == 91
+          && recalled.delayTimeBMs == 137 && recalled.delay2TimeBMs == 731, "independent delay timing");
+    for (auto mode : { DelayMode::DualStereo, DelayMode::Digital, DelayMode::PingPong })
+    for (bool sync : { false, true })
+    for (int bpm : { 120, 150 })
+    {
+        state.delayMode = int(mode);
+        state.delaySync = sync;
+        state.bpm = float(bpm);
+        StereoDelay effect;
+        effect.prepare(48000, 96);
+        int firstL = -1, firstR = -1;
+        for (int pos = -4800; pos < 26000; pos += 96)
+        {
+            std::array<float, 96> l {}, r {};
+            if (pos == 0) l[0] = r[0] = 0.25f;
+            effect.processStereo(l.data(), r.data(), 96, state);
+            for (int i = 0; i < 96; ++i)
+            {
+                if (firstL < 0 && std::abs(l[i]) > 0.0001f) firstL = pos + i;
+                if (firstR < 0 && std::abs(r[i]) > 0.0001f) firstR = pos + i;
+            }
+        }
+        const int expectedA = sync ? 48000 * 30 / bpm : 48 * 91;
+        const int expectedB = sync ? 48000 * 60 / bpm : 48 * 137;
+        check(std::abs(firstL - expectedA) <= 2, "delay A time");
+        if (mode != DelayMode::PingPong)
+            check(std::abs(firstR - (mode == DelayMode::DualStereo ? expectedB : expectedA)) <= 2, "delay B time");
+    }
+}
+
 void testDsp()
 {
+    delayTiming();
     for (double rate : { 44100.0, 48000.0, 96000.0 })
     {
         BrickwallSafetyLimiter limiter;

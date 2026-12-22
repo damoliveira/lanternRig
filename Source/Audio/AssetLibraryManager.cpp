@@ -31,14 +31,13 @@ juce::String extractFileNameFromAnyPath(const juce::String& rawPath)
 juce::File AssetLibrary::getRootDirectory()
 {
     // Anchor strictly to the executable's directory (where existing user IRs/, Models/,
-    // Library/, Presets/, Tracks/, global_settings.json, and midi_map.json live).
+    // Library/, Presets/, global_settings.json, and midi_map.json live).
     // Never rely on juce::File::getCurrentWorkingDirectory().
     return juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
 }
 
 juce::File AssetLibrary::getModelsDirectory()    { return getRootDirectory().getChildFile("Models"); }
 juce::File AssetLibrary::getIrsDirectory()       { return getRootDirectory().getChildFile("IRs"); }
-juce::File AssetLibrary::getTracksDirectory()    { return getRootDirectory().getChildFile("Tracks"); }
 juce::File AssetLibrary::getPresetsDirectory()   { return getRootDirectory().getChildFile("Presets"); }
 juce::File AssetLibrary::getLibraryDirectory()   { return getRootDirectory().getChildFile("Library"); }
 juce::File AssetLibrary::getMidiMapFile()        { return getRootDirectory().getChildFile("midi_map.json"); }
@@ -52,7 +51,6 @@ juce::File AssetLibrary::getDirectoryForType(AssetType type)
     {
         case AssetType::IR:     return getIrsDirectory();
         case AssetType::Model:  return getModelsDirectory();
-        case AssetType::Track:  return getTracksDirectory();
         case AssetType::Preset: return getPresetsDirectory();
     }
     return getRootDirectory();
@@ -64,7 +62,6 @@ juce::String AssetLibrary::getFolderNameForType(AssetType type)
     {
         case AssetType::IR:     return "IRs";
         case AssetType::Model:  return "Models";
-        case AssetType::Track:  return "Tracks";
         case AssetType::Preset: return "Presets";
     }
     return {};
@@ -76,7 +73,6 @@ juce::String AssetLibrary::getWildcardForType(AssetType type)
     {
         case AssetType::IR:     return "*.wav";
         case AssetType::Model:  return "*.nam";
-        case AssetType::Track:  return "*.mp3;*.wav;*.flac;*.ogg;*.aiff;*.aif";
         case AssetType::Preset: return "*.json";
     }
     return "*";
@@ -91,9 +87,6 @@ bool AssetLibrary::isSupportedExtension(const juce::File& file, AssetType type)
             return ext == ".wav";
         case AssetType::Model:
             return ext == ".nam";
-        case AssetType::Track:
-            return ext == ".mp3" || ext == ".wav" || ext == ".flac"
-                || ext == ".ogg" || ext == ".aiff" || ext == ".aif";
         case AssetType::Preset:
             return ext == ".json";
     }
@@ -157,7 +150,6 @@ void AssetLibrary::ensureWorkspaceFolders()
 {
     getModelsDirectory().createDirectory();
     getIrsDirectory().createDirectory();
-    getTracksDirectory().createDirectory();
     getPresetsDirectory().createDirectory();
     getLibraryDirectory().createDirectory();
 
@@ -176,8 +168,8 @@ void AssetLibrary::migrateLegacyAppDataIfPresent()
     if (!legacyRoot.isDirectory() || isSameFile(legacyRoot, getRootDirectory()))
         return;
 
-    const std::array<AssetType, 4> types {
-        AssetType::IR, AssetType::Model, AssetType::Track, AssetType::Preset
+    const std::array<AssetType, 3> types {
+        AssetType::IR, AssetType::Model, AssetType::Preset
     };
     for (const auto t : types)
     {
@@ -431,7 +423,6 @@ bool AssetLibrary::saveLastSession(const LastSessionState& session)
     obj->setProperty("cabUseCustomIrB", session.cabUseCustomIrB);
     obj->setProperty("irAPath",         session.irAPath);
     obj->setProperty("irBPath",         session.irBPath);
-    obj->setProperty("trackPath",       session.trackPath);
 
     return getLastSessionFile().replaceWithText(juce::JSON::toString(juce::var(obj), false));
 }
@@ -465,7 +456,6 @@ LastSessionState AssetLibrary::loadLastSession()
     s.cabUseCustomIrB = getB("cabUseCustomIrB", false);
     s.irAPath         = getS("irAPath");
     s.irBPath         = getS("irBPath");
-    s.trackPath       = getS("trackPath");
     return s;
 }
 

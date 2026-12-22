@@ -153,7 +153,6 @@ public:
     const juce::Image& getDelayPortalIcon() const noexcept   { return delayPortalIcon; }
     const juce::Image& getReverbCloudIcon() const noexcept   { return reverbCloudIcon; }
     const juce::Image& getPadHarpIcon() const noexcept       { return padHarpIcon; }
-    const juce::Image& getLoopRingIcon() const noexcept      { return loopRingIcon; }
     const juce::Image& getMetronomeGemIcon() const noexcept  { return metronomeGemIcon; }
     const juce::Image& getOutputCoreIcon() const noexcept    { return outputCoreIcon; }
     const juce::Image& getAssignMatrixIcon() const noexcept  { return assignMatrixIcon; }
@@ -161,7 +160,6 @@ public:
     // Animated sprites
     const juce::Image& getVacuumTubeFrame(int frameIdx) const noexcept;  // 12x18, 4 frames
     const juce::Image& getCabSpeakerFrame(int frameIdx) const noexcept;  // 16x16, 2 frames
-    const juce::Image& getCassetteFrame(int frameIdx) const noexcept;    // 16x16, 2 spinning reel frames!
     const juce::Image& getStarTwinkleFrame(int frameIdx) const noexcept; // 7x7, 3 frames
     const juce::Image& getLedGemSprite(bool lit) const noexcept          { return lit ? ledGemOn : ledGemOff; }
 
@@ -238,7 +236,6 @@ private:
     juce::Image delayPortalIcon;
     juce::Image reverbCloudIcon;
     juce::Image padHarpIcon;
-    juce::Image loopRingIcon;
     juce::Image metronomeGemIcon;
     juce::Image outputCoreIcon;
     juce::Image assignMatrixIcon;
@@ -250,7 +247,6 @@ private:
     std::array<juce::Image, 4> emeraldTubeFrames;
     std::array<juce::Image, 4> lanternBatteryFrames;
     std::array<juce::Image, 2> cabSpeakerFrames;
-    std::array<juce::Image, 2> cassetteFrames;
     std::array<juce::Image, 3> starTwinkleFrames;
 };
 

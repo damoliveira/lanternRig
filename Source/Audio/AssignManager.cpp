@@ -1,5 +1,4 @@
 #include "Audio/AssignManager.h"
-#include "DSP/TransposeSection.h"
 #include "UI/PixelArtAssets.h"
 #include <algorithm>
 #include <cmath>
@@ -29,7 +28,6 @@ static constexpr ParamMeta kParamTable[] = {
 
     { RigParamId::InputGainDb,       "InputGainDb",       "Input",  "Input Trim",       ParamValueKind::Continuous, -12.0f,  24.0f,  " dB", 1 },
     { RigParamId::GateEnabled,       "GateEnabled",       "Input",  "Noise Gate",       ParamValueKind::Bool,         0.0f,   1.0f,  "",    0 },
-    { RigParamId::TransposeSemitones,"TransposeSemitones","Input",  "Capo Transpose",   ParamValueKind::Continuous, -12.0f,  12.0f,  " st", 0 },
 
     { RigParamId::CompEnabled,       "CompEnabled",       "Comp",   "Comp Bypass",      ParamValueKind::Bool,         0.0f,   1.0f,  "",    0 },
     { RigParamId::CompSustain,       "CompSustain",       "Comp",   "Comp Sustain",     ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
@@ -116,11 +114,6 @@ static constexpr ParamMeta kParamTable[] = {
     { RigParamId::PadLevelDb,     "PadLevelDb",     "Pad",    "Pad Level",        ParamValueKind::Continuous, -36.0f,   0.0f,  " dB", 1 },
     { RigParamId::PadTone,        "PadTone",        "Pad",    "Pad Brightness",   ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
 
-    { RigParamId::LooperPostMode, "LooperPostMode", "Studio", "Looper Routing",   ParamValueKind::Discrete,     0.0f,   1.0f,  "",    0 },
-    { RigParamId::LooperLevelDb,  "LooperLevelDb",  "Studio", "Looper Level",     ParamValueKind::Continuous, -36.0f,   6.0f,  " dB", 1 },
-    { RigParamId::TrackSpeed,     "TrackSpeed",     "Studio", "Track Speed",      ParamValueKind::Continuous,  50.0f, 125.0f,  "%",   0 },
-    { RigParamId::TrackVolumeDb,  "TrackVolumeDb",  "Studio", "Track Volume",     ParamValueKind::Continuous, -36.0f,   0.0f,  " dB", 1 },
-    { RigParamId::TrackLoopAB,    "TrackLoopAB",    "Studio", "Track A-B Loop",   ParamValueKind::Bool,         0.0f,   1.0f,  "",    0 },
     { RigParamId::MetroEnabled,      "MetroEnabled",      "Studio", "Metronome ON",     ParamValueKind::Bool,         0.0f,   1.0f,  "",    0 },
     { RigParamId::MetroVolumeDb,     "MetroVolumeDb",     "Studio", "Metronome Vol",    ParamValueKind::Continuous, -36.0f,   0.0f,  " dB", 1 },
     { RigParamId::MetroSwingPercent, "MetroSwingPercent", "Studio", "Metronome Swing",  ParamValueKind::Continuous,  50.0f,  67.0f,  "%",   0 },
@@ -451,7 +444,6 @@ juce::StringArray AssignManager::getDiscreteOptions(RigParamId id)
         case RigParamId::DelayMode:      return { "Dual Stereo", "Digital", "Analog BBD", "Tape Echo", "Multi-Head", "Ping-Pong", "Ducking", "Reverse" };
         case RigParamId::DelaySubdiv:    return { "FREE (ms)", "1/1", "1/2.", "1/2", "1/2T", "1/4.", "1/4", "1/4T", "1/8.", "1/8", "1/8T", "2/3", "1/16.", "1/16", "1/16T", "3/4", "GOLDEN" };
         case RigParamId::ReverbMode:     return { "Hall", "Plate", "Cloud", "Shimmer", "Room", "Spring", "Supernova", "Codex" };
-        case RigParamId::LooperPostMode: return { "PRE (Tone Lab)", "POST (Stereo Jam)" };
         default:                         return { "OFF", "ON" };
     }
 }
@@ -481,8 +473,6 @@ juce::String AssignManager::formatParamValue(RigParamId id, float storedValue)
 
     const float t = std::clamp(storedValue, 0.0f, 1.0f);
     const float phys = m.physMin + t * (m.physMax - m.physMin);
-    if (id == RigParamId::TransposeSemitones)
-        return TransposeSection::formatSemitoneBadge(juce::roundToInt(phys));
     const juce::String prefix = ((id == RigParamId::SoloBoostDb || id == RigParamId::CompLevelDb) && phys > 0.05f) ? "+" : "";
     return prefix + juce::String(phys, m.decimals) + m.unit;
 }
@@ -501,7 +491,6 @@ float AssignManager::readParamFromState(RigParamId id, const RigState& s) noexce
         case RigParamId::MasterVolumeDb: return toNorm(s.masterVolumeDb.load(std::memory_order_relaxed));
         case RigParamId::InputGainDb:        return toNorm(s.inputGainDb.load(std::memory_order_relaxed));
         case RigParamId::GateEnabled:        return s.gateEnabled.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
-        case RigParamId::TransposeSemitones: return toNorm(static_cast<float>(s.transposeSemitones.load(std::memory_order_relaxed)));
 
         case RigParamId::CompEnabled:        return s.compEnabled.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
         case RigParamId::CompSustain:        return s.compSustain.load(std::memory_order_relaxed);
@@ -565,7 +554,7 @@ float AssignManager::readParamFromState(RigParamId id, const RigState& s) noexce
 
         case RigParamId::DelayEnabled:   return s.delayEnabled.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
         case RigParamId::DelayMode:      return static_cast<float>(s.delayMode.load(std::memory_order_relaxed));
-        case RigParamId::DelaySubdiv:    return static_cast<float>(s.delaySubdiv.load(std::memory_order_relaxed));
+        case RigParamId::DelaySubdiv:    return s.delaySync.load() ? static_cast<float>(s.delaySubdiv.load()) : 0.0f;
         case RigParamId::DelayFeedback:  return std::clamp(s.delayFeedback.load(std::memory_order_relaxed) / 0.95f, 0.0f, 1.0f);
         case RigParamId::DelayMix:       return s.delayMix.load(std::memory_order_relaxed);
         case RigParamId::DelayMod:       return s.delaySpread.load(std::memory_order_relaxed);
@@ -590,11 +579,6 @@ float AssignManager::readParamFromState(RigParamId id, const RigState& s) noexce
         case RigParamId::PadLevelDb:     return toNorm(s.padLevelDb.load(std::memory_order_relaxed));
         case RigParamId::PadTone:        return s.padTone.load(std::memory_order_relaxed);
 
-        case RigParamId::LooperPostMode: return s.looperPostMode.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
-        case RigParamId::LooperLevelDb:  return toNorm(s.looperLevelDb.load(std::memory_order_relaxed));
-        case RigParamId::TrackSpeed:     return toNorm(s.trackSpeed.load(std::memory_order_relaxed) * 100.0f);
-        case RigParamId::TrackVolumeDb:  return toNorm(s.trackVolumeDb.load(std::memory_order_relaxed));
-        case RigParamId::TrackLoopAB:    return s.trackLoopAB.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
         case RigParamId::MetroEnabled:      return s.metroEnabled.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
         case RigParamId::MetroVolumeDb:     return toNorm(s.metroVolumeDb.load(std::memory_order_relaxed));
         case RigParamId::MetroSwingPercent: return toNorm(s.metroSwingPercent.load(std::memory_order_relaxed));
@@ -616,7 +600,6 @@ void AssignManager::writeParamToState(RigParamId id, float v, RigState& s) noexc
         case RigParamId::MasterVolumeDb: s.masterVolumeDb.store(fromNorm(v), std::memory_order_relaxed); break;
         case RigParamId::InputGainDb:        s.inputGainDb.store(fromNorm(v), std::memory_order_relaxed); break;
         case RigParamId::GateEnabled:        s.gateEnabled.store(v >= 0.5f, std::memory_order_relaxed); break;
-        case RigParamId::TransposeSemitones: s.transposeSemitones.store(std::clamp(static_cast<int>(std::round(fromNorm(v))), -12, 12), std::memory_order_relaxed); break;
 
         case RigParamId::CompEnabled:        s.compEnabled.store(v >= 0.5f, std::memory_order_relaxed); break;
         case RigParamId::CompSustain:        s.compSustain.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
@@ -682,7 +665,13 @@ void AssignManager::writeParamToState(RigParamId id, float v, RigState& s) noexc
         case RigParamId::DelayMode:
             s.delayMode.store(std::clamp(static_cast<int>(std::round(v)), 0, 7), std::memory_order_relaxed);
             break;
-        case RigParamId::DelaySubdiv:    s.delaySubdiv.store(std::clamp(static_cast<int>(std::round(v)), 0, 16), std::memory_order_relaxed); break;
+        case RigParamId::DelaySubdiv:
+        {
+            const int subdivision = std::clamp(juce::roundToInt(v), 0, 16);
+            if (subdivision > 0) s.delaySubdiv.store(subdivision);
+            s.delaySync.store(subdivision > 0);
+            break;
+        }
         case RigParamId::DelayFeedback:  s.delayFeedback.store(std::clamp(v, 0.0f, 1.0f) * 0.95f, std::memory_order_relaxed); break;
         case RigParamId::DelayMix:       s.delayMix.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
         case RigParamId::DelayMod:       s.delaySpread.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
@@ -707,11 +696,6 @@ void AssignManager::writeParamToState(RigParamId id, float v, RigState& s) noexc
         case RigParamId::PadLevelDb:     s.padLevelDb.store(fromNorm(v), std::memory_order_relaxed); break;
         case RigParamId::PadTone:        s.padTone.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
 
-        case RigParamId::LooperPostMode: s.looperPostMode.store(v >= 0.5f, std::memory_order_relaxed); break;
-        case RigParamId::LooperLevelDb:  s.looperLevelDb.store(fromNorm(v), std::memory_order_relaxed); break;
-        case RigParamId::TrackSpeed:     s.trackSpeed.store(std::clamp(fromNorm(v) * 0.01f, 0.50f, 1.25f), std::memory_order_relaxed); break;
-        case RigParamId::TrackVolumeDb:  s.trackVolumeDb.store(fromNorm(v), std::memory_order_relaxed); break;
-        case RigParamId::TrackLoopAB:    s.trackLoopAB.store(v >= 0.5f, std::memory_order_relaxed); break;
         case RigParamId::MetroEnabled:      s.metroEnabled.store(v >= 0.5f, std::memory_order_relaxed); break;
         case RigParamId::MetroVolumeDb:     s.metroVolumeDb.store(fromNorm(v), std::memory_order_relaxed); break;
         case RigParamId::MetroSwingPercent: s.metroSwingPercent.store(fromNorm(v), std::memory_order_relaxed); break;
@@ -898,6 +882,11 @@ void AssignManager::assignSlotsFromJson(const juce::var& v, std::vector<AssignSl
             {
                 AssignSlot s;
                 s.enabled     = o->hasProperty("enabled")     ? static_cast<bool>(o->getProperty("enabled")) : true;
+                const auto targetKey = o->getProperty("target").toString();
+                if (targetKey.equalsIgnoreCase("TransposeSemitones") || targetKey.equalsIgnoreCase("LooperPostMode")
+                    || targetKey.equalsIgnoreCase("LooperLevelDb") || targetKey.equalsIgnoreCase("TrackSpeed")
+                    || targetKey.equalsIgnoreCase("TrackVolumeDb") || targetKey.equalsIgnoreCase("TrackLoopAB"))
+                    continue;
                 s.source      = o->hasProperty("source")      ? sourceFromKey(o->getProperty("source").toString()) : AssignSourceType::Ctrl1;
                 s.midiCc      = o->hasProperty("midiCc")      ? std::clamp(static_cast<int>(o->getProperty("midiCc")), 0, 127) : 20;
                 s.midiChannel = o->hasProperty("midiChannel") ? std::clamp(static_cast<int>(o->getProperty("midiChannel")), 0, 16) : 0;

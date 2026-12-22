@@ -12,7 +12,6 @@ const char* ChainTopology::getNodeKey(ChainNodeType node) noexcept
     switch (node)
     {
         case ChainNodeType::Gate:      return "gate";
-        case ChainNodeType::Transpose: return "transpose";
         case ChainNodeType::Comp:      return "comp";
         case ChainNodeType::Pog:       return "pog";
         case ChainNodeType::Whammy:    return "whammy";
@@ -39,7 +38,6 @@ const char* ChainTopology::getNodeShortLabel(ChainNodeType node) noexcept
     switch (node)
     {
         case ChainNodeType::Gate:      return "GATE";
-        case ChainNodeType::Transpose: return "CAPO";
         case ChainNodeType::Comp:      return "COMP";
         case ChainNodeType::Pog:       return "POG";
         case ChainNodeType::Whammy:    return "WHAMMY";
@@ -66,7 +64,6 @@ const char* ChainTopology::getNodeFullName(ChainNodeType node) noexcept
     switch (node)
     {
         case ChainNodeType::Gate:      return "Smart Noise Gate";
-        case ChainNodeType::Transpose: return "Virtual Capo / Transpose";
         case ChainNodeType::Comp:      return "Parallel Compressor";
         case ChainNodeType::Pog:       return "POG Polyphonic Octave";
         case ChainNodeType::Whammy:    return "Whammy Pitch Bend";
@@ -396,9 +393,8 @@ void ChainTopology::syncDriveOrder(bool bbFirst) noexcept
 ChainTopology ChainTopology::makeDefaultSeries(bool bbFirst) noexcept
 {
     ChainTopology t;
-    const ChainNodeType seq[13] = {
+    const ChainNodeType seq[] = {
         ChainNodeType::Gate,
-        ChainNodeType::Transpose,
         ChainNodeType::Pog,
         ChainNodeType::Whammy,
         ChainNodeType::Wah,
@@ -419,9 +415,8 @@ ChainTopology ChainTopology::makeDefaultSeries(bool bbFirst) noexcept
 ChainTopology ChainTopology::makeDualAmpStereo() noexcept
 {
     ChainTopology t;
-    const ChainNodeType pre[7] = {
+    const ChainNodeType pre[] = {
         ChainNodeType::Gate,
-        ChainNodeType::Transpose,
         ChainNodeType::Pog,
         ChainNodeType::Whammy,
         ChainNodeType::Wah,
@@ -454,9 +449,8 @@ ChainTopology ChainTopology::makeDualAmpStereo() noexcept
 ChainTopology ChainTopology::makeParallelAmbience() noexcept
 {
     ChainTopology t;
-    const ChainNodeType pre[10] = {
+    const ChainNodeType pre[] = {
         ChainNodeType::Gate,
-        ChainNodeType::Transpose,
         ChainNodeType::Pog,
         ChainNodeType::Whammy,
         ChainNodeType::Wah,

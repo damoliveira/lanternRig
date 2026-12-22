@@ -635,31 +635,6 @@ void PixelArtAssets::buildModuleEmblems()
     p12['S'] = juce::Colour(0xFF38BDF8);
     padHarpIcon = buildFromAsciiArt(kPadArt, 16, 16, p12);
 
-    // 13. Looper: Chrono Loop Ring (16x16 — Neutral Silver/White core for crisp state tinting!)
-    static const char* kLoopArt[16] = {
-        "....OOOOOOOO....",
-        "..OOWWWWWWWWOO..",
-        ".OWWCCCCCCCCWWO.",
-        ".OWCCOOOOOOCCWO.",
-        "OWCCOO....OOCCWO",
-        "OWCO..OOOO..OCWO",
-        "OWCO.O....O.OCWO",
-        "OWCO..O..O.WWCWO",
-        "OWCWW.O..O..OCWO",
-        "OWCO..OOOO..OCWO",
-        "OWCCOO....OOCCWO",
-        ".OWCCOOOOOOCCWO.",
-        ".OWWCCCCCCCCWWO.",
-        "..OOWWWWWWWWOO..",
-        "....OOOOOOOO....",
-        "................"
-    };
-    std::array<juce::Colour, 128> p13 {};
-    p13['O'] = juce::Colour(0xFF0B0F1A);
-    p13['W'] = juce::Colour(0xFFEAF0F6);
-    p13['C'] = juce::Colour(0xFF94A3B8);
-    loopRingIcon = buildFromAsciiArt(kLoopArt, 16, 16, p13);
-
     // 14. Metronome: Crystal Pendulum / Beat Gem (16x16 — Heroic Gold & Neon Cyan)
     static const char* kMetroArt[16] = {
         ".......OO.......",
@@ -884,52 +859,6 @@ void PixelArtAssets::buildAnimatedSprites()
     cabSpeakerFrames[0] = buildFromAsciiArt(kCabArt0, 16, 16, cabPal);
     cabSpeakerFrames[1] = buildFromAsciiArt(kCabArt1, 16, 16, cabPal);
 
-    // 2 Animated Retro Pixel Cassette Tape Frames (16x16 — Twin Spinning Reels!)
-    static const char* kCassArt0[16] = {
-        "................",
-        ".OOOOOOOOOOOOOO.",
-        "OBBBBBBBBBBBBBBO",
-        "OBYYYYYYYYYYYYBO",
-        "OBYWWWWWWWWWWYBO",
-        "OBBDDDDDDDDDDBBO",
-        "OBDWWDDDDDDWWDBO",
-        "OBDWODDDDDDOWDBO",
-        "OBDWWDDDDDDWWDBO",
-        "OBBDDDDDDDDDDBBO",
-        "OBBBBBBBBBBBBBBO",
-        "OBBBOOOOOOOOBBBO",
-        "OBBO.O....O.OBBO",
-        ".OOOOOOOOOOOOOO.",
-        "................",
-        "................"
-    };
-    static const char* kCassArt1[16] = {
-        "................",
-        ".OOOOOOOOOOOOOO.",
-        "OBBBBBBBBBBBBBBO",
-        "OBYYYYYYYYYYYYBO",
-        "OBYWWWWWWWWWWYBO",
-        "OBBDDDDDDDDDDBBO",
-        "OBDOWDDDDDDWODBO",
-        "OBDWWDDDDDDWWDBO",
-        "OBDOWDDDDDDWODBO",
-        "OBBDDDDDDDDDDBBO",
-        "OBBBBBBBBBBBBBBO",
-        "OBBBOOOOOOOOBBBO",
-        "OBBO.O....O.OBBO",
-        ".OOOOOOOOOOOOOO.",
-        "................",
-        "................"
-    };
-    std::array<juce::Colour, 128> cassPal {};
-    cassPal['O'] = juce::Colour(0xFF050A08);
-    cassPal['B'] = juce::Colour(0xFF1F4738); // Emerald-teal retro cassette housing
-    cassPal['Y'] = juce::Colour(0xFF2DD4BF); // Hope teal label stripe
-    cassPal['W'] = juce::Colour(0xFFEAF5EF);
-    cassPal['D'] = juce::Colour(0xFF0A1813);
-    cassetteFrames[0] = buildFromAsciiArt(kCassArt0, 16, 16, cassPal);
-    cassetteFrames[1] = buildFromAsciiArt(kCassArt1, 16, 16, cassPal);
-
     // 3 Animated Twinkling Pixel Stars (7x7 — Freeze/Pad & In-Tune Sparkles)
     static const char* kStar0[7] = {
         ".......",
@@ -984,11 +913,6 @@ const juce::Image& PixelArtAssets::getLanternBatteryFrame(int frameIdx) const no
 const juce::Image& PixelArtAssets::getCabSpeakerFrame(int frameIdx) const noexcept
 {
     return cabSpeakerFrames[static_cast<size_t>(std::clamp(frameIdx, 0, 1))];
-}
-
-const juce::Image& PixelArtAssets::getCassetteFrame(int frameIdx) const noexcept
-{
-    return cassetteFrames[static_cast<size_t>(std::clamp(frameIdx, 0, 1))];
 }
 
 const juce::Image& PixelArtAssets::getStarTwinkleFrame(int frameIdx) const noexcept

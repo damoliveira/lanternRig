@@ -46,8 +46,8 @@ void StereoDelay::prepare(double sampleRate, int maxBlockSize)
 {
     fs = std::max(8000.0, sampleRate);
 
-    // Pre-allocate 5.05 seconds per channel (fits 1/1 @ 50 BPM + 2000 ms Free cleanly; ZERO RT allocs)
-    maxDelaySamples = static_cast<int>(std::ceil(fs * 5.05));
+    // A whole note at the minimum global tempo (40 BPM) lasts six seconds.
+    maxDelaySamples = static_cast<int>(std::ceil(fs * 6.05));
 
     delayLineL.setMaximumDelayInSamples(maxDelaySamples);
     delayLineR.setMaximumDelayInSamples(maxDelaySamples);
@@ -234,24 +234,14 @@ void StereoDelay::processStereo(float* left, float* right, int numSamples, RigSt
     hiCutSmooth.setTargetValue(hiHz);
     updateFiltersIfNeeded(loCutSmooth.skip(numSamples), hiCutSmooth.skip(numSamples), mode);
 
-    // Resolve Delay Time A and Delay Time B from the 17-entry Rhythmic Subdivision Matrix
-    const float timeSecA = computeSubdivTimeSec(subdivA, bpm, timeAMs, 0.375f);
-    const float timeSecB = computeSubdivTimeSec(subdivB, bpm, timeBMs, timeSecA);
-
-    float timeSecL = timeSecA;
-    float timeSecR = timeSecA;
-
-    if (mode == DelayMode::DualStereo || mode == DelayMode::PingPong || mode == DelayMode::MultiHead)
-    {
-        timeSecL = timeSecA;
-        timeSecR = timeSecB;
-    }
-    else
-    {
-        // Digital / Analog BBD / Tape Echo / Ducking / Reverse: lock tightly to SUBDIV A
-        timeSecL = timeSecA;
-        timeSecR = timeSecA;
-    }
+    const bool sync = (secondarySlot ? state.delay2Sync : state.delaySync).load(std::memory_order_relaxed);
+    const auto rhythmA = subdivA == DelaySubdivision::FreeMs ? DelaySubdivision::Eighth : subdivA;
+    const auto rhythmB = subdivB == DelaySubdivision::FreeMs ? DelaySubdivision::Quarter : subdivB;
+    const float timeSecL = computeSubdivTimeSec(sync ? rhythmA : DelaySubdivision::FreeMs,
+                                                bpm, timeAMs, 60.0f / bpm);
+    const float timeSecR = mode == DelayMode::DualStereo
+        ? computeSubdivTimeSec(sync ? rhythmB : DelaySubdivision::FreeMs, bpm, timeBMs, timeSecL)
+        : timeSecL;
 
     const float maxSafeSmp = static_cast<float>(maxDelaySamples - 64);
     const float targetSmpL = std::clamp(timeSecL * static_cast<float>(fs), 32.0f, maxSafeSmp);

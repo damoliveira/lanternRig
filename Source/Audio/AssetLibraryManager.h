@@ -9,7 +9,6 @@ enum class AssetType
 {
     IR,
     Model,
-    Track,
     Preset
 };
 
@@ -47,7 +46,6 @@ struct LastSessionState
     bool         cabUseCustomIrB { false };
     juce::String irAPath;
     juce::String irBPath;
-    juce::String trackPath;
 };
 
 /**
@@ -64,7 +62,6 @@ public:
 
     static juce::File getModelsDirectory();
     static juce::File getIrsDirectory();
-    static juce::File getTracksDirectory();
     static juce::File getPresetsDirectory();
     static juce::File getLibraryDirectory();
     static juce::File getMidiMapFile();
@@ -78,7 +75,7 @@ public:
     static bool         isSupportedExtension(const juce::File& file, AssetType type);
 
     /**
-     * Ensures Models/, IRs/, Tracks/, Presets/, and Library/ exist under the canonical root.
+     * Ensures Models/, IRs/, Presets/, and Library/ exist under the canonical root.
      * Also safely migrates any legacy user assets from %APPDATA%/LanternRig without deleting
      * or overwriting existing files.
      */
@@ -122,7 +119,7 @@ public:
     static bool isSameFile(const juce::File& a, const juce::File& b);
     static bool isInsideDirectory(const juce::File& file, const juce::File& directory);
 
-    /** Last-session automatic persistence (restores imported IRs/NAMs/Tracks even without SAVE). */
+    /** Last-session automatic persistence (restores imported IRs/NAMs even without SAVE). */
     static bool             saveLastSession(const LastSessionState& session);
     static LastSessionState loadLastSession();
 

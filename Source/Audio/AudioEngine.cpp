@@ -65,7 +65,6 @@ juce::File AudioEngine::getModelsDirectory()    { return AssetLibrary::getModels
 juce::File AudioEngine::getIrsDirectory()       { return AssetLibrary::getIrsDirectory(); }
 juce::File AudioEngine::getPresetsDirectory()   { return AssetLibrary::getPresetsDirectory(); }
 juce::File AudioEngine::getLibraryDirectory()   { return AssetLibrary::getLibraryDirectory(); }
-juce::File AudioEngine::getTracksDirectory()    { return AssetLibrary::getTracksDirectory(); }
 juce::File AudioEngine::getMidiMapFile()        { return AssetLibrary::getMidiMapFile(); }
 juce::File AudioEngine::getGlobalSettingsFile() { return AssetLibrary::getGlobalSettingsFile(); }
 
@@ -83,8 +82,7 @@ void AudioEngine::performPeriodicHousekeeping()
 {
     const int freed = ampSection.collectRetiredModels()
                     + odNam[0].collectRetiredModels() + odNam[1].collectRetiredModels()
-                    + ampSectionB.collectRetiredModels()
-                    + backingTrackPlayer.collectRetiredTracks();
+                    + ampSectionB.collectRetiredModels();
     if (freed > 0)
         state.reapedObjCount.fetch_add(static_cast<uint32_t>(freed), std::memory_order_relaxed);
 }
@@ -225,7 +223,6 @@ void AudioEngine::shutdownAudio()
     deviceManager.closeAudioDevice();
     ampSection.collectRetiredModels();
     ampSectionB.collectRetiredModels();
-    backingTrackPlayer.collectRetiredTracks();
     isInitialised = false;
 }
 
@@ -409,8 +406,6 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
     // Prepare DSP chain (off RT thread)
     inputSection.prepare(currentSampleRate, kMaxInternalBlockSize);
     tuner.prepare(currentSampleRate);
-    looper.prepare(currentSampleRate, kMaxInternalBlockSize);
-    transposeSection.prepare(currentSampleRate, kMaxInternalBlockSize);
     parallelComp.prepare(currentSampleRate, kMaxInternalBlockSize);
     pitchSection.prepare(currentSampleRate, kMaxInternalBlockSize);
     wahSection.prepare(currentSampleRate, kMaxInternalBlockSize);
@@ -429,7 +424,6 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
     stereoReverb2.prepare(currentSampleRate, kMaxInternalBlockSize);
     worshipPadSynth.prepare(currentSampleRate, kMaxInternalBlockSize);
     globalOutputEq.prepare(currentSampleRate, kMaxInternalBlockSize);
-    backingTrackPlayer.prepare(currentSampleRate, kMaxInternalBlockSize);
     metronome.prepare(currentSampleRate, kMaxInternalBlockSize);
     safetyLimiter.prepare(currentSampleRate);
     callBroadcaster.preparePrimary(currentSampleRate);
@@ -515,7 +509,6 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
         switch (n)
         {
             case ChainNodeType::Gate:      return 0; // Input/Gate
-            case ChainNodeType::Transpose:
             case ChainNodeType::Comp:
             case ChainNodeType::Pog:
             case ChainNodeType::Whammy:
@@ -572,11 +565,6 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
             case ChainNodeType::Gate:
                 ensureMono(bufL, bufR, isStereo);
                 inputSection.processNoiseGate(bufL, sidechainEnvBuffer.data(), numSamples, state);
-                break;
-
-            case ChainNodeType::Transpose:
-                ensureMono(bufL, bufR, isStereo);
-                transposeSection.process(bufL, numSamples, state);
                 break;
 
             case ChainNodeType::Comp:
@@ -790,28 +778,14 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         else
             juce::FloatVectorOperations::clear(monoPtr, chunk);
 
-        // Render BPM-Synced Metronome first into scratch buffer so Looper gets sample-accurate Beat 1 offset!
-        const int beatOneOffset = metronome.renderBlock(metroScratchL.data(), metroScratchR.data(), chunk, state);
+        // Render the metronome separately for the clean practice bus.
+        metronome.renderBlock(metroScratchL.data(), metroScratchR.data(), chunk, state);
 
         // Anchored Stage 1A: Input Trim -> Meter/Clip -> DC Block -> Tuner Tap -> 80 Hz HPF -> Clean Sidechain Env
         const juce::int64 tIn0 = profileStages ? juce::Time::getHighResolutionTicks() : 0;
         inputSection.processInputConditioning(monoPtr, chunk, state, &tuner, sidechainEnvBuffer.data());
         if (profileStages)
             stageTicks[0] += (juce::Time::getHighResolutionTicks() - tIn0);
-
-        // Anchored Stage 1A-Loop: PRE Looper (Tone Lab Mode — records clean DI & feeds whole modular chain!)
-        looper.processPreMono(monoPtr, chunk, state, beatOneOffset);
-
-        // Keep sidechain rect live when PRE Looper plays clean DI so Gate, Auto-Wah & Ducking react naturally
-        if (!state.looperPostMode.load(std::memory_order_relaxed))
-        {
-            const int ls = state.looperState.load(std::memory_order_relaxed);
-            if (ls == static_cast<int>(LooperState::Playing) || ls == static_cast<int>(LooperState::Overdub))
-            {
-                for (int i = 0; i < chunk; ++i)
-                    sidechainEnvBuffer[static_cast<size_t>(i)] = std::max(sidechainEnvBuffer[static_cast<size_t>(i)], std::abs(monoPtr[i]));
-            }
-        }
 
         // =====================================================================
         // FREE MULTI-INSTANCE & MULTI-SPLIT SIGNAL CHAIN GRAPH (Up to 16 Stages!)
@@ -903,9 +877,6 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                 gains.initialized = false;
         lastExecMask  = execMask;
 
-        // Anchored Stage 6B-Loop: POST Looper (Stereo Jam Mode — records full stereo wet rig!)
-        looper.processPostStereo(outL, outR, chunk, state, beatOneOffset);
-
         // Stage 6B-Mute: Smooth Guitar Tuner Mute Fade (12 ms) BEFORE Pad/Track/Click sum!
         if (tunerMuteSmoothed.isSmoothing() || tunerMuted)
         {
@@ -928,8 +899,6 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         globalOutputEq.processStereo(outL, outR, chunk, state);
 
         // Stage 6E: Clean Reference Practice Bus (POST-Tuner-Mute & POST-Global-EQ!)
-        // Backing Track Player (MP3/WAV + Pitch-Preserving Speed + A-B Loop) + BPM-Synced Metronome
-        backingTrackPlayer.processAndSumStereo(outL, outR, chunk, state);
         juce::FloatVectorOperations::add(outL, metroScratchL.data(), chunk);
         juce::FloatVectorOperations::add(outR, metroScratchR.data(), chunk);
 
@@ -992,7 +961,6 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         return (lastExecMask & (1u << static_cast<uint32_t>(n))) != 0u;
     };
     if (!wasExec(ChainNodeType::Gate))      inputSection.markGateSleeping(state);
-    if (!wasExec(ChainNodeType::Transpose)) transposeSection.markSleeping();
     if (!wasExec(ChainNodeType::Comp))      parallelComp.markSleeping(state);
     if (!wasExec(ChainNodeType::Pog))       pitchSection.markPogSleeping();
     if (!wasExec(ChainNodeType::Whammy))    pitchSection.markWhammySleeping();
@@ -1021,7 +989,6 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         modMask |= ActiveModuleBit::Drives;
     if (pitchSection.isPogCurrentlyActive())    modMask |= ActiveModuleBit::Pog;
     if (pitchSection.isWhammyCurrentlyActive()) modMask |= ActiveModuleBit::Whammy;
-    if (transposeSection.isCurrentlyActive())   modMask |= ActiveModuleBit::Transpose;
     if (wahSection.isCurrentlyActive())         modMask |= ActiveModuleBit::Wah;
     if (parallelComp.isCurrentlyActive())       modMask |= ActiveModuleBit::Comp;
     if (cabSection.isCurrentlyActive())         modMask |= ActiveModuleBit::DualIr;
@@ -1030,14 +997,10 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     if (stereoReverb.isCurrentlyActive() || stereoReverb2.isCurrentlyActive()) modMask |= ActiveModuleBit::Reverb;
     if (stereoReverb.isShimmerCurrentlyActive() || stereoReverb2.isShimmerCurrentlyActive()) modMask |= ActiveModuleBit::Shimmer;
     if (worshipPadSynth.isCurrentlyActive())    modMask |= ActiveModuleBit::Pad;
-    if (looper.isCurrentlyActive())             modMask |= ActiveModuleBit::Looper;
-    if (backingTrackPlayer.isCurrentlyActive()) modMask |= ActiveModuleBit::Track;
     state.activeModuleMask.store(modMask, std::memory_order_relaxed);
 
-    // Live Split Latency Telemetry: Driver Round-Trip + Active DSP Added Latency (0.0 ms when Capo=0 & Whammy=0%!)
+    // Live Split Latency Telemetry: Driver Round-Trip + Active DSP Added Latency (0.0 ms when Whammy=0%!)
     float dspAddedMs = 0.0f;
-    if (transposeSection.isCurrentlyActive())
-        dspAddedMs += transposeSection.getLatencyMs();
     if (pitchSection.isWhammyShiftingNow())
         dspAddedMs += pitchSection.getWhammyLatencyMs();
     const float drvMs = state.driverLatencyMs.load(std::memory_order_relaxed);

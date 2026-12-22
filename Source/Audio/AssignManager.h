@@ -62,10 +62,9 @@ enum class RigParamId : int
     SoloBoostDb = 0,
     MasterVolumeDb,
 
-    // Input & Gate & Virtual Capo
+    // Input & Gate
     InputGainDb,
     GateEnabled,
-    TransposeSemitones,
 
     // Parallel Compressor
     CompEnabled,
@@ -163,12 +162,7 @@ enum class RigParamId : int
     PadLevelDb,
     PadTone,
 
-    // Phase 8B: Studio & Practice Suite (Looper, Backing Track, Metronome)
-    LooperPostMode,
-    LooperLevelDb,
-    TrackSpeed,
-    TrackVolumeDb,
-    TrackLoopAB,
+    // Metronome
     MetroEnabled,
     MetroVolumeDb,
     MetroSwingPercent,

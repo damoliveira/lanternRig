@@ -11,6 +11,7 @@
 #include "Audio/AudioEngine.h"
 #include "Audio/RigState.h"
 #include "UI/PixelArtAssets.h"
+#include "UI/BpmField.h"
 
 namespace worship
 {
@@ -24,7 +25,7 @@ namespace worship
  *
  * - Left Toggle (`CENAS` | `CTRL`):
  *     * `CENAS`: 8 large square footswitch tiles (A..H / F1..F8), right-click for Scene menu.
- *     * `CTRL`:  4 Boss CTRL Macros (Q/W/E/R) + Looper (L) + Track (P) + Click (M) + Assign Matrix.
+ *     * `CTRL`: 4 Boss CTRL Macros (Q/W/E/R), Click (M) and Assign Matrix.
  * - `TAP` Tile: Click = Tap Tempo, Hold = Tuner, Right-Click = BPM menu, live beat pulse.
  * - Inline `AFINADOR` Tile: Click = Tuner ON/OFF, built-in `MUTE` toggle & `A440` ref cycle,
  *   bold monospace note readout + 11-tick pixel-sharp emerald tuning gauge.
@@ -54,8 +55,6 @@ public:
     std::function<void(int)>                    onSelectScene;
     std::function<void(int)>                    onSceneRightClick;
     std::function<void(int)>                    onTriggerCtrl;
-    std::function<void()>                       onLooperFootTap;
-    std::function<void()>                       onToggleTrack;
     std::function<void()>                       onToggleMetronome;
     std::function<void()>                       onOpenAssignMatrix;
     std::function<void()>                       onTapTempo;
@@ -65,13 +64,18 @@ public:
     std::function<void(float)>                  onSetTunerRefA4;
 
     UnifiedFootswitchDock(const PixelArtAssets& artAssets, AudioEngine& engine, RigState& state)
-        : assets(artAssets), audioEngine(engine), rigState(state)
+        : assets(artAssets), audioEngine(engine), rigState(state), bpmField(state)
     {
         setWantsKeyboardFocus(false);
+        bpmField.setFont(assets.makeMonoFont(13.5f, true));
+        bpmField.setInterceptsMouseClicks(false, true);
+        bpmField.onApply = [this](float value) { if (onSetBpm) onSetBpm(value); };
+        addAndMakeVisible(bpmField);
     }
 
     void setBeatPulse(bool lit) noexcept
     {
+        bpmField.refresh();
         if (beatLit != lit)
         {
             beatLit = lit;
@@ -90,6 +94,7 @@ public:
         if (showingCtrl != showCtrl)
         {
             showingCtrl = showCtrl;
+            resized();
             repaint();
         }
     }
@@ -117,15 +122,18 @@ public:
         tunerMuteBounds = tTop.removeFromRight(46);
         b.removeFromRight(8);
 
-        // 8 Footswitch Tiles (A..H or CTRL/Studio) + 1 TAP Tile = 9 square tiles!
+        // The CTRL deck uses six tiles. Scenes A–H use eight.
         const int gap = 7;
-        const int tileW = (b.getWidth() - gap * 8) / 9;
-        for (int i = 0; i < 8; ++i)
+        const int tileCount = showingCtrl ? 6 : 8;
+        const int tileW = (b.getWidth() - gap * tileCount) / (tileCount + 1);
+        tileBounds.fill({});
+        for (int i = 0; i < tileCount; ++i)
         {
             tileBounds[static_cast<size_t>(i)] = b.removeFromLeft(tileW);
             b.removeFromLeft(gap);
         }
         tapTileBounds = b;
+        bpmField.setBounds(tapTileBounds.reduced(4, 4).removeFromBottom(22));
     }
 
     void paint(juce::Graphics& g) override
@@ -220,10 +228,8 @@ public:
                 {
                     if (onTriggerCtrl) onTriggerCtrl(i);
                 }
-                else if (i == 4) { if (onLooperFootTap)    onLooperFootTap(); }
-                else if (i == 5) { if (onToggleTrack)      onToggleTrack(); }
-                else if (i == 6) { if (onToggleMetronome)  onToggleMetronome(); }
-                else if (i == 7) { if (onOpenAssignMatrix) onOpenAssignMatrix(); }
+                else if (i == 4) { if (onToggleMetronome) onToggleMetronome(); }
+                else if (i == 5) { if (onOpenAssignMatrix) onOpenAssignMatrix(); }
             }
             repaint();
             return;
@@ -236,14 +242,22 @@ public:
             {
                 juce::PopupMenu bpmMenu;
                 bpmMenu.addSectionHeader("Definir BPM");
+                bpmMenu.addItem(1, "Digitar BPM...");
                 for (int bpmOpt : { 60, 68, 72, 74, 78, 84, 92, 100, 110, 120, 128, 140 })
                     bpmMenu.addItem(bpmOpt, juce::String(bpmOpt) + " BPM");
                 bpmMenu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),
-                    [this](int chosen)
+                    [dock = juce::Component::SafePointer<UnifiedFootswitchDock>(this)](int chosen)
                     {
-                        if (chosen >= 40 && chosen <= 240 && onSetBpm)
-                            onSetBpm(static_cast<float>(chosen));
+                        if (dock == nullptr) return;
+                        if (chosen == 1) dock->bpmField.showEditor();
+                        else if (chosen >= 40 && chosen <= 240 && dock->onSetBpm)
+                            dock->onSetBpm(static_cast<float>(chosen));
                     });
+                return;
+            }
+            if (bpmField.getBounds().contains(pt))
+            {
+                bpmField.showEditor();
                 return;
             }
             tapPressed = true;
@@ -390,34 +404,15 @@ private:
                                active, hoveredTile == i, acc);
         }
 
-        // Tile 4: Looper [L]
-        const int ls = rigState.looperState.load(std::memory_order_relaxed);
-        juce::String loopLbl = "LOOP";
-        juce::String loopSub = "OFF";
-        bool loopActive = false;
-        juce::Colour loopCol = PixelPalette::emeraldMint;
-        if (ls == static_cast<int>(LooperState::Recording)) { loopLbl = "REC"; loopSub = "LIVE"; loopActive = true; loopCol = PixelPalette::whammyRed; }
-        else if (ls == static_cast<int>(LooperState::Overdub)) { loopLbl = "OVERDUB"; loopSub = "DUB"; loopActive = true; loopCol = PixelPalette::textGold; }
-        else if (ls == static_cast<int>(LooperState::Playing)) { loopLbl = "PLAYING"; loopSub = "ON"; loopActive = true; loopCol = PixelPalette::emeraldMint; }
-        else if (ls == static_cast<int>(LooperState::Stopped)) { loopLbl = "STOPPED"; loopSub = "RDY"; loopActive = false; }
-        drawFootswitchCard(g, tileBounds[4], "L", loopLbl, loopSub, loopActive, hoveredTile == 4, loopCol);
-
-        // Tile 5: Backing Track [P]
-        const bool trkPlay = rigState.trackPlaying.load(std::memory_order_relaxed);
-        const bool trkLoad = rigState.trackLoaded.load(std::memory_order_relaxed);
-        drawFootswitchCard(g, tileBounds[5], "P", trkPlay ? "TRACK ON" : "TRACK",
-                           trkPlay ? "PLAY" : (trkLoad ? "RDY" : "--"),
-                           trkPlay, hoveredTile == 5, PixelPalette::inputCyan);
-
-        // Tile 6: Metronome Click [M]
+        // Tile 4: Metronome Click [M]
         const bool clkOn = rigState.metroEnabled.load(std::memory_order_relaxed);
-        drawFootswitchCard(g, tileBounds[6], "M", clkOn ? "CLICK ON" : "CLICK",
+        drawFootswitchCard(g, tileBounds[4], "M", clkOn ? "CLICK ON" : "CLICK",
                            clkOn ? "SYNC" : "OFF",
-                           clkOn, hoveredTile == 6, PixelPalette::textGold);
+                           clkOn, hoveredTile == 4, PixelPalette::textGold);
 
-        // Tile 7: Boss Assign Matrix
-        drawFootswitchCard(g, tileBounds[7], "", "ASSIGN", "16x",
-                           false, hoveredTile == 7, PixelPalette::textGold,
+        // Tile 5: Boss Assign Matrix
+        drawFootswitchCard(g, tileBounds[5], "", "ASSIGN", "16x",
+                           false, hoveredTile == 5, PixelPalette::textGold,
                            &assets.getAssignMatrixIcon());
     }
 
@@ -445,12 +440,6 @@ private:
         g.drawText("TAP", juce::Rectangle<int>(juce::roundToInt(cx - 13.0f), juce::roundToInt(cy - 10.0f), 26, 20),
                    juce::Justification::centred, false);
 
-        const int bpmInt = juce::roundToInt(rigState.bpm.load(std::memory_order_relaxed));
-        g.setFont(assets.makeMonoFont(13.5f, true));
-        g.setColour(PixelPalette::textPrimary);
-        auto bpmR = tapTileBounds.reduced(4, 4);
-        bpmR.removeFromTop(36);
-        g.drawFittedText(juce::String(bpmInt) + " BPM", bpmR, juce::Justification::centred, 1, 0.85f);
     }
 
     void drawTunerTile(juce::Graphics& g) const
@@ -540,6 +529,7 @@ private:
     juce::Rectangle<int> modeCtrlBtnBounds;
     std::array<juce::Rectangle<int>, 8> tileBounds;
     juce::Rectangle<int> tapTileBounds;
+    BpmField bpmField;
     juce::Rectangle<int> tunerTileBounds;
     juce::Rectangle<int> tunerMuteBounds;
     juce::Rectangle<int> tunerRefBounds;

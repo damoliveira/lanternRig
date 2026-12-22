@@ -13,13 +13,11 @@ flowchart LR
     IN["Entrada Mono (IN 1 / IN 2)"] --> TRIM["Input Trim + DC Block"]
     TRIM --> TUN["Afinador YIN (Pre-Gate)"]
     TRIM --> HPF["HPF 80 Hz + Sidechain Limpo"]
-    HPF --> PRELOOP["PRE Looper (Tone Lab)"]
-    PRELOOP --> CHAIN["Cadeia Modular Livre (ate 16 Estagios + Multi-Splits Paralelos)"]
-    CHAIN --> POSTLOOP["POST Looper (Stereo Jam)"]
-    POSTLOOP --> MUTE["Tuner Mute Fade (12 ms)"]
+    HPF --> CHAIN["Cadeia Modular Livre (ate 16 Estagios + Multi-Splits Paralelos)"]
+    CHAIN --> MUTE["Tuner Mute Fade (12 ms)"]
     MUTE --> PAD["+ 12-Key Worship Pad Synth"]
     PAD --> GEQ["Global Output EQ (Phones / PA-FOH)"]
-    GEQ --> REF["+ Backing Track + Metronomo"]
+    GEQ --> REF["+ Metronomo"]
     REF --> MASTER["Master Volume -> Sanitizer NaN -> Brickwall Limiter -1.0 dBFS"]
     MASTER --> OUT["Saida Estereo (ASIO / WASAPI)"]
     MASTER --> CALL["Call Mode Stream (VB-Cable + Mic IN 1)"]
@@ -49,9 +47,8 @@ O LanternRig oferece **duas visões sincronizadas** (atalho **`V`** ou botões *
 - **Direita:** Medidores `IN` / `OUT`, LED **`CLIP!`** (clique para limpar), LED **`LIM`** (acende quando o limiter de `-1.0 dBFS` atua), botão **`CPU`** (abre a Telemetria/Qualidade), badge **`LAT`** (latência total = Driver + DSP; passe o mouse para ver o detalhamento) e **`Audio`** (configuração ASIO / WASAPI + botão `Open ASIO Control Panel`).
 - **Segunda Barra (Stage Strip):**
   - Badge do driver (`ASIO | 64 smp | 48.0 kHz`)
-  - **`-` `CAPO 0` `+`** (Transposição rápida)
   - **`PAD: OFF`** (Sintetizador de Worship Pad em 12 tons)
-  - **`Studio / Loop`** (Deck de Looper + Backing Track + Metrônomo)
+  - **`Metronome`** (Configurações do metrônomo)
   - **`PA/FOH` + `EQ`** (Perfil e Console de EQ Global de saída)
   - **`ASSIGN`** (Matriz de Assign estilo Boss GT-1000)
   - **`MIDI / +`** (Menu unificado: `MIDI Learn`, `Mapa MIDI CC`, `Phone Wi-Fi Remote :8080`, `Salvar Como`, `Reverter`, `Biblioteca`)
@@ -61,9 +58,10 @@ O LanternRig oferece **duas visões sincronizadas** (atalho **`V`** ou botões *
 ### Dock Inferior Unificado (Fixo em `CHAIN` e `BOARD`)
 - **Abas à esquerda (`CENAS` | `CTRL`):**
   - **`CENAS`:** 8 footswitches quadrados **`A`..`H`** (`F1`–`F8`) com troca sem corte (`0 ms`, preserva caudas de Delay e Reverb). **Clique direito** em qualquer cena abre menu: *Salvar estado atual na cena*, *Renomear/Cor*, *Copiar cena*, *Colar cena*.
-  - **`CTRL`:** transforma os 8 footswitches em **`Q` (CTRL 1)**, **`W` (CTRL 2)**, **`E` (CTRL 3)**, **`R` (CTRL 4)**, **`L` (LOOP)**, **`P` (TRACK)**, **`M` (CLICK)** e **`ASSIGN`**.
-- **Tile `TAP`:** Clique = Tap Tempo; Segurar (~450 ms) = Liga/desliga Afinador; Clique direito = Menu rápido de BPM (`60` a `140`).
-- **Tile `AFINADOR`:** Clique na nota/agulha = liga/desliga o afinador cromático YIN; mini-pill **`MUTE`** silencia a guitarra ao afinar (mantendo Pads e Backing Track tocando!); mini-pill **`440`** alterna a referência (`440` / `432` / `442 Hz`).
+  - **`CTRL`:** mostra **`Q` (CTRL 1)**, **`W` (CTRL 2)**, **`E` (CTRL 3)**, **`R` (CTRL 4)**, **`M` (CLICK)** e **`ASSIGN`**.
+- **Tempo manual** — Clique no número abaixo de `TAP` ou no BPM do metrônomo. Digite de 40 a 240 BPM. `Enter` confirma e `Esc` cancela.
+- **`TAP`** — Clique no círculo para marcar o tempo. Segure por 450 ms para alternar o afinador ou clique com o botão direito para abrir o menu de BPM.
+- **Tile `AFINADOR`:** Clique na nota/agulha = liga/desliga o afinador cromático YIN; mini-pill **`MUTE`** silencia a guitarra ao afinar (mantendo Pads e metrônomo tocando!); mini-pill **`440`** alterna a referência (`440` / `432` / `442 Hz`).
 
 ---
 
@@ -72,7 +70,7 @@ O LanternRig oferece **duas visões sincronizadas** (atalho **`V`** ou botões *
 Na visão **`CHAIN`**, a cadeia não é fixa — você pode **reordenar, adicionar, remover e criar múltiplos splits paralelos** (até **16 estágios**, com crossfade sem clique de 15 ms ao alterar a topologia):
 
 - **Pool pré-alocado (0% CPU quando fora da cadeia):**
-  - `Gate`, `Capo / Transpose`, `Parallel Comp`, `POG`, `Whammy`, `Wah / Env`
+  - `Gate`, `Parallel Comp`, `POG`, `Whammy`, `Wah / Env`
   - `TS8 / TS9`, `BB Preamp`, `Solo Boost`
   - **`Amp A` + `Amp B`** (Dual Amp independente!)
   - **`Cab A` e `Cab B`** (um IR por bloco)
@@ -116,16 +114,7 @@ O detector do Gate (e do Ducking de Delay/Reverb) lê o sinal **limpo da guitarr
 
 ---
 
-### 4.2 Virtual Capo / Transpose
-Usa `SignalsmithStretch` polifônico otimizado para acordes de guitarra. **Quando está em `0 ST`, é totalmente bypassado (`0.0 ms` de latência e `0% CPU`).**
-
-| Parâmetro | Faixa / Opções | Padrão | Significado |
-| :--- | :--- | :--- | :--- |
-| **`CAPO` (`-` / `+`)** | `-12` a `+12` semitons | `0 ST (STD)` | Transpõe toda a guitarra (ex.: `-1 = Eb`, `-2 = D`, `+2 = Capo 2`, `-12 = Baixo`). Clique no badge central para zerar (`0`). Latência ativa: `16.0 ms` (Ultra) / `13.3 ms` (Balanced). |
-
----
-
-### 4.3 Multi-Topology Studio & Stompbox Compressor (4 Topologias)
+### 4.2 Multi-Topology Studio & Stompbox Compressor (4 Topologias)
 Compressor paralelo calibrado especificamente para sinal de guitarra (`-36 dBFS` a `-6 dBFS`), com **Sidechain HPF interno em 90 Hz** (evita que a corda Mi grave embole ou bombee o detector), **Auto-Makeup inteligente**, **Soft-Clipper transparente em `-1.0 dBFS`** e **4 topologias analógicas distintas**:
 
 | Topologia (`TYPE`) | Circuito Inspirado | Característica |
@@ -149,7 +138,7 @@ Compressor paralelo calibrado especificamente para sinal de guitarra (`-36 dBFS`
 
 ---
 
-### 4.4 POG (Polyphonic Octave Generator — Worship Edition)
+### 4.3 POG (Polyphonic Octave Generator — Worship Edition)
 O **Dry** permanece direto. O POG acompanha os harmônicos da guitarra, com janelas maiores para os graves e menores para os agudos. Em 48 kHz, a latência nominal das vozes geradas é de 36 ms nos graves e 20 ms nos agudos. Balanced reduz a quantidade de harmônicos simultâneos.
 
 | Controle | Uso |
@@ -165,7 +154,7 @@ Na Chain, selecione o POG e escolha **12 Strings**, **Oct Bass**, **Organ** ou *
 
 ---
 
-### 4.5 Whammy (Pitch Bend Polifônico + MIDI Expression)
+### 4.4 Whammy (Pitch Bend Polifônico + MIDI Expression)
 Com **Smart Heel-Bypass**: mesmo ligado (`ON`), quando o `Treadle` está em **`0%` (`+0.0 ST`)**, o áudio passa direto em **`0.0 ms` / `0% CPU`**. Ao mover o pedal, entra sem clique em `13.3 ms` (Ultra) ou `10.7 ms` (Balanced).
 
 | Parâmetro | Opções / Faixa | Padrão | Significado |
@@ -178,7 +167,7 @@ Com **Smart Heel-Bypass**: mesmo ligado (`ON`), quando o `Treadle` está em **`0
 
 ---
 
-### 4.6 Wah / Auto-Wah Envelope Filter (Pré-Drive)
+### 4.5 Wah / Auto-Wah Envelope Filter (Pré-Drive)
 Filtro SVF ressonante com saturação analógica de indutor. No modo `Auto-Wah`, o detector lê o **sinal limpo pré-compressor**, preservando a sensibilidade da palhetada mesmo com compressor ligado!
 
 | Parâmetro | Opções / Faixa | Padrão | Significado |
@@ -196,7 +185,7 @@ Filtro SVF ressonante com saturação analógica de indutor. No modo `Auto-Wah`,
 
 ---
 
-### 4.7 Pool Unificado `OD` (Overdrive) — `OD 1` e `OD 2` (Oversampling 4x IIR)
+### 4.6 Pool Unificado `OD` (Overdrive) — `OD 1` e `OD 2` (Oversampling 4x IIR)
 Unifica **`BB Preamp`** e **`TS8`** em uma única categoria **`OD (Overdrive)`** com **2 instâncias independentes (`OD 1` e `OD 2`)** pré-alocadas (`0% CPU` em sleep quando desligadas/fora da cadeia). Cada slot permite escolher o circuito (`TS8` ou `BB`) diretamente no Inspector, e quando adjacentes compartilham um único estágio de oversampling 4x/2x IIR (zero aliasing entre pedais).
 
 - **Cadeia padrão de fábrica:** **`OD 1 (BB)` → `OD 2 (TS8)` → `AMP`** (BB de estágio 1–2 empurrando o TS8 limpo para saturar o amp com foco de médios!).
@@ -218,7 +207,7 @@ Unifica **`BB Preamp`** e **`TS8`** em uma única categoria **`OD (Overdrive)`**
 
 ---
 
-### 4.8 Seção de Amplificadores — `Amp A` e `Amp B` (Dual Amp Independente)
+### 4.7 Seção de Amplificadores — `Amp A` e `Amp B` (Dual Amp Independente)
 Tanto `Amp A` quanto `Amp B` (que dorme em `0% CPU` quando não usado) oferecem **5 modos** com troca sem clique:
 
 | Modo | Descrição / Característica Sonora |
@@ -249,7 +238,7 @@ Tanto `Amp A` quanto `Amp B` (que dorme em `0% CPU` quando não usado) oferecem 
 
 ---
 
-### 4.9 Gabinetes na Chain
+### 4.8 Gabinetes na Chain
 
 Cada bloco usa **um IR** ou a caixa interna 2x12. Na Board você edita o Cab A. Na Chain clique no próprio Cab A ou Cab B para escolher o WAV, ajustar o volume e os cortes. Um arquivo selecionado para B só toca se o bloco B estiver na Chain.
 
@@ -269,14 +258,14 @@ Em uma combinação de Full Rig e amp sem caixa, coloque o Cab **antes do Merge*
 
 ---
 
-### 4.10 Clean Solo Boost (Pós-Cab / Pré-Ambiência)
+### 4.9 Clean Solo Boost (Pós-Cab / Pré-Ambiência)
 | Parâmetro | Faixa | Padrão | Significado |
 | :--- | :--- | :--- | :--- |
 | **`SOLO BOOST`** | `0.0` a `+6.0 dB` | `0.0 dB` | Levanta o volume do solo limpo **após o amp/cab** (não altera a distorção, apenas destaca na mix e alimenta Delay/Reverb). Ideal para acionar via **`CTRL 1 (SOLO)`** ou cena de Solo! |
 
 ---
 
-### 4.11 Stereo Modulation (`Mod 1` e `Mod 2`)
+### 4.10 Stereo Modulation (`Mod 1` e `Mod 2`)
 True Stereo com 5 algoritmos clássicos. Com `Mod 2` na cadeia (`CHAIN`), você pode combinar dois ao mesmo tempo (ex.: Chorus em paralelo com Phaser!).
 
 | Modo | Característica Sonora |
@@ -297,7 +286,7 @@ True Stereo com 5 algoritmos clássicos. Com `Mod 2` na cadeia (`CHAIN`), você 
 
 ---
 
-### 4.12 Stereo Delay (`Delay 1` e `Delay 2` — 8 Modelos + Modulação Estéreo `0–100%`)
+### 4.11 Stereo Delay (`Delay 1` e `Delay 2` — 8 Modelos + Modulação Estéreo `0–100%`)
 Delay estéreo verdadeiro com linhas fracionárias Lagrange de 3ª ordem (até 5 s por canal), LFO estéreo em quadratura ajustável (`MOD 0%` = 100% pitch-locked; `>0%` = movimento estéreo/chorus/tape orgânico), curva de mix estilo Strymon, **Dynamic Ducking** no DI limpo e **8 modelos clássicos**:
 
 | Modo (`TYPE`) | Característica |
@@ -307,14 +296,15 @@ Delay estéreo verdadeiro com linhas fracionárias Lagrange de 3ª ordem (até 5
 | **`Analog BBD`** | Estilo BOSS DM-2: escurecimento progressivo (~2.85 kHz), saturação suave e modulação quente BBD via `MOD`. |
 | **`Tape Echo`** | Estilo EP-3 / RE-201: saturação de pré de fita, corte firme em 120 Hz, calor nos médio-agudos e wow+flutter orgânico ajustável via `MOD`. |
 | **`Multi-Head`** | Estilo Binson Echorec: 4 cabeças rítmicas (`0.25x`, `0.50x`, `0.75x`, `1.00x`) panoramizadas em estéreo. |
-| **`Ping-Pong`** | Rebate estéreo alternado Esquerda ↔ Direita travado em `SUBDIV A` / `SUBDIV B`. |
+| **`Ping-Pong`** | As repetições alternam entre esquerda e direita com um tempo comum. |
 | **`Ducking`** | Delay dinâmico de estúdio com ducking extra-responsivo: sai da frente durante frases rápidas e abre nas pausas. |
 | **`Reverse`** | Eco reverso com janelas Hann em crossfade duplo, sincronizado ao tempo. |
 
 | Parâmetro | Faixa / Opções | Padrão | Significado |
 | :--- | :--- | :--- | :--- |
-| **`SUBDIV A` & `SUBDIV B`** | **17 figuras:** `FREE (ms)`, `1/1`, `1/2.`, `1/2`, `1/2T`, `1/4.`, `1/4`, `1/4T`, `1/8.`, `1/8`, `1/8T`, **`2/3`**, `1/16.`, `1/16`, `1/16T`, `3/4`, `GOLDEN` | **`1/8`** & **`2/3`** | Seletores independentes para Delay A (L) e Delay B (R), disponíveis no `BOARD` (`A:` / `B:`) e no `CHAIN`. |
-| **`BPM` / `TIME A,B`** | `40` a `240 BPM` / `20–2000 ms` | `74 BPM` | Tempo global sincronizado ou tempo manual em ms quando em `FREE (ms)`. |
+| **`TAP SYNC`** | Ligado ou desligado | Por preset | Cada delay pode seguir o BPM global ou usar milissegundos livres. |
+| **`TIME`** | 20–2000 ms | Por preset | Com TAP SYNC desligado, ajuste o tempo livre. Dual Stereo oferece TIME A e TIME B. |
+| **`SUBDIV`** | 16 opções | Por preset | Com TAP SYNC ligado, escolha uma figura rítmica. Dual Stereo oferece SUBDIV A e SUBDIV B. |
 | **`FDBK`** | `0%` a `95%` | `42%` | Quantidade de repetições com proteção anti-runaway. |
 | **`MIX`** | `0%` a `100%` | `30%` | Nível das repetições (`0–50%` = Dry unity; `50–100%` = até Kill-Dry). |
 | **`MOD`** | `0%` a `100%` | `28%` | Modulação estéreo em quadratura (`0%` = 100% pitch-locked; `>0%` = chorus/BBD/wow+flutter musical). |
@@ -325,7 +315,7 @@ Delay estéreo verdadeiro com linhas fracionárias Lagrange de 3ª ordem (até 5
 
 ---
 
-### 4.13 Worship Stereo Reverb (`Reverb 1` e `Reverb 2` — 6 Espaços + Modulação FDN `0–100%`)
+### 4.12 Worship Stereo Reverb (`Reverb 1` e `Reverb 2` — 6 Espaços + Modulação FDN `0–100%`)
 Motor de reverb worship combinando **Tank Mecânico Dual-Spring**, matriz **FDN 8-Canais Walsh-Hadamard** com **8 LFOs independentes em fases espalhadas** (`MOD 0%` = tank estático; `>0%` = profundidade viva estilo BigSky/Lexicon), difusores em cascata, curva Strymon, Dynamic Ducking, Trails Auto-Sleep e **Freeze / Infinite Pad**!
 
 | Modo (`TYPE`) | Característica |
@@ -364,19 +354,11 @@ Sintetizador drone analógico-quente em 12 tonalidades (`C`, `C#`, `D`, `Eb`, `E
 Equalizador de console 5 bandas + HPF + LPF salvo em `global_settings.json` para compensar instantaneamente entre tocar de **Fones** e ligar direto na **Mesa / PA (FOH)** sem mexer em nenhum preset!
 - **Parâmetros (por perfil):** `Bypass`, `HPF` (`20–150 Hz`), `Low Shelf 100 Hz`, `Low Mid 350 Hz`, `High Mid 2.8 kHz`, `High Shelf 7.5 kHz` (todos `±12 dB`), `LPF` (`5–20 kHz`) + curva de resposta desenhada ao vivo.
 
-### 5.3 Studio & Practice Suite (`Studio / Loop`)
-1. **Pre/Post Looper (60 segundos estéreo + Undo/Redo):**
-   - **Modo `PRE (Tone Lab)`:** grava sua guitarra limpa (DI) logo após o Gate e injeta de volta na cadeia inteira — solte a guitarra para testar `.nam`, IRs, drives e delays com as mãos livres!
-   - **Modo `POST (Stereo Jam)`:** grava o som final estéreo já processado, permitindo trocar de preset para solar por cima da base gravada.
-   - **Controles:** `REC/PLAY/DUB` (`L`), `STOP` (`K`), `UNDO/REDO`, `CLEAR`, `Sync to Click` (alinha início/fim no tempo 1 do metrônomo), `Level` (`-36` a `+6 dB`).
-2. **Backing Track Player (MP3 / WAV / FLAC / OGG — Drag & Drop na janela!):**
-   - Soma na saída limpa pós-EQ e pós-Tuner Mute (você pode afinar sem pausar a música!).
-   - **Controles:** `Play/Pause` (`P`), `Rewind`, **`Speed`** (`50%` a `125%` preservando o tom!), **`Pitch`** (`-6` a `+6 st`), **`Loop A–B`** (marcar ponto A e ponto B para estudar solos), **`Volume`** (`-36` a `0 dB`).
-3. **Metrônomo Sincronizado ao BPM (`CLICK` — tecla `M`):**
-   - **Compassos:** `4/4`, `3/4`, `6/8`, `2/4`.
-   - **Subdivisões:** `1/4`, `1/8`, `.1/8`, `1/8T` (tercinas), `1/16`.
-   - **Swing %:** `50%` (reto) até `67%` (shuffle/groove gospel-funk).
-   - **Timbres:** `Woodblock`, `Digital`, `ShakerHat` + `Accent Beat 1` + `Volume` (`-36` a `0 dB`).
+### 5.3 Metrônomo sincronizado ao BPM (`CLICK` — tecla `M`)
+- **Compassos:** `4/4`, `3/4`, `6/8`, `2/4`.
+- **Subdivisões:** `1/4`, `1/8`, `.1/8`, `1/8T` (tercinas), `1/16`.
+- **Swing %:** `50%` (reto) até `67%` (shuffle/groove gospel-funk).
+- **Timbres:** `Woodblock`, `Digital`, `ShakerHat` + `Accent Beat 1` + `Volume` (`-36` a `0 dB`).
 
 ### 5.4 CALL MODE (`CALL` — Discord / Google Meet / Zoom)
 Transmite sua guitarra processada em tempo real para um cabo virtual (ex.: **`CABLE Input (VB-Audio Virtual Cable)`**) via ring-buffer lock-free (`AbstractFifo`) sem travar seu fone:
@@ -412,7 +394,7 @@ Permite que **1 único acionamento** altere vários parâmetros ao mesmo tempo (
 
 ### 6.4 Controle Remoto Wi-Fi no Celular (`PHONE :8080`)
 - Servidor HTTP embutido na porta `8080` acessível por qualquer celular/tablet na mesma rede Wi-Fi (com QR Code em `MIDI / + -> Phone Wi-Fi Remote`).
-- Controla Bancos, Patches, 8 Cenas, CTRL 1–4, Bypass dos pedais, Looper, Backing Track, Metrônomo, Worship Pads, Tap Tempo e sliders de Mix/Treadle/Wah em tempo real.
+- Controla Bancos, Patches, 8 Cenas, CTRL 1–4, Bypass dos pedais, Metrônomo, Worship Pads, Tap Tempo e sliders de Mix/Treadle/Wah em tempo real.
 
 ---
 
@@ -428,8 +410,6 @@ Permite que **1 único acionamento** altere vários parâmetros ao mesmo tempo (
 | **`Espaço`** | **Tap Tempo** |
 | **`T`** | Liga / desliga o **Afinador** |
 | **`F`** | Liga / desliga **Reverb Freeze / Pad** |
-| **`L`** / **`K`** | Looper **`REC/PLAY/DUB`** / **`STOP`** |
-| **`P`** | Backing Track **`Play / Pause`** |
 | **`M`** | Liga / desliga **Metrônomo** |
 | **`Esc`** | Sai do modo **Global MIDI Learn** |
 | **Duplo clique em qualquer knob** | Restaura o valor padrão do parâmetro |
@@ -437,7 +417,6 @@ Permite que **1 único acionamento** altere vários parâmetros ao mesmo tempo (
 ### Pastas de Dados (ao lado do `LanternRig.exe`)
 - `Models/` — Coloque seus arquivos **`.nam`** aqui.
 - `IRs/` — Coloque seus arquivos **`.wav`** de Impulse Response de gabinete aqui.
-- `Tracks/` — Coloque suas músicas/backing tracks (`.mp3`, `.wav`, `.flac`, `.ogg`) ou arraste direto na janela.
 - `Library/` e `Presets/` — Bancos e patches `.json`.
 - `assets/amps/` — *(Opcional)* Coloque imagens PNG customizadas (`ac30_head.png`, `fender_head.png`, `marshall_head.png`, `fusion_head.png`, `nam_head.png`) para substituir o visual procedural dos cabeçotes no `CHAIN`.
 - `global_settings.json`, `midi_map.json`, `worshiprig_audio.xml` — Configurações globais salvas automaticamente.

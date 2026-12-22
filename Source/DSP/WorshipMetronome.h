@@ -18,8 +18,6 @@ namespace worship
  *     1. Woodblock (warm resonant band-passed wooden click — in-ear worship feel)
  *     2. Digital (crisp studio pitched sine blip)
  *     3. Shaker / Hat (crisp high-passed short noise pulse)
- * - Outputs exact sample offset of Beat 1 within the current block (or -1) so
- *   WorshipLooper can quantize Start/End cleanly to Beat 1!
  *
  * Strictly zero-allocation and lock-free inside renderBlock().
  */
