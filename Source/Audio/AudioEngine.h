@@ -1,5 +1,6 @@
 #pragma once
 #include "Audio/CabRouting.h"
+#include "Audio/BlockProfiler.h"
 
 #include <JuceHeader.h>
 #include <vector>
@@ -64,6 +65,7 @@ public:
     /** Called periodically from the UI timer to free retired NAM/Track objects off the RT thread. */
     void performPeriodicHousekeeping();
     void resetTelemetryCounters() noexcept;
+    const BlockProfiler& getBlockProfiler() const noexcept { return blockProfiler; }
     void clearOverloadAndAutoProtect() noexcept;
 
     juce::AudioDeviceManager& getDeviceManager() noexcept { return deviceManager; }
@@ -179,6 +181,7 @@ private:
     float  smoothedCpuPercent      { 0.0f };
     float  peakCpuPercent          { 0.0f };
     double profilerWindowSec       { 0.0 };
+    BlockProfiler blockProfiler;
     float  windowWorstBlockMs      { 0.0f };
     float  windowStagePeakMs[6]    { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
     double sustainedOverloadSec    { 0.0 };

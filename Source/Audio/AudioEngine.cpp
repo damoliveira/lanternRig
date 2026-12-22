@@ -458,6 +458,7 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
 
 void AudioEngine::audioDeviceStopped()
 {
+    blockProfiler.reset();
     state.inputPeakLinear.store(0.0f, std::memory_order_relaxed);
     state.inputRmsLinear.store(0.0f, std::memory_order_relaxed);
     state.outputPeakL.store(0.0f, std::memory_order_relaxed);
@@ -554,7 +555,11 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
                 executedMask |= (1u << static_cast<uint32_t>(ChainNodeType::Ts8));
                 executedMask |= (1u << static_cast<uint32_t>(ChainNodeType::Bb));
                 if (profileStages)
-                    stageTicks[2] += (juce::Time::getHighResolutionTicks() - t0);
+                {
+                    const auto elapsed = juce::Time::getHighResolutionTicks() - t0;
+                    stageTicks[2] += elapsed;
+                    blockProfiler.record(ChainNodeType::None, elapsed);
+                }
                 ++idx;
                 continue;
             }
@@ -709,7 +714,11 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
         }
 
         if (profileStages)
-            stageTicks[stageBucket(node)] += (juce::Time::getHighResolutionTicks() - t0);
+        {
+            const auto elapsed = juce::Time::getHighResolutionTicks() - t0;
+            stageTicks[stageBucket(node)] += elapsed;
+            blockProfiler.record(node, elapsed);
+        }
     }
 }
 
@@ -1055,6 +1064,8 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     const auto endTicks = juce::Time::getHighResolutionTicks();
     const double elapsedSec = juce::Time::highResolutionTicksToSeconds(endTicks - startTicks);
     const double budgetSec  = static_cast<double>(numSamples) / currentSampleRate;
+    blockProfiler.finish(profileStages, budgetSec,
+                         profileStages ? double(juce::Time::getHighResolutionTicksPerSecond()) : 0.);
     const float  elapsedMs  = static_cast<float>(elapsedSec * 1000.0);
     const float  budgetMs   = static_cast<float>(budgetSec  * 1000.0);
     const float  instantCpu = static_cast<float>((elapsedSec / std::max(1.0e-6, budgetSec)) * 100.0);

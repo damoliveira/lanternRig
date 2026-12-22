@@ -1,4 +1,5 @@
 #include "Audio/PresetManager.h"
+#include "Audio/BlockProfiler.h"
 #include "Audio/BlockSettings.h"
 #include "Audio/ChainTransition.h"
 #include "DSP/DspUtils.h"
@@ -1403,6 +1404,27 @@ void modulationLevels()
 
 void testDsp()
 {
+    {
+        BlockProfiler profiler;
+        BlockProfiler::Snapshot data;
+        profiler.record(ChainNodeType::AmpA, 40);
+        profiler.record(ChainNodeType::AmpA, 10);
+        profiler.finish(true, .25, 1000);
+        check(!profiler.read(data), "Partial profile published");
+        profiler.record(ChainNodeType::AmpA, 75);
+        profiler.record(ChainNodeType::None, 30);
+        profiler.finish(true, .75, 1000);
+        check(profiler.read(data), "Missing profile");
+        const auto amp = data.rows[size_t(ChainNodeType::AmpA)];
+        check(amp.average == 12.5f && amp.peak == 20.f && data.rows[0].average == 3.f
+              && data.rows[0].peak == 4.f && !profiler.read(data), "Weighted block profile");
+        profiler.record(ChainNodeType::Reverb2, 20);
+        profiler.finish(true, .25, 1000);
+        profiler.finish(false, .25, 0);
+        profiler.finish(true, 1., 1000);
+        check(profiler.read(data) && data.rows[size_t(ChainNodeType::Reverb2)].peak == 0.f,
+              "Stale CPU measurements after closing telemetry");
+    }
     modulationLevels();
     testStereoMonitor();
     delayTiming();

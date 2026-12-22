@@ -11,6 +11,13 @@ Abra este arquivo primeiro. A divisão abaixo tem prioridade sobre a numeração
 
 ## Codex • motor de áudio e arquitetura
 
+**Prioridade para uso pessoal e testes com amigos**
+
+- Primeiro medir os presets reais na janela CPU. A aba Block usage mostra os blocos por custo médio. AVG e PEAK são percentuais do prazo de processamento do buffer, medidos em janelas de um segundo. Um pico de 100% significa que aquele bloco sozinho consumiu o prazo inteiro. Não somar picos de momentos diferentes. Os dois drives adjacentes que compartilham processamento aparecem como OD 1 + 2.
+- Para comparar computadores, verificar AVX2 antes de testar o EXE Windows atual. Começar com 48 kHz e 256 amostras se a interface permitir. Tocar o mesmo trecho por 30 s em um preset simples e em outro pesado. Incluir trocas de cenas e deixar as caudas soarem. Usar Copy report durante a passagem mais pesada e anotar nome do preset, processador, interface, driver e se houve estalos. O relatório copia a janela recente e os contadores do motor. Não transmite dados. O contador XRun também inclui alertas próximos do prazo.
+- Se houver falhas, repetir com Balanced, mantendo o buffer. Otimizar primeiro o bloco que concentrar custo nas medições. Comparar a mesma DI antes e depois. Se um amigo depender de máquina sem AVX2, avaliar uma base x64 compatível com seleção de instruções em tempo de execução, mantendo o único EXE.
+- Com desempenho estável, retomar o alinhamento dos IRs e o roteiro musical abaixo. Adiar versão móvel, perfis adicionais de qualidade e mudanças amplas de arquitetura até haver necessidade concreta.
+
 1. Monitor estéreo, largura independente por perfil e análise de compatibilidade mono por bandas. Validar no PA e em fones.
 2. Próxima entrega técnica: alinhamento de IRs A/B. Analisar os impulsos após corte e reamostragem fora do callback. Estimar atraso e polaridade por correlação normalizada. Mostrar confiança, oferecer prévia, aplicar e desfazer. Validar atrasos positivos e negativos, sinais invertidos, silêncio e sinais sem relação. Examinar a interação com a inversão do merge antes de alterar o grafo.
 3. Depois, medição de loudness e compensação de volume, EQ paramétrico com análise espectral, histórico e comparação A/B, morphing de cenas e spillover. Reservar mudanças de DSP, grafo, modelos NAM, persistência e migração para esta fila.
