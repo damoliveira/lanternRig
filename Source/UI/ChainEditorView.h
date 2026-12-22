@@ -619,7 +619,7 @@ public:
 
             if (e.mods.isPopupMenu())
             {
-                showBlockMenu(nb.node);
+                showBlockMenu(nb.node, e.getScreenPosition());
                 return;
             }
 
@@ -1102,7 +1102,7 @@ private:
             || !file.replaceWithText(juce::JSON::toString(data))) blockError();
     }
 
-    void showBlockMenu(ChainNodeType node)
+    void showBlockMenu(ChainNodeType node, juce::Point<int> clickPosition)
     {
         const auto family = blockSettings::family(node);
         juce::PopupMenu menu;
@@ -1129,7 +1129,8 @@ private:
         }
         menu.addSeparator();
         menu.addItem(8, "Remove block");
-        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this)
+                               .withTargetScreenArea(juce::Rectangle<int>().withPosition(clickPosition)),
             [safe = juce::Component::SafePointer<ChainEditorView>(this), files, node](int action)
         {
             if (!safe || !action || !safe->cachedTopology.contains(node)) return;
