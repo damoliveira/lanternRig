@@ -9,6 +9,7 @@
 #include "Audio/PresetManager.h"
 #include "Audio/RigState.h"
 #include "Audio/PatchHistory.h"
+#include "Audio/BlockLocks.h"
 #include "Network/WebRemoteServer.h"
 #include "UI/AmpFaceplateComponent.h"
 #include "UI/ChainEditorView.h"
@@ -349,6 +350,7 @@ private:
     bool                             chainEditorMode    { false };
     PresetData                       workingPatch;
     PatchHistory history;
+    BlockLocks blockLocks;
     bool historyPending = false, restoringRevision = false;
     std::unique_ptr<ChainEditorView>       chainEditorView;
     std::unique_ptr<UnifiedFootswitchDock> footswitchDock;

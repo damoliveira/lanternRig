@@ -1015,6 +1015,7 @@ MainComponent::MainComponent()
         m.addItem(PatchHistory::toggle,history.sideB() ? "Switch to A   Ctrl+B" : "Switch to B   Ctrl+B",history.ready());
         m.addItem(PatchHistory::copyOther,history.sideB() ? "Copy B to A" : "Copy A to B",history.ready());
         m.addItem(PatchHistory::restore,"Restore original",history.dirty());
+        if (blockLocks.any()) m.addItem(9,"Unlock all blocks");
         m.addSectionHeader("Patch / Biblioteca");
         m.addItem(7, "Smart Level Match...");
         m.addItem(8, "Auto Gain Match by Block...");
@@ -1026,6 +1027,12 @@ MainComponent::MainComponent()
             [this](int chosen)
             {
                 if (chosen >= PatchHistory::undo && chosen <= PatchHistory::restore) performHistory(chosen);
+                else if (chosen==9)
+                {
+                    blockLocks.clear();
+                    if (chainEditorView) chainEditorView->refreshFromGraph();
+                    showAssetStatusToast("All blocks unlocked");
+                }
                 else if (chosen == 1) toggleGlobalMidiLearn();
                 else if (chosen == 2)
                 {
@@ -2096,6 +2103,17 @@ MainComponent::MainComponent()
 
     // Phase 10 Pro Modular Chain Editor View (toggled via BOARD / CHAIN or shortcut V)
     chainEditorView = std::make_unique<ChainEditorView>(pixelAssets, audioEngine, rigState);
+    chainEditorView->isLocked = [this](ChainNodeType n)
+    {
+        return blockLocks.any() && blockLocks.matches(n,audioEngine.getSignalChainGraph().getCurrentTopology());
+    };
+    chainEditorView->onToggleLock = [this](ChainNodeType n)
+    {
+        auto current=captureRevision();
+        blockLocks.toggle(n,current);
+        showAssetStatusToast(current.chainTopology.label(n) + (blockLocks.matches(n,current.chainTopology)
+            ? " locked across patches and scenes" : " unlocked"));
+    };
     chainEditorView->onOpenCodex = [this](bool second, std::shared_ptr<RigState> slot) { openCodex(second,slot); };
     chainEditorView->onRigEdited = [this]
     {
@@ -2669,14 +2687,27 @@ void MainComponent::loadPresetByIndex(int index, const PresetData* revision)
         codexPanel.reset();
         codexInstance.reset();
     }
+    const bool carry = !revision && blockLocks.any();
+    uint64_t retained=0;
+    if (carry)
+    {
+        const auto live=captureRevision();
+        blockLocks.remember(live);
+        for (int i=1;i<RigState::trimCount;++i)
+            if (blockLocks.matches(ChainNodeType(i),live.chainTopology)) retained |= 1ull<<i;
+    }
     workingPatch       = revision ? *revision : list[static_cast<size_t>(index)];
     workingPatch.ensureDefaultScenesPopulated();
+    const int suspended = carry ? blockLocks.overlay(workingPatch) : 0;
+    for (int i=1;i<RigState::trimCount && retained;++i)
+        if (!blockLocks.matches(ChainNodeType(i),workingPatch.chainTopology)) retained &= ~(1ull<<i);
+    const auto kept = [retained](ChainNodeType n){ return (retained & (1ull<<int(n)))!=0; };
     currentSceneIndex  = std::clamp(workingPatch.activeSceneIndex, 0, SceneSnapshot::kNumScenes - 1);
     patchDirty         = revision && history.dirty();
 
     const auto& preset = workingPatch;
     PresetManager::applyToState(preset, rigState, audioEngine.getAssignManager(),
-                                &audioEngine.getSignalChainGraph(),revision!=nullptr);
+                                &audioEngine.getSignalChainGraph(),revision!=nullptr,retained);
     bool patchPathsMigrated = false;
     juce::String missingMsg;
 
@@ -2684,6 +2715,7 @@ void MainComponent::loadPresetByIndex(int index, const PresetData* revision)
     {
         auto& pedal = audioEngine.getOdNam(i);
         auto& path = workingPatch.odNam[i].path;
+        if (kept(i==0 ? ChainNodeType::Bb : ChainNodeType::Ts8)) continue;
         if (path.isEmpty()) { pedal.clearNamModel(); continue; }
         const auto asset = AssetLibrary::resolveAssetPath(path, AssetType::Model, true);
         if (asset.exists)
@@ -2703,7 +2735,8 @@ void MainComponent::loadPresetByIndex(int index, const PresetData* revision)
         }
     }
 
-    if (preset.namFilePath.isNotEmpty())
+    if (kept(ChainNodeType::AmpA)) selectNamInBox(audioEngine.getAmpSection().getCurrentNamFile());
+    else if (preset.namFilePath.isNotEmpty())
     {
         const auto resolved = AssetLibrary::resolveAssetPath(preset.namFilePath, AssetType::Model, true);
         if (resolved.exists)
@@ -2731,7 +2764,8 @@ void MainComponent::loadPresetByIndex(int index, const PresetData* revision)
         namFileBox.setSelectedId(1, juce::dontSendNotification);
     }
 
-    if (preset.namBFilePath.isNotEmpty())
+    if (kept(ChainNodeType::AmpB)) { /* Keep the loaded NAM, including when its file was moved. */ }
+    else if (preset.namBFilePath.isNotEmpty())
     {
         const auto resolvedB = AssetLibrary::resolveAssetPath(preset.namBFilePath, AssetType::Model, true);
         if (resolvedB.exists)
@@ -2755,7 +2789,8 @@ void MainComponent::loadPresetByIndex(int index, const PresetData* revision)
         audioEngine.getAmpSectionB().clearNamModel();
     }
 
-    if (preset.cabUseCustomIr && preset.cabIrPath.isNotEmpty())
+    if (kept(ChainNodeType::CabA)) { /* Retain the active convolver. */ }
+    else if (preset.cabUseCustomIr && preset.cabIrPath.isNotEmpty())
     {
         const auto resolved = AssetLibrary::resolveAssetPath(preset.cabIrPath, AssetType::IR, true);
         if (resolved.exists)
@@ -2784,7 +2819,8 @@ void MainComponent::loadPresetByIndex(int index, const PresetData* revision)
         audioEngine.getCabSection().selectBuiltInCab();
     }
 
-    if (preset.cabUseCustomIrB && preset.cabIrBPath.isNotEmpty())
+    if (kept(ChainNodeType::CabB)) { /* Retain the active convolver. */ }
+    else if (preset.cabUseCustomIrB && preset.cabIrBPath.isNotEmpty())
     {
         const auto resolvedB = AssetLibrary::resolveAssetPath(preset.cabIrBPath, AssetType::IR, true);
         if (resolvedB.exists)
@@ -2810,9 +2846,11 @@ void MainComponent::loadPresetByIndex(int index, const PresetData* revision)
         audioEngine.getCabSection().clearIrB();
     }
 
-    if (!revision && patchPathsMigrated && !workingPatch.isFactory && workingPatch.file.existsAsFile())
+    if (!revision && !carry && patchPathsMigrated && !workingPatch.isFactory && workingPatch.file.existsAsFile())
         presetManager->savePatchObject(currentBankIndex, workingPatch, workingPatch.file);
 
+    if (suspended>0)
+        missingMsg += "   " + juce::String(suspended) + " lock(s) on hold. Chain full or slot occupied.";
     if (missingMsg.isNotEmpty())
         showAssetStatusToast(missingMsg, true);
 
@@ -2876,7 +2914,8 @@ void MainComponent::selectSceneByIndex(int sceneIdx)
     workingPatch.activeSceneIndex = sceneIdx;
 
     // 0 ms GAPLESS Scene Recall: NEVER reloads .nam/.wav, NEVER clears Delay/Reverb trails!
-    SceneSnapshot::applyToStateGapless(workingPatch.scenes[static_cast<size_t>(sceneIdx)], rigState);
+    blockLocks.applyScene(workingPatch.scenes[static_cast<size_t>(sceneIdx)],rigState,
+                          audioEngine.getSignalChainGraph().getCurrentTopology());
     if (levelMatchWindow) levelMatchWindow->invalidateTake(true);
     refreshSceneBarVisuals();
     pushPresetListToRemote();

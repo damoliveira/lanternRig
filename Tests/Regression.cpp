@@ -7,6 +7,7 @@
 #include "DSP/ChainEq.h"
 #include "Audio/ExtraProcessor.h"
 #include "Audio/PatchHistory.h"
+#include "Audio/BlockLocks.h"
 #include "DSP/PitchSection.h"
 #include "DSP/CabSection.h"
 #include "DSP/AmpSection.h"
@@ -495,6 +496,72 @@ void pog()
 
 void presets()
 {
+    {
+        using N = ChainNodeType;
+        BlockLocks locks;
+        PresetData a,b;
+        a.delayEnabled=false;
+        a.delayFeedback=.72f;
+        a.delayTimeBMs=631.f;
+        a.delaySync=true;
+        a.blockTrimDb[int(N::Delay)]=-2.5f;
+        a.namFilePath="Models/held.nam";
+        a.cabIrPath="IR/held.wav";
+        b.bpm=128;
+        b.reverbMix=.19f;
+        for (auto n : {N::Delay,N::AmpA,N::CabA}) locks.toggle(n,a);
+        check(locks.overlay(b)==0 && !b.delayEnabled && b.delaySync && b.delayTimeBMs==631.f
+              && b.delayFeedback==.72f && b.blockTrimDb[int(N::Delay)]==-2.5f
+              && b.namFilePath==a.namFilePath && b.cabIrPath==a.cabIrPath
+              && b.bpm==128 && b.reverbMix==.19f,"lock patch and preserve tempo");
+        RigState live;
+        live.delayMix=.6f;
+        live.delayEnabled=true;
+        SceneSnapshot scene;
+        scene.delayMix=.1f;
+        scene.delayEnabled=false;
+        scene.reverbMix=.32f;
+        locks.applyScene(scene,live,a.chainTopology);
+        check(live.delayMix==.6f && live.delayEnabled && live.reverbMix==.32f && scene.delayMix==.1f,
+              "scene preserves locked block only");
+        locks.toggle(N::Delay,a);
+        locks.applyScene(scene,live,a.chainTopology);
+        check(live.delayMix==.1f && !live.delayEnabled,"unlock releases next recall");
+        locks.clear();
+        check(!locks.any(),"unlock all");
+        locks.toggle(N::Delay,a);
+        b.chainTopology.removeNode(N::Delay);
+        check(locks.overlay(b)==0 && b.chainTopology.contains(N::Delay),"insert missing locked block");
+        b.chainTopology={};
+        for (int i=0;i<16;++i)
+        {
+            auto n=b.chainTopology.available(N::Reverb);
+            if (isExtra(n)) b.chainTopology.kinds[extraIndex(n)]=N::Reverb;
+            b.chainTopology.insertSeriesAt(n,i);
+        }
+        check(locks.overlay(b)==1 && !b.chainTopology.contains(N::Delay)
+              && b.chainTopology.totalNodeCount()==16,"full graph does not evict");
+        locks.clear();
+        a.chainTopology.insertSeriesAt(N::Extra,1);
+        a.chainTopology.kinds[0]=N::Delay;
+        a.instances[0]=juce::var(123);
+        locks.toggle(N::Extra,a);
+        check(locks.overlay(b)==1 && b.chainTopology.kinds[0]==N::Reverb && b.instances[0].isVoid(),
+              "occupied instance of another type stays intact");
+        b.chainTopology.removeNode(N::Extra);
+        check(locks.overlay(b)==0 && b.chainTopology.kind(N::Extra)==N::Delay && int(b.instances[0])==123,
+              "suspended lock returns when space opens");
+        AssignManager manager;
+        PresetData boost;
+        boost.soloBoostDb=4.5f;
+        PresetManager::applyToState(boost,live,manager);
+        check(live.soloBoostDb==0.f,"ordinary preset disarms solo");
+        PresetManager::applyToState(boost,live,manager,nullptr,false,1ull<<int(N::SoloBoost));
+        check(live.soloBoostDb==4.5f,"locked solo survives assign reset");
+        live.soloBoostDb=0.f;
+        PresetManager::applyToState(boost,live,manager,nullptr,true);
+        check(live.soloBoostDb==4.5f,"history restores solo gain");
+    }
     {
         using H = PatchHistory;
         H h;

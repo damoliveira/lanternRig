@@ -2353,7 +2353,7 @@ PresetData PresetManager::captureFromState(const juce::String& name,
 void PresetManager::applyToState(const PresetData& p,
                                  RigState& s,
                                  AssignManager& assignManager,
-                                 SignalChainGraph* chainGraph, bool revision)
+                                 SignalChainGraph* chainGraph, bool revision, uint64_t retained)
 {
     const auto before = chainGraph ? chainGraph->getCurrentTopology() : ChainTopology{};
     for (int i=0; i<16; ++i)
@@ -2363,7 +2363,7 @@ void PresetManager::applyToState(const PresetData& p,
         const auto type = p.chainTopology.kind(id);
         const auto& data = p.instances[i];
         const auto file = data.getProperty("file","").toString();
-        if (!revision || !s.instances[i] || !before.contains(id) || before.kind(id)!=type ||
+        if ((!revision && !(retained & (1ull<<int(id)))) || !s.instances[i] || !before.contains(id) || before.kind(id)!=type ||
             s.instances[i]->instanceAsset!=file)
             s.instances[i]=std::make_shared<RigState>();
         auto& slot = *s.instances[i];
@@ -2599,7 +2599,7 @@ void PresetManager::applyToState(const PresetData& p,
     s.reverbDucking.store(p.reverbDucking, std::memory_order_relaxed);
     s.reverbDuckReleaseMs.store(p.reverbDuckReleaseMs, std::memory_order_relaxed);
     s.reverbTrails.store(p.reverbTrails, std::memory_order_relaxed);
-    s.reverbFreeze.store(false, std::memory_order_relaxed);
+    if (!(retained & (1ull<<int(ChainNodeType::Reverb)))) s.reverbFreeze.store(false, std::memory_order_relaxed);
 
     s.reverb2Enabled.store(p.reverb2Enabled, std::memory_order_relaxed);
     s.reverb2Mode.store(p.reverb2Mode, std::memory_order_relaxed);
@@ -2613,7 +2613,7 @@ void PresetManager::applyToState(const PresetData& p,
     s.reverb2Ducking.store(p.reverb2Ducking, std::memory_order_relaxed);
     s.reverb2DuckReleaseMs.store(p.reverb2DuckReleaseMs, std::memory_order_relaxed);
     s.reverb2Trails.store(p.reverb2Trails, std::memory_order_relaxed);
-    s.reverb2Freeze.store(false, std::memory_order_relaxed);
+    if (!(retained & (1ull<<int(ChainNodeType::Reverb2)))) s.reverb2Freeze.store(false, std::memory_order_relaxed);
 
     s.previewTrimDb.store(-100.f);
     s.chainEq.store(p.chainEq);
@@ -2621,8 +2621,11 @@ void PresetManager::applyToState(const PresetData& p,
         s.blockTrimDb[i].store(std::clamp(p.blockTrimDb[i], -12.f, 6.f));
     s.presetTrimDb.store(std::clamp(p.presetTrimDb, -12.f, 6.f));
     if (!revision) s.masterVolumeDb.store(kLockedMasterVolumeDb, std::memory_order_relaxed);
-    s.soloBoostDb.store(p.soloBoostDb, std::memory_order_relaxed);
     assignManager.loadPresetConfig(p.ctrlMacros, p.assigns, s);
+    // A regular patch load disarms the solo macro. An explicit revision or
+    // a pinned boost restores its actual gain after the macro reset.
+    if (revision || (retained & (1ull<<int(ChainNodeType::SoloBoost))))
+        s.soloBoostDb.store(p.soloBoostDb, std::memory_order_relaxed);
 }
 
 juce::var PresetManager::toJsonVar(const PresetData& p)

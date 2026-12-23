@@ -20,7 +20,7 @@ Abra este arquivo primeiro. A divisão abaixo tem prioridade sobre a numeração
 
 1. Monitor estéreo, largura independente por perfil e análise de compatibilidade mono por bandas. Validar no PA e em fones.
 2. Validar a escuta de IR ALIGN em uma cadeia paralela e conferir Preview, Original, Cancel e Reset Align com guitarra. Validar também os dois modos de compensação de volume.
-3. Depois, bloqueio por bloco, morphing de cenas e spillover. Reservar mudanças de DSP, grafo, modelos NAM, persistência e migração para esta fila.
+3. Depois, morphing de cenas e spillover. Reservar mudanças de DSP, grafo, modelos NAM, persistência e migração para esta fila.
 
 ## Ponto de retomada
 
@@ -77,7 +77,7 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 
 - [x] Histórico de edições sinalizadas pela interface, agrupadas ao soltar o mouse. Ctrl+Z/Y, 32 passos por versão, reinício ao carregar outro preset.
 - [x] Compare A/B com duas versões, cópia nos dois sentidos, retorno ao original e comparação de volumes via Smart Level Match.
-- [ ] Bloqueio por bloco na troca de presets e cenas. Definir precedência diante de MIDI, Assign, ativos ausentes e undo. Mostrar cadeado na cadeia.
+- [x] Bloqueio por bloco na troca de presets e cenas. Cadeado na cadeia, regras de prioridade e testes de conflitos.
 
 ### 3 • Utilitários de sinal e palco
 
@@ -122,6 +122,14 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 - [ ] Antigravity — após definição dos controles, revisar nomes, unidades, dicas e tamanhos do editor. Escrever guia com exemplos de ajustes e conferir a navegação.
 
 ## Diário de continuidade
+
+### Cadeado de blocos na sessão
+
+Na branch codex/lanternrig, o editor mostra LOCK e UNLOCK e oferece a mesma opção no botão direito. O cadeado dourado pode ser clicado para soltar o bloco. MIDI / + → Unlock all blocks também libera bloqueios suspensos. O estado dos cadeados termina ao fechar o app. SAVE grava os parâmetros efetivos no preset, sem gravar cadeados.
+
+BlockLocks.h conserva parâmetros, bypass, referências NAM/IR e ajuste de volume da vaga. O preset de destino define roteamento e BPM. Bloco ausente entra em série perto da posição anterior quando há vaga. Cadeia cheia ou instância com tipo incompatível suspende o bloqueio até a próxima troca compatível. Nenhum bloco é removido para abrir espaço. Arquivos já carregados continuam na memória nas trocas compatíveis. Se for necessário recarregar um arquivo ausente, vale o tratamento de arquivo ausente do preset.
+
+As edições manuais, MIDI, Assign, Undo/Redo e A/B continuam disponíveis. O próximo carregamento usa os valores atuais. O cadeado restringe a troca automática de parâmetros e não altera a cena gravada. Desbloquear mantém o som atual até nova troca. Tests/Regression.cpp cobre cenas, cópias, capacidade, trim e Solo Boost. Antigravity pode conferir a legibilidade do cadeado e testar com guitarra e controladora. Próxima etapa de DSP prevista para transições graduais entre cenas.
 
 ### Histórico e comparação A/B
 

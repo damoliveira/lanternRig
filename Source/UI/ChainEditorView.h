@@ -42,6 +42,8 @@ public:
     };
 
     std::function<void()>               onRigEdited;
+    std::function<bool(ChainNodeType)> isLocked;
+    std::function<void(ChainNodeType)> onToggleLock;
     std::function<void(bool,std::shared_ptr<RigState>)> onOpenCodex;
     std::function<void()>               onAssetChanged;
     std::function<void(const juce::String&, bool)> onAssetStatus;
@@ -169,6 +171,10 @@ public:
             }
         };
         addAndMakeVisible(inspRemoveBtn);
+        inspLockBtn.setWantsKeyboardFocus(false);
+        inspLockBtn.setTooltip("Keep this block when switching patches and scenes");
+        inspLockBtn.onClick = [this] { toggleLock(selectedNode); };
+        addAndMakeVisible(inspLockBtn);
 
         // Cabinet IR Selector Bar (shown inside Cab Hero Enclosure when CabA / CabB is selected)
         auto setupCabBtn = [this](juce::TextButton& b, const juce::String& txt, juce::Colour bg, juce::Colour fg, std::function<void()> cb)
@@ -412,6 +418,8 @@ public:
         inspRemoveBtn.setBounds(sh.removeFromRight(72));
         sh.removeFromRight(4);
         inspSplitBtn.setBounds(sh.removeFromRight(56));
+        sh.removeFromRight(4);
+        inspLockBtn.setBounds(sh.removeFromRight(74));
         sh.removeFromRight(10);
 
         inspectorHeaderContent = sh;
@@ -634,6 +642,7 @@ public:
             // Floating top-right (×) remove icon
             if (nb.node == hoveredNode && nb.removeBtnBounds.expanded(2).contains(pt))
             {
+                if (locked(nb.node)) { toggleLock(nb.node); return; }
                 auto topo = cachedTopology;
                 if (topo.removeNode(nb.node))
                     publishAndRefresh(topo);
@@ -1414,6 +1423,14 @@ private:
         }), true);
     }
 
+    bool locked(ChainNodeType n) const { return isLocked && isLocked(n); }
+    void toggleLock(ChainNodeType n)
+    {
+        if (onToggleLock) onToggleLock(n);
+        syncInspectorHeader();
+        repaint();
+    }
+
     void showBlockMenu(ChainNodeType node, juce::Point<int> clickPosition)
     {
         const auto type = cachedTopology.kind(node);
@@ -1421,6 +1438,7 @@ private:
         juce::PopupMenu menu;
         menu.addSectionHeader(cachedTopology.label(node));
         menu.addItem(1, isNodeEngaged(node) ? "Bypass" : "Enable");
+        menu.addItem(14, locked(node) ? "Unlock block" : "Lock across patches and scenes");
         juce::Array<juce::File> files;
         if (family.isNotEmpty())
         {
@@ -1454,13 +1472,14 @@ private:
             menu.addItem(7, "Reset settings");
         }
         menu.addSeparator();
-        menu.addItem(8, "Remove block");
+        menu.addItem(8, "Remove block", !locked(node));
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this)
                                .withTargetScreenArea(juce::Rectangle<int>().withPosition(clickPosition)),
             [safe = juce::Component::SafePointer<ChainEditorView>(this), files, node, type](int action)
         {
             if (!safe || !action || !safe->cachedTopology.contains(node) || safe->cachedTopology.kind(node)!=type) return;
             if (action == 9) { safe->manageFavorites(node, files); return; }
+            if (action == 14) { safe->toggleLock(node); return; }
             if (action == 10) { safe->confirmRemoval(blockFolder(type).getChildFile("default.settings"), true); return; }
             if (action == 8)
             {
@@ -2016,6 +2035,15 @@ private:
                              : (engaged ? PixelPalette::textPrimary : PixelPalette::textMuted));
         g.drawFittedText(getDynamicLabelForNode(nb.node),lblRect.withSizeKeepingCentre(nb.bodyBounds.getWidth()+18,19),juce::Justification::centred,1,0.62f);
 
+        if (locked(nb.node))
+        {
+            const auto badge = nb.removeBtnBounds.toFloat().withSizeKeepingCentre(18,18);
+            g.setColour(juce::Colour(0xff182323));
+            g.fillRoundedRectangle(badge,4);
+            g.setColour(PixelPalette::textGold);
+            g.drawRoundedRectangle(badge.translated(0,-2).withSizeKeepingCentre(7,9),3,1.6f);
+            g.fillRoundedRectangle(badge.translated(0,3).withSizeKeepingCentre(11,8),2);
+        }
         // Floating Hover Corner Controls: [⑂] (Parallel Split) & [×] (Remove -> 0% CPU)
         if (hovered && !isDraggingNode)
         {
@@ -2030,7 +2058,7 @@ private:
                 g.drawText(sym, pr, juce::Justification::centred, false);
             };
             drawMiniPill(nb.splitBtnBounds,  "Y", juce::Colour(0xFF0E3A47), PixelPalette::inputCyan);
-            drawMiniPill(nb.removeBtnBounds, "x", juce::Colour(0xFF581822), juce::Colour(0xFFFCA5A5));
+            if (!locked(nb.node)) drawMiniPill(nb.removeBtnBounds, "x", juce::Colour(0xFF581822), juce::Colour(0xFFFCA5A5));
         }
     }
 
@@ -2175,6 +2203,7 @@ private:
             inspBypassBtn.setVisible(false);
             inspSplitBtn.setVisible(false);
             inspRemoveBtn.setVisible(false);
+            inspLockBtn.setVisible(false);
             return;
         }
 
@@ -2227,6 +2256,12 @@ private:
         inspBypassBtn.setVisible(true);
         inspSplitBtn.setVisible(true);
         inspRemoveBtn.setVisible(true);
+        const bool held = locked(selectedNode);
+        inspRemoveBtn.setEnabled(!held);
+        inspLockBtn.setVisible(true);
+        inspLockBtn.setButtonText(held ? "UNLOCK" : "LOCK");
+        inspLockBtn.setColour(juce::TextButton::buttonColourId,held ? PixelPalette::textGold : juce::Colour(0xff193530));
+        inspLockBtn.setColour(juce::TextButton::textColourOffId,held ? PixelPalette::textDarkInk : PixelPalette::ts8Glow);
 
         const bool on = isNodeEngaged(selectedNode);
         const bool autoBypass = isFullRigCab(selectedNode);
@@ -3381,6 +3416,7 @@ private:
     juce::TextButton      inspBypassBtn;
     juce::TextButton      inspSplitBtn;
     juce::TextButton      inspRemoveBtn;
+    juce::TextButton      inspLockBtn;
 
     std::unique_ptr<RealisticAmpHeadView> realisticAmpView;
     std::shared_ptr<ExtraProcessor> editingInstance;
