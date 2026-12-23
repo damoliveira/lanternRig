@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include "Audio/SignalChainGraph.h"
+#include "Audio/ChainEqSettings.h"
 #include <atomic>
 #include <cstdint>
 #include <string>
@@ -676,6 +677,7 @@ struct RigState
     // Section 7: Output Stage & Programmable CTRL Macros / Expression
     // -------------------------------------------------------------------------
     std::atomic<float> presetTrimDb { 0.f };
+    ChainEqControl chainEq;
     static constexpr int trimCount = static_cast<int>(ChainNodeType::Count);
     std::array<std::atomic<float>, trimCount> blockTrimDb {};
     std::atomic<int> previewBlock { 0 };
@@ -688,6 +690,7 @@ struct RigState
         auto add = [&](N n, bool on) { if (on) mask |= 1u << unsigned(n); };
         add(N::Gate, gateEnabled);
         add(N::Comp, compEnabled);
+        add(N::Eq, chainEq.enabled);
         add(N::Pog, pogEnabled || octaveEnabled);
         add(N::Whammy, whammyEnabled);
         add(N::Wah, wahEnabled);

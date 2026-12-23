@@ -36,6 +36,7 @@ enum class ChainNodeType : uint8_t
     Mod2,      // Modulation Slot 2 (e.g., Phaser in parallel with Chorus!)
     Delay2,    // Stereo Delay Slot 2 (e.g., dual cascaded or parallel delays!)
     Reverb2,   // Stereo Reverb Slot 2
+    Eq,
     Count
 };
 

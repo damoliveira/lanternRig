@@ -29,6 +29,7 @@ const char* ChainTopology::getNodeKey(ChainNodeType node) noexcept
         case ChainNodeType::Mod2:      return "mod2";
         case ChainNodeType::Delay2:    return "delay2";
         case ChainNodeType::Reverb2:   return "reverb2";
+        case ChainNodeType::Eq:        return "chainEq";
         default:                       return "none";
     }
 }
@@ -55,6 +56,7 @@ const char* ChainTopology::getNodeShortLabel(ChainNodeType node) noexcept
         case ChainNodeType::Mod2:      return "MOD 2";
         case ChainNodeType::Delay2:    return "DELAY 2";
         case ChainNodeType::Reverb2:   return "REVERB 2";
+        case ChainNodeType::Eq:        return "EQ";
         default:                       return "---";
     }
 }
@@ -81,6 +83,7 @@ const char* ChainTopology::getNodeFullName(ChainNodeType node) noexcept
         case ChainNodeType::Mod2:      return "Modulation 2 (Phaser/Chorus/Trem)";
         case ChainNodeType::Delay2:    return "Stereo Delay 2";
         case ChainNodeType::Reverb2:   return "Stereo Reverb 2";
+        case ChainNodeType::Eq:        return "Studio EQ";
         default:                       return "None";
     }
 }
@@ -107,7 +110,7 @@ bool ChainTopology::isStereoCapable(ChainNodeType node) noexcept
         || node == ChainNodeType::Delay
         || node == ChainNodeType::Delay2
         || node == ChainNodeType::Reverb
-        || node == ChainNodeType::Reverb2;
+        || node == ChainNodeType::Reverb2 || node == ChainNodeType::Eq;
 }
 
 bool ChainTopology::isRemovable(ChainNodeType node) noexcept

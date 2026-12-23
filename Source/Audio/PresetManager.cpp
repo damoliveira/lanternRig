@@ -2331,6 +2331,7 @@ PresetData PresetManager::captureFromState(const juce::String& name,
 
     p.masterVolumeDb   = kLockedMasterVolumeDb;
     p.presetTrimDb = s.presetTrimDb.load();
+    p.chainEq = s.chainEq.load();
     for (int i = 1; i < RigState::trimCount; ++i) p.blockTrimDb[i] = s.blockTrimDb[i].load();
     p.soloBoostDb      = s.soloBoostDb.load(std::memory_order_relaxed);
     assignManager.exportPresetConfig(p.ctrlMacros, p.assigns);
@@ -2579,6 +2580,7 @@ void PresetManager::applyToState(const PresetData& p,
     s.reverb2Freeze.store(false, std::memory_order_relaxed);
 
     s.previewTrimDb.store(-100.f);
+    s.chainEq.store(p.chainEq);
     for (int i = 1; i < RigState::trimCount; ++i)
         s.blockTrimDb[i].store(std::clamp(p.blockTrimDb[i], -12.f, 6.f));
     s.presetTrimDb.store(std::clamp(p.presetTrimDb, -12.f, 6.f));
@@ -2830,6 +2832,7 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
 
     obj->setProperty("masterVolumeDb",    p.masterVolumeDb);
     obj->setProperty("presetTrimDb", p.presetTrimDb);
+    obj->setProperty("chainEq", p.chainEq.encode());
     auto* trims = new juce::DynamicObject();
     for (int i = 1; i < RigState::trimCount; ++i)
         if (p.blockTrimDb[i] != 0.f)
@@ -3098,6 +3101,7 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.masterVolumeDb    = kLockedMasterVolumeDb;
     out.presetTrimDb = std::clamp(getF("presetTrimDb", 0.f), -12.f, 6.f);
     out.blockTrimDb.fill(0.f);
+    out.chainEq = ChainEqSettings::decode(obj->getProperty("chainEq"));
     if (auto* trims = obj->getProperty("blockTrimDb").getDynamicObject())
         for (int i = 1; i < RigState::trimCount; ++i)
         {

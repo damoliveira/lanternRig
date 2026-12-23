@@ -20,7 +20,7 @@ Abra este arquivo primeiro. A divisão abaixo tem prioridade sobre a numeração
 
 1. Monitor estéreo, largura independente por perfil e análise de compatibilidade mono por bandas. Validar no PA e em fones.
 2. Validar a escuta de IR ALIGN em uma cadeia paralela e conferir Preview, Original, Cancel e Reset Align com guitarra. Validar também os dois modos de compensação de volume.
-3. Depois, EQ paramétrico com análise espectral, histórico e comparação A/B, morphing de cenas e spillover. Reservar mudanças de DSP, grafo, modelos NAM, persistência e migração para esta fila.
+3. Depois, histórico e comparação A/B, morphing de cenas e spillover. Reservar mudanças de DSP, grafo, modelos NAM, persistência e migração para esta fila.
 
 ## Ponto de retomada
 
@@ -89,8 +89,8 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 
 ### 4 • EQ, biblioteca NAM e gabinete
 
-- [ ] EQ móvel na cadeia, modos Low/High Cut, gráfico de 10 bandas e paramétrico de 6 bandas com frequência, ganho e Q. Resposta plana no reset.
-- [ ] Curva interativa com pontos arrastáveis e espectro em tempo real por FIFO e FFT fora da thread de áudio. Confirmar curva teórica contra impulso.
+- [x] EQ móvel na cadeia, modos Low/High Cut, gráfico de 10 bandas e paramétrico de 6 bandas com frequência, ganho e Q. Resposta plana no reset.
+- [x] Curva interativa com pontos arrastáveis e espectro em tempo real por FIFO e FFT fora da thread de áudio. Curva verificada contra impulso.
 - [ ] Central NAM/IR com busca, favoritos, classificação Clean/Crunch/Drive/High Gain, fabricante, tipo, taxa e calibração. Ganhos por captura, IR preferido e A/B com compensação. Reutilizar detecção Full Rig, NAM SETUP, medidores e calibração existentes.
 - [x] IR ALIGN em Cab A e Cab B, com prévia e restauração. Validar a soma no Mono Check da janela EQ.
 
@@ -122,6 +122,12 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 - [ ] Antigravity — após definição dos controles, revisar nomes, unidades, dicas e tamanhos do editor. Escrever guia com exemplos de ajustes e conferir a navegação.
 
 ## Diário de continuidade
+
+### Studio EQ
+
+Adicionar pelo menu EQ → Studio EQ. O bloco acompanha o preset e pode ser movido para um ramo paralelo. O EQ global de fones e PA continua independente. Arrastar pontos para editar as bandas ou selecionar a banda e digitar valores. Os marcadores dourados controlam os cortes. Os extremos 20 Hz e 20 kHz desligam os respectivos filtros. Reset limpa as duas curvas e os cortes. SAVE mantém o ajuste.
+
+O espectro mede a saída do bloco com FFT de 4096 amostras por canal na interface. A escala à esquerda representa ganho em dB e a direita representa nível espectral em dBFS. Testes de impulso em 44,1, 48 e 96 kHz. Antigravity pode validar visualmente os três modos em janelas de tamanhos diferentes e conferir a escuta antes e depois do amp.
 
 ### Auto Gain Match por bloco
 

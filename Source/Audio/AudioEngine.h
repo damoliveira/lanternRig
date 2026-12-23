@@ -17,6 +17,7 @@
 #include "DSP/GlobalOutputEq.h"
 #include "DSP/StereoMonitor.h"
 #include "DSP/LevelMatch.h"
+#include "DSP/ChainEq.h"
 #include "DSP/InputSection.h"
 #include "DSP/ParallelCompressor.h"
 #include "DSP/PitchSection.h"
@@ -68,6 +69,7 @@ public:
     void resetTelemetryCounters() noexcept;
     const BlockProfiler& getBlockProfiler() const noexcept { return blockProfiler; }
     LevelMatch& getLevelMatch() noexcept { return levelMatch; }
+    ChainEq& getChainEq() noexcept { return chainEq; }
     void clearOverloadAndAutoProtect() noexcept;
 
     juce::AudioDeviceManager& getDeviceManager() noexcept { return deviceManager; }
@@ -172,6 +174,7 @@ private:
     GlobalOutputEq         globalOutputEq;
     StereoMonitor          stereoMonitor;
     LevelMatch             levelMatch;
+    ChainEq chainEq;
     WorshipMetronome       metronome;
     BrickwallSafetyLimiter safetyLimiter;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> soloBoostSmoothed  { 1.0f };

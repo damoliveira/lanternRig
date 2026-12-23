@@ -14,6 +14,7 @@
 #include "UI/GlobalBpmCheckBox.h"
 #include "UI/PixelArtAssets.h"
 #include "UI/RealisticAmpHeadView.h"
+#include "UI/ChainEqView.h"
 
 namespace worship
 {
@@ -293,6 +294,9 @@ public:
         realisticAmpView->onAssetChanged = [this] { if (onAssetChanged) onAssetChanged(); };
         realisticAmpView->onAssetStatus  = [this](const juce::String& msg, bool isWarn) { if (onAssetStatus) onAssetStatus(msg, isWarn); };
         addChildComponent(*realisticAmpView);
+        eqView = std::make_unique<ChainEqView>(audioEngine.getChainEq(),rigState.chainEq,
+            [this]{ notifyEdited(); syncInspectorHeader(); repaint(canvasBounds); });
+        addChildComponent(*eqView);
 
         refreshFromGraph();
     }
@@ -414,6 +418,7 @@ public:
         layoutInspectorHeader();
 
         inspectorContentBounds = inspectorBounds;
+        if (eqView) eqView->setBounds(inspectorContentBounds);
         if (realisticAmpView != nullptr)
             realisticAmpView->setBounds(inspectorContentBounds);
 
@@ -939,6 +944,7 @@ private:
             case ChainNodeType::Delay2:    return rigState.delay2Enabled.load(std::memory_order_relaxed);
             case ChainNodeType::Reverb:    return rigState.reverbEnabled.load(std::memory_order_relaxed);
             case ChainNodeType::Reverb2:   return rigState.reverb2Enabled.load(std::memory_order_relaxed);
+            case ChainNodeType::Eq:        return rigState.chainEq.enabled.load();
             default:                       return false;
         }
     }
@@ -967,6 +973,7 @@ private:
             case ChainNodeType::Delay2:    rigState.delay2Enabled.store(next, std::memory_order_relaxed); break;
             case ChainNodeType::Reverb:    rigState.reverbEnabled.store(next, std::memory_order_relaxed); break;
             case ChainNodeType::Reverb2:   rigState.reverb2Enabled.store(next, std::memory_order_relaxed); break;
+            case ChainNodeType::Eq:        rigState.chainEq.enabled.store(next); break;
             default: break;
         }
     }
@@ -1183,6 +1190,7 @@ private:
         };
 
         addCategory("Dynamics",    { ChainNodeType::Gate, ChainNodeType::Comp });
+        addCategory("EQ",          { ChainNodeType::Eq });
         addCategory("FX & Wah", { ChainNodeType::Pog, ChainNodeType::Wah });
         addCategory("OD (Overdrive)", { ChainNodeType::Bb, ChainNodeType::Ts8, ChainNodeType::SoloBoost });
         addCategory("Amps",        { ChainNodeType::AmpA, ChainNodeType::AmpB });
@@ -1491,6 +1499,7 @@ private:
             case ChainNodeType::Delay2: rigState.delay2Enabled.store(true, std::memory_order_relaxed); break;
             case ChainNodeType::Reverb: rigState.reverbEnabled.store(true, std::memory_order_relaxed); break;
             case ChainNodeType::Reverb2:rigState.reverb2Enabled.store(true, std::memory_order_relaxed); break;
+            case ChainNodeType::Eq: rigState.chainEq.enabled.store(true); break;
             default: break;
         }
     }
@@ -1906,6 +1915,9 @@ private:
                     break;
                 case Node::SoloBoost:
                     for(int i : {-4,4}) { line(-9,i+3,0,i-4); p.lineTo(9,i+3); }
+                    break;
+                case Node::Eq:
+                    for (int i=-2;i<=2;++i) { line(i*6,-10,i*6,10); line(i*6-2,i%2?4:-4,i*6+2,i%2?4:-4); }
                     break;
                 case Node::Delay: case Node::Delay2:
                     for(int i=0;i<5;++i) line(i*6-12,2*i-10,i*6-12,10-2*i);
@@ -2448,7 +2460,9 @@ private:
                 realisticAmpView->syncFromState();
             }
         }
-        if (showAmp)
+        const bool showEq = selectionKind == SelectionKind::Node && selectedNode == ChainNodeType::Eq;
+        eqView->setVisible(showEq);
+        if (showAmp || showEq)
         {
             repaint(inspectorContentBounds);
             return;
@@ -3211,6 +3225,7 @@ private:
     juce::TextButton      inspRemoveBtn;
 
     std::unique_ptr<RealisticAmpHeadView> realisticAmpView;
+    std::unique_ptr<ChainEqView> eqView;
 
     std::vector<std::unique_ptr<StudioHardwareKnob>> genericKnobs;
     std::vector<std::unique_ptr<juce::Label>>        genericLabels;

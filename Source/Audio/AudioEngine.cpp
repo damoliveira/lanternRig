@@ -431,6 +431,7 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
     safetyLimiter.prepare(currentSampleRate);
     stereoMonitor.prepare(currentSampleRate);
     levelMatch.prepare(currentSampleRate);
+    chainEq.prepare(currentSampleRate);
     callBroadcaster.preparePrimary(currentSampleRate);
 
     transition.prepare(currentSampleRate);
@@ -514,6 +515,7 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
     {
         switch (n)
         {
+            case ChainNodeType::Eq:        return 4;
             case ChainNodeType::Gate:      return 0; // Input/Gate
             case ChainNodeType::Comp:
             case ChainNodeType::Pog:
@@ -572,6 +574,9 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
 
         switch (node)
         {
+            case ChainNodeType::Eq:
+                chainEq.process(bufL, isStereo ? bufR : nullptr, numSamples, state.chainEq);
+                break;
             case ChainNodeType::Gate:
                 ensureMono(bufL, bufR, isStereo);
                 inputSection.processNoiseGate(bufL, sidechainEnvBuffer.data(), numSamples, state);
@@ -1025,6 +1030,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         return (lastExecMask & (1u << static_cast<uint32_t>(n))) != 0u;
     };
     if (!wasExec(ChainNodeType::Gate))      inputSection.markGateSleeping(state);
+    if (!wasExec(ChainNodeType::Eq))        chainEq.sleep();
     if (!wasExec(ChainNodeType::Comp))      parallelComp.markSleeping(state);
     if (!wasExec(ChainNodeType::Pog))
     {

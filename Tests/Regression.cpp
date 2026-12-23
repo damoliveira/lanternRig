@@ -4,6 +4,7 @@
 #include "Audio/ChainTransition.h"
 #include "DSP/DspUtils.h"
 #include "DSP/LevelMatch.h"
+#include "DSP/ChainEq.h"
 #include "DSP/PitchSection.h"
 #include "DSP/CabSection.h"
 #include "DSP/AmpSection.h"
@@ -496,6 +497,15 @@ void presets()
         RigState s;
         AssignManager assigns;
         s.presetTrimDb = -4.25f;
+        ChainEqSettings eq;
+        eq.gain[2] = -4.5f;
+        eq.q[2] = 3;
+        eq.low = 75;
+        eq.graphic[1] = 6;
+        s.chainEq.store(eq);
+        const auto savedEq = juce::JSON::parse(juce::JSON::toString(blockSettings::capture(s, ChainNodeType::Eq)));
+        s.chainEq.store({});
+        check(blockSettings::apply(s, ChainNodeType::Eq, savedEq) && s.chainEq.load()==eq, "EQ block library");
         constexpr int mod = int(ChainNodeType::Mod);
         constexpr int delay = int(ChainNodeType::Delay);
         s.blockTrimDb[mod] = 4.f;
@@ -514,11 +524,14 @@ void presets()
         check(PresetManager::fromJsonVar(data, patch) && patch.presetTrimDb == -4.25f, "save committed trim only");
         PresetManager::applyToState(patch, s, assigns);
         check(s.previewTrimDb == -100.f, "clear preview on load");
+        check(patch.chainEq == eq, "EQ preset round trip");
+        data.getDynamicObject()->removeProperty("chainEq");
         check(s.blockTrimDb[mod] == 4.f && s.blockTrimDb[delay] == 3.f, "block trims persisted");
         data.getDynamicObject()->removeProperty("blockTrimDb");
         data.getDynamicObject()->removeProperty("presetTrimDb");
         check(PresetManager::fromJsonVar(data, patch) && patch.presetTrimDb == 0.f, "legacy unity trim");
         check(patch.blockTrimDb[mod] == 0.f, "legacy block unity");
+        check(patch.chainEq == ChainEqSettings{}, "legacy EQ flat");
     }
     {
         RigState src, dst;
@@ -675,6 +688,15 @@ void presets()
 
 void topology()
 {
+    {
+        auto t = ChainTopology::makeDefaultSeries();
+        t.insertSeriesAt(ChainNodeType::Eq, 2);
+        ChainTopology parsed;
+        check(ChainTopology::fromJsonVar(t.toJsonVar(), parsed)
+              && parsed.stages[2].contains(ChainNodeType::Eq), "EQ position round trip");
+        check(parsed.moveNodeToParallelWith(ChainNodeType::Eq, ChainNodeType::Delay, true)
+              && parsed.removeNode(ChainNodeType::Eq), "EQ split and remove");
+    }
     ChainTopology migrated;
     check(ChainTopology::fromJsonVar(juce::JSON::parse(R"({"preSplit":["pog","whammy"]})"), migrated)
           && migrated.totalNodeCount() == 1 && migrated.contains(ChainNodeType::Pog), "FX migration");
@@ -1493,6 +1515,44 @@ void modulationLevels()
 
 void testDsp()
 {
+    for (int sr : {44100, 48000, 96000})
+    {
+        auto eq = std::make_unique<ChainEq>();
+        ChainEqControl control;
+        for (int mode : {0,1,2})
+        {
+            ChainEqSettings s;
+            s.mode = mode;
+            s.low = 68;
+            s.high = 9000;
+            s.gain[2] = 6;
+            s.graphic[6] = -5;
+            control.store(s);
+            EqBank curve;
+            curve.configure(s, sr);
+            eq->prepare(sr);
+            std::vector<float> l(16384), r(l);
+            l[0] = 1;
+            eq->process(l.data(), r.data(), int(l.size()), control);
+            check(std::all_of(r.begin(), r.end(), [](float x){return x==0;}), "EQ stereo separation");
+            for (double hz : {40., 500., 2000., 12000.})
+            {
+                std::complex<double> response {};
+                for (int i=0; i<int(l.size()); ++i)
+                    response += double(l[i])*std::polar(1., -juce::MathConstants<double>::twoPi*hz*i/sr);
+                check(std::abs(20*std::log10(std::abs(response))-curve.response(hz)) < .01, "EQ impulse vs curve");
+            }
+            ChainEq::Frame sample;
+            check(eq->drain(&sample,1)==0, "analyser sleeps");
+            control.store({});
+            std::fill(l.begin(),l.end(),.125f);
+            eq->analyse = true;
+            eq->process(l.data(), nullptr, int(l.size()), control);
+            check(l.back()==.125f && eq->drain(&sample,1)==1 && sample[0]==sample[1], "flat EQ and mono FIFO");
+            eq->analyse = false;
+            while (eq->drain(&sample,1)) {}
+        }
+    }
     for (int rate : {44100, 48000, 96000})
     {
         LevelMatch meter;
