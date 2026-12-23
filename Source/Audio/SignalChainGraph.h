@@ -43,6 +43,7 @@ enum class ChainNodeType : uint8_t
 inline constexpr int extraIndex(ChainNodeType n) { return int(n)-int(ChainNodeType::Extra); }
 inline constexpr bool isExtra(ChainNodeType n) { return extraIndex(n)>=0 && n<ChainNodeType::Count; }
 class ExtraProcessor;
+class AmbienceBank;
 
 /**
  * Per-Split Parallel Mixer Configuration (clickable directly on any Merge Junction!).
@@ -99,6 +100,7 @@ struct ChainTopology
     static constexpr int kMaxStages = 16;
     std::array<ChainNodeType,16> kinds {};
     std::array<ExtraProcessor*,16> processors {};
+    AmbienceBank* ambience = nullptr;
     uint64_t generation = 0;
     ChainNodeType kind(ChainNodeType n) const noexcept { return isExtra(n) ? kinds[extraIndex(n)] : n; }
     ChainNodeType available(ChainNodeType requested) const noexcept;

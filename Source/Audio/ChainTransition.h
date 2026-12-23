@@ -33,6 +33,9 @@ public:
     }
 
     const ChainTopology& current() const noexcept { return active; }
+    bool changingPreset() const noexcept { return switching && active.ambience != next.ambience; }
+    float remainingGain() const noexcept { return float(position) / float(length); }
+    void setInitial(const ChainTopology& graph) noexcept { active=next=graph; switching=false; position=length; }
 
     int chunkSize(int available) const noexcept
     {
@@ -65,7 +68,7 @@ private:
 
     static bool sameRouting(const ChainTopology& a, const ChainTopology& b) noexcept
     {
-        if (a.stageCount != b.stageCount || a.processors != b.processors) return false;
+        if (a.stageCount != b.stageCount || a.processors != b.processors || a.ambience!=b.ambience) return false;
         for (int i = 0; i < a.stageCount; ++i)
         {
             const auto& x = a.stages[static_cast<size_t>(i)];

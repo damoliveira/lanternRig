@@ -211,6 +211,7 @@ SceneSnapshot SceneSnapshot::captureFromState(const RigState& s, const juce::Str
     sc.delayTimeAMs = s.delayTimeAMs.load();
     sc.delayTimeBMs = s.delayTimeBMs.load();
     sc.delayFeedback      = s.delayFeedback.load(std::memory_order_relaxed);
+    sc.ambientLevel=s.ambientLevel.load();
     sc.delayMix           = s.delayMix.load(std::memory_order_relaxed);
     sc.delayDucking       = s.delayDucking.load(std::memory_order_relaxed);
     sc.delay2Mode         = s.delay2Mode.load(std::memory_order_relaxed);
@@ -359,6 +360,7 @@ void SceneSnapshot::applyToStateGapless(const SceneSnapshot& sc, RigState& s) no
     s.delayTimeAMs.store(sc.delayTimeAMs);
     s.delayTimeBMs.store(sc.delayTimeBMs);
     s.delayFeedback.store(sc.delayFeedback, std::memory_order_relaxed);
+    s.ambientLevel=sc.ambientLevel;
     s.delayMix.store(sc.delayMix, std::memory_order_relaxed);
     s.delayDucking.store(sc.delayDucking, std::memory_order_relaxed);
     s.delay2Mode.store(sc.delay2Mode, std::memory_order_relaxed);
@@ -506,6 +508,7 @@ juce::var SceneSnapshot::toJsonVar() const
     o->setProperty("delayTimeAMs", delayTimeAMs);
     o->setProperty("delayTimeBMs", delayTimeBMs);
     o->setProperty("delayFeedback", delayFeedback);
+    o->setProperty("ambientLevel",ambientLevel);
     o->setProperty("delayMix", delayMix);
     o->setProperty("delayDucking", delayDucking);
     o->setProperty("delay2Mode", delay2Mode);
@@ -670,6 +673,7 @@ bool SceneSnapshot::fromJsonVar(const juce::var& v, SceneSnapshot& out)
     out.delay2Feedback = gF("delay2Feedback", 0.36f);
     out.delay2Mix = gF("delay2Mix", 0.26f);
     out.delayFeedback      = gF("delayFeedback", 0.42f);
+    out.ambientLevel=std::clamp(gF("ambientLevel",1.f),0.f,1.f);
     out.delayMix           = gF("delayMix", 0.30f);
     out.delayDucking       = gF("delayDucking", 0.0f);
     out.reverbMode = std::clamp(gI("reverbMode", static_cast<int>(ReverbMode::Hall)), 0, lastReverbMode);
@@ -769,6 +773,7 @@ void PresetData::ensureDefaultScenesPopulated()
         sc.delay2Sync = delay2Sync;
         sc.delay2TimeAMs = delay2TimeAMs;
         sc.delay2TimeBMs = delay2TimeBMs;
+        sc.ambientLevel=ambientLevel;
         sc.delayMix = delayMix; sc.delayDucking = delayDucking;
         sc.codex = codex; sc.codex2 = codex2;
         sc.shimmer = shimmer; sc.shimmer2 = shimmer2;
@@ -2274,6 +2279,7 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.delayTimeBMs       = s.delayTimeBMs.load(std::memory_order_relaxed);
     p.bpm                = s.bpm.load(std::memory_order_relaxed);
     p.delayFeedback      = s.delayFeedback.load(std::memory_order_relaxed);
+    p.ambientLevel=s.ambientLevel.load();
     p.delayMix           = s.delayMix.load(std::memory_order_relaxed);
     p.delayMod           = s.delayMod.load(std::memory_order_relaxed);
     p.delaySpread        = s.delaySpread.load(std::memory_order_relaxed);
@@ -2381,9 +2387,6 @@ void PresetManager::applyToState(const PresetData& p,
         },slot.fxMode.load(),model);
         slot.enableInstance(type,bool(data.getProperty("active",true)));
     }
-    if (chainGraph != nullptr)
-        chainGraph->publishTopology(p.chainTopology);
-
     s.inputGainDb.store(p.inputGainDb, std::memory_order_relaxed);
     s.hpf80Enabled.store(p.hpf80Enabled, std::memory_order_relaxed);
     s.gateEnabled.store(p.gateEnabled, std::memory_order_relaxed);
@@ -2558,6 +2561,7 @@ void PresetManager::applyToState(const PresetData& p,
     s.delayTimeBMs.store(p.delayTimeBMs, std::memory_order_relaxed);
     s.bpm.store(p.bpm, std::memory_order_relaxed);
     s.delayFeedback.store(p.delayFeedback, std::memory_order_relaxed);
+    s.ambientLevel=p.ambientLevel;
     s.delayMix.store(p.delayMix, std::memory_order_relaxed);
     s.delayMod.store(p.delayMod, std::memory_order_relaxed);
     s.delaySpread.store(p.delaySpread, std::memory_order_relaxed);
@@ -2629,6 +2633,8 @@ void PresetManager::applyToState(const PresetData& p,
     // a pinned boost restores its actual gain after the macro reset.
     if (revision || (retained & (1ull<<int(ChainNodeType::SoloBoost))))
         s.soloBoostDb.store(p.soloBoostDb, std::memory_order_relaxed);
+    if (chainGraph != nullptr)
+        chainGraph->publishTopology(p.chainTopology);
 }
 
 juce::var PresetManager::toJsonVar(const PresetData& p)
@@ -2816,6 +2822,7 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("delayTimeBMs",       p.delayTimeBMs);
     obj->setProperty("bpm",                p.bpm);
     obj->setProperty("delayFeedback",      p.delayFeedback);
+    obj->setProperty("ambientLevel",p.ambientLevel);
     obj->setProperty("delayMix",           p.delayMix);
     obj->setProperty("delayMod",           p.delayMod);
     obj->setProperty("delaySpread",        p.delaySpread);
@@ -3089,6 +3096,7 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.delayTimeBMs       = std::clamp(getF("delayTimeBMs", 500.0f), 20.0f, 2000.0f);
     out.bpm                = getF("bpm", 74.0f);
     out.delayFeedback      = getF("delayFeedback", 0.42f);
+    out.ambientLevel=std::clamp(getF("ambientLevel",1.f),0.f,1.f);
     out.delayMix           = getF("delayMix", 0.30f);
     out.delayMod           = std::clamp(getF("delayMod", 0.28f), 0.0f, 1.0f);
     out.delaySpread        = std::clamp(getF("delaySpread", 0.85f), 0.0f, 1.0f);

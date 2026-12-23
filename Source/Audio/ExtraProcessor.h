@@ -69,7 +69,7 @@ public:
         if (amp) amp->loadNamFileAsync(f);
         if (cab) cab->loadIrFile(f);
     }
-    void process(float* l,float* r,bool& stereo,CabRoute& route,const float* di,int n,const RigState& global) noexcept
+    void process(float* l,float* r,bool& stereo,CabRoute& route,const float* di,int n,const RigState& global,AmbientHold* smartGain=nullptr) noexcept
     {
         auto& s = *params;
         s.bpm.store(global.bpm.load(),std::memory_order_relaxed);
@@ -78,8 +78,8 @@ public:
         {
             if (!stereo) juce::FloatVectorOperations::copy(r,l,n);
             stereo = true;
-            if (delay) delay->processStereo(l,r,n,s,di);
-            if (reverb) reverb->processStereo(l,r,n,s,di);
+            if (delay) delay->processStereo(l,r,n,s,di,smartGain);
+            if (reverb) reverb->processStereo(l,r,n,s,di,smartGain);
             if (mod) mod->processStereo(l,r,n,s);
             return;
         }

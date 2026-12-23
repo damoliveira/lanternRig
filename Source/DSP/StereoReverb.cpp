@@ -512,7 +512,7 @@ void StereoReverb::configureModeGeometry(ReverbMode mode, bool crossfadeFromCurr
 }
 
 void StereoReverb::processStereo(float* left, float* right, int numSamples, RigState& state,
-                                 const float* cleanSidechainEnv) noexcept
+                                 const float* cleanSidechainEnv, AmbientHold* smartGain) noexcept
 {
     if (left == nullptr || right == nullptr || numSamples <= 0)
         return;
@@ -1327,6 +1327,7 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             }
         }
 
+        if (smartGain) duckGain=std::min(duckGain,smartGain->duck()[i]);
         wetL = wetOutHpfL.processSample(wetL) * wetGateG * duckGain;
         wetR = wetOutHpfR.processSample(wetR) * wetGateG * duckGain;
 
@@ -1338,6 +1339,9 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
         const float normDry = 1.0f - enabledGain * std::max(0.0f, (mixVal - 0.5f) * 2.0f);
         const float normWet = (mixVal <= 0.5f) ? (mixVal * 2.0f) : 1.0f;
 
+        const float macro=smartGain ? smartGain->wet(i) : 1.f;
+        wetL*=macro;
+        wetR*=macro;
         if (snB > 0.0001f)
         {
             const float effMix = computeSupernovaEffectiveMix(mixVal);
@@ -1346,6 +1350,7 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
 
             const float dryGain = normDry + snB * (snDry - normDry);
             const float wetGain = normWet + snB * (snWet - normWet);
+            if (smartGain) smartGain->space(wetL*wetGain,wetR*wetGain);
 
             left[i]  = inL * dryGain + wetL * wetGain;
             right[i] = inR * dryGain + wetR * wetGain;
@@ -1353,6 +1358,7 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
         else
         {
             left[i]  = inL * normDry + wetL * normWet;
+            if (smartGain) smartGain->space(wetL*normWet,wetR*normWet);
             right[i] = inR * normDry + wetR * normWet;
         }
     }

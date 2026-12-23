@@ -1,4 +1,5 @@
 #pragma once
+#include "Audio/AmbientHold.h"
 
 #include <JuceHeader.h>
 #include <array>
@@ -49,7 +50,7 @@ public:
     void reset() noexcept;
 
     void processStereo(float* left, float* right, int numSamples, RigState& state,
-                       const float* cleanSidechainEnv = nullptr) noexcept;
+                       const float* cleanSidechainEnv = nullptr, AmbientHold* smartGain = nullptr) noexcept;
     bool isCurrentlyActive() const noexcept        { return currentlyActive; }
     bool isShimmerCurrentlyActive() const noexcept { return shimmerWasActive; }
     void markSleeping(RigState& state) noexcept

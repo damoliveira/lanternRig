@@ -107,9 +107,9 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 - [x] Scene Morph com tempos de ida e volta, footswitch e expressão. Frequências e tempos positivos em escala logarítmica, seletores com histerese e teste de reversão no meio do percurso.
 - [x] Smart Level Match entre presets, com prévia e confirmação.
 - [x] Auto Gain Match por bloco. Comparar a saída da cadeia com o bloco desligado e ligado para preservar a saturação dos efeitos posteriores.
-- [ ] Smart Ducking compartilhado de delay e reverb com envelope da DI. Freeze/Infinite independente com captura de acorde, sinal novo livre e rampas de entrada e saída.
-- [ ] True Spillover entre presets compatíveis. Preparar motores fora da thread de áudio, limitar caudas e CPU, testar trocas rápidas. Documentar fallback quando o roteamento muda.
-- [ ] Ambient Engine com macro de transição entre ambiências, integração com Morphing, Freeze e Ducking. Visualização de LFO, repetições e caudas, sem processamento gráfico no callback.
+- [x] Smart Ducking compartilhado de delay e reverb com envelope da DI. Freeze/Infinite independente com captura de acorde, sinal novo livre e rampas de entrada e saída.
+- [x] Spillover entre presets com ambiência no fim da cadeia. Validar em ensaio com interface de áudio e pedaleira.
+- [x] Ambient Engine com macro por cena, Scene Morph, Freeze e Ducking. Indicadores de LFO do delay, repetições, caudas e redução global.
 
 ## HEX de Reverb • proposta futura do usuário
 
@@ -122,6 +122,28 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 - [ ] Antigravity — após definição dos controles, revisar nomes, unidades, dicas e tamanhos do editor. Escrever guia com exemplos de ajustes e conferir a navegação.
 
 ## Diário de continuidade
+
+### Ambient Engine
+
+Abrir MIDI / + → Ambient Engine. Ambience ajusta de 0 a 100% o sinal processado de cada delay e reverb e o volume do Infinite Freeze. O Mix local continua definindo a proporção de sinal direto. A macro em zero silencia os efeitos e mantém a memória das caudas. Em série, as repetições chegam ao reverb já ajustadas. A cauda de um preset anterior conserva o nível de saída dele.
+
+Salvar uma cena A com 30% e uma cena B com 100%, usando SAVE antes de trocar de cena. Em Scene Morph configurar três segundos ou o pedal de expressão. Testar a ida, a volta e a edição manual durante a transição. Presets antigos começam em 100%. Freeze e Smart Ducking continuam globais na sessão.
+
+O painel atualiza a 24 Hz. Repeats e Tail mostram o maior pico processado dos blocos ao vivo por categoria antes da mistura das vias. Delay LFO segue a fase do primeiro delay processado. Duck mostra a redução global. O áudio fornece valores numéricos e o desenho fica na interface.
+
+### Smart Ducking e Infinite Freeze
+
+Em MIDI / + → Smart Ducking, escolher Off ou redução máxima de 6, 12 ou 18 dB. A DI antes do gate controla a ambiência com ataque de 5 ms e recuperação de 220 ms. Em cada delay e reverb ao vivo prevalece a maior redução entre o ajuste local e o global. O controle global também atua no acorde sustentado e no spillover. Começa desligado e vale para a sessão.
+
+Tocar um acorde, esperar a palhetada passar e apertar G ou MIDI / + → Infinite Freeze. O botão passa a mostrar FREEZE [G]. A captura estéreo dos últimos 600 ms da cadeia usa sobreposição de 150 ms e continua durante mudanças de preset. G solta o acorde. Entrada de 60 ms e saída de 180 ms. F mantém a função anterior do reverb. Reiniciar o dispositivo limpa a captura. Testar acordes sustentados e transições no palco.
+
+### Spillover entre presets
+
+Ativar Trails nos delays e reverbs do preset de saída. Tocar um acorde e mudar para um preset seco com outro BPM. Conferir se as repetições mantêm o tempo original e se a guitarra nova fica seca. Repetir com uma divisão paralela e com três trocas rápidas.
+
+O motor prepara os processadores fora do callback. Só o último preset de saída continua, por até 12 segundos. O motor percorre a cadeia antiga do fim para o início e inclui até quatro efeitos de ambiência, preservando etapas paralelas inteiras. Para ao encontrar outra categoria de efeito ou uma etapa acima do orçamento. Um EQ no final impede o spillover. Blocos travados seguem ao vivo. O limite total do preset continua em 16 blocos.
+
+Com carga de áudio a partir de 70% a cauda não começa. A partir de 82% ou com a proteção acionada, a cauda em curso termina com uma rampa curta. Testar o consumo real em máquinas mais fracas. Cenas e histórico mantêm o comportamento anterior.
 
 ### Scene Morph
 

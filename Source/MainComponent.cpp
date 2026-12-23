@@ -5,6 +5,7 @@
 #include "UI/CallModeDialog.h"
 #include "UI/GlobalEqDialog.h"
 #include "UI/SceneMorphPanel.h"
+#include "UI/AmbientPanel.h"
 #include "UI/MidiMapDialog.h"
 #include "UI/PhoneRemoteDialog.h"
 #include "UI/StudioSuiteDialog.h"
@@ -1017,6 +1018,14 @@ MainComponent::MainComponent()
         m.addItem(PatchHistory::copyOther,history.sideB() ? "Copy B to A" : "Copy A to B",history.ready());
         m.addItem(PatchHistory::restore,"Restore original",history.dirty());
         if (blockLocks.any()) m.addItem(9,"Unlock all blocks");
+        m.addSectionHeader("Ambience");
+        m.addItem(16,"Ambient Engine...");
+        m.addItem(11,"Infinite Freeze [G]",true,audioEngine.ambience.hold.load());
+        juce::PopupMenu duckMenu;
+        for (int i=0;i<=3;++i)
+            duckMenu.addItem(12+i,i==0 ? juce::String("Off") : juce::String(-6*i)+" dB",
+                             true,audioEngine.ambience.depthDb.load()==6*i);
+        m.addSubMenu("Smart Ducking",duckMenu);
         m.addSectionHeader("Patch / Biblioteca");
         m.addItem(10,"Scene Morph...");
         m.addItem(7, "Smart Level Match...");
@@ -1029,6 +1038,31 @@ MainComponent::MainComponent()
             [this](int chosen)
             {
                 if (chosen >= PatchHistory::undo && chosen <= PatchHistory::restore) performHistory(chosen);
+                else if (chosen==16)
+                {
+                    auto panel=std::make_unique<AmbientPanel>();
+                    auto safe=juce::Component::SafePointer<MainComponent>(this);
+                    panel->read=[safe]() -> AmbientPanel::Reading
+                    {
+                        if (!safe) return {};
+                        auto& a=safe->audioEngine.ambience;
+                        return {safe->rigState.ambientLevel.load(),a.repeats.load(),a.tail.load(),
+                                a.phase.load(),a.reduction.load(),a.depthDb.load(),a.hold.load()};
+                    };
+                    panel->change=[safe](float v)
+                    {
+                        if (!safe) return;
+                        safe->rigState.ambientLevel=v;
+                        safe->markPatchDirty();
+                    };
+                    panel->setDepth=[safe](int v){ if (safe) safe->audioEngine.ambience.depthDb=v; };
+                    panel->toggle=[safe]{ if (safe) safe->toggleInfiniteFreeze(); };
+                    panel->refresh();
+                    juce::CallOutBox::launchAsynchronously(std::move(panel),
+                        getLocalArea(&stageMenuButton,stageMenuButton.getLocalBounds()),this);
+                }
+                else if (chosen==11) toggleInfiniteFreeze();
+                else if (chosen>=12 && chosen<=15) audioEngine.ambience.depthDb.store((chosen-12)*6);
                 else if (chosen==10) openSceneMorph(getLocalArea(&stageMenuButton,stageMenuButton.getLocalBounds()));
                 else if (chosen==9)
                 {
@@ -2713,6 +2747,7 @@ void MainComponent::loadPresetByIndex(int index, const PresetData* revision)
     patchDirty         = revision && history.dirty();
 
     const auto& preset = workingPatch;
+    if (!revision) audioEngine.preparePresetAmbience(retained);
     PresetManager::applyToState(preset, rigState, audioEngine.getAssignManager(),
                                 &audioEngine.getSignalChainGraph(),revision!=nullptr,retained);
     bool patchPathsMigrated = false;
@@ -3612,6 +3647,13 @@ void MainComponent::registerTapTempo()
     }
 }
 
+void MainComponent::toggleInfiniteFreeze()
+{
+    const bool on=!audioEngine.ambience.hold.load();
+    audioEngine.ambience.hold.store(on);
+    showAssetStatusToast(on ? "Infinite Freeze ON  |  G to release" : "Infinite Freeze OFF");
+}
+
 bool MainComponent::keyPressed(const juce::KeyPress& key)
 {
     if (dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent()) != nullptr)
@@ -3640,6 +3682,11 @@ bool MainComponent::keyPressed(const juce::KeyPress& key)
     }
 
     const auto ch = juce::CharacterFunctions::toUpperCase(key.getTextCharacter());
+    if (ch=='G' && !key.getModifiers().isCommandDown() && !key.getModifiers().isAltDown())
+    {
+        toggleInfiniteFreeze();
+        return true;
+    }
     if (ch == 'V')
     {
         setViewMode(!chainEditorMode);
@@ -4624,10 +4671,11 @@ void MainComponent::timerCallback()
     if (slowTick4Hz)
     {
         const bool learnArmed = audioEngine.getMidiController().isGlobalLearnMode();
+        const bool frozen=audioEngine.ambience.hold.load();
         setButtonIfChanged(stageMenuButton,
-                           learnArmed ? "MIDI LEARN!" : history.sideB() ? "MIDI / + B" : "MIDI / +",
-                           learnArmed ? PixelPalette::bbGold : juce::Colour(0xFF142A22),
-                           learnArmed ? PixelPalette::outlineDark : PixelPalette::textGold);
+                           learnArmed ? "MIDI LEARN!" : frozen ? "FREEZE [G]" : history.sideB() ? "MIDI / + B" : "MIDI / +",
+                           learnArmed ? PixelPalette::bbGold : frozen ? PixelPalette::reverbStar : juce::Colour(0xFF142A22),
+                           learnArmed || frozen ? PixelPalette::outlineDark : PixelPalette::textGold);
         if (footswitchDock != nullptr && footswitchDock->isShowingCtrlDeck())
             footswitchDock->repaint();
     }

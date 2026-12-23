@@ -419,6 +419,7 @@ private:
     juce::TextButton   midiLearnButton  { "MIDI LEARN" };
     juce::TextButton   midiMapButton    { "MIDI MAP" };
     juce::TextButton   phoneRemoteButton{ "PHONE" };
+    void toggleInfiniteFreeze();
     juce::TextButton   stageMenuButton  { "MIDI / +" };
     juce::TextButton   callModeButton   { "CALL" };
     juce::Label        hudStatusLabel;

@@ -134,6 +134,7 @@ struct SceneSnapshot
     bool delaySync { true };
     float delayTimeAMs { 375.0f }, delayTimeBMs { 500.0f };
     float delayFeedback      { 0.42f };
+    float ambientLevel { 1.f };
     float delayMix           { 0.30f };
     float delayDucking       { 0.0f };
     int   delay2Mode         { static_cast<int>(DelayMode::Digital) };
@@ -370,6 +371,7 @@ struct PresetData
     float delayTimeBMs      { 500.0f };
     float bpm               { 74.0f };
     float delayFeedback     { 0.42f };
+    float ambientLevel { 1.f };
     float delayMix          { 0.30f };
     float delayMod          { 0.28f };
     float delaySpread       { 0.85f };

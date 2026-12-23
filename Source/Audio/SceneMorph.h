@@ -77,6 +77,7 @@ public:
             move(mix,dry,wet,prevMix,curve);
             move(on,was,will,prevOn,curve);
         };
+        move(s.ambientLevel,a.ambientLevel,b.ambientLevel,last.ambientLevel);
         ambience(s.modEnabled, s.modMix, a.modEnabled, b.modEnabled, a.modMix, b.modMix,
                  last.modEnabled, last.modMix, a.modMode != b.modMode, false);
         ambience(s.mod2Enabled, s.mod2Mix, a.mod2Enabled, b.mod2Enabled, a.mod2Mix, b.mod2Mix,

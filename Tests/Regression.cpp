@@ -6,6 +6,8 @@
 #include "DSP/LevelMatch.h"
 #include "DSP/ChainEq.h"
 #include "Audio/ExtraProcessor.h"
+#include "Audio/Spillover.h"
+#include "Audio/AmbientHold.h"
 #include "Audio/PatchHistory.h"
 #include "Audio/BlockLocks.h"
 #include "Audio/SceneMorph.h"
@@ -897,8 +899,137 @@ void topology()
     check(last == count, "dropped final update");
 }
 
+void testSpillover()
+{
+    using N=ChainNodeType;
+    constexpr int sr=48000,n=128;
+    RigState s;
+    s.delayEnabled=true;
+    s.delaySync=false;
+    s.delayMode=0;
+    s.delayTimeAMs=200;
+    s.delayTimeBMs=200;
+    s.delayMix=.45f;
+    s.delayFeedback=.35f;
+    s.delayMod=0;
+    s.delayDucking=0;
+    s.delayTrails=true;
+    ChainTopology t;
+    t.insertSeriesAt(N::Delay,0);
+    auto bank=std::make_unique<AmbienceBank>();
+    bank->prepare(sr,n);
+    for (int i=-120;i<4;++i)
+    {
+        float l[n]{},r[n]{};
+        if (i==0) l[0]=r[0]=.3f;
+        bank->delay->processStereo(l,r,n,s);
+    }
+    bank->seal(s,t,0,{});
+    s.delayTimeAMs=50;
+    s.delayMix=0;
+    Spillover player;
+    player.prepare(sr,n);
+    player.begin(bank.get(),75,false);
+    check(!player.active,"CPU prevents spillover");
+    player.begin(bank.get(),0,false);
+    float early=0,peak=0;
+    for (int i=0;i<120;++i)
+    {
+        float l[n]{},r[n]{};
+        player.mix(l,r,n,0,false);
+        for (float v:l)
+        {
+            check(std::isfinite(v),"tail finite");
+            if (i<40) early+=std::abs(v);
+            if (i>=65 && i<=80) peak=std::max(peak,std::abs(v));
+        }
+    }
+    check(early<.0001f && peak>.0001f,"old delay persists at original tempo");
+    for (int i=0;i<12;++i)
+    {
+        float l[n]{},r[n]{};
+        player.mix(l,r,n,90,false);
+    }
+    check(!player.active && !bank->inTail,"CPU fade releases bank");
+    AmbienceBank locked,off;
+    locked.seal(s,t,1ull<<int(N::Delay),{});
+    s.delayTrails=false;
+    off.seal(s,t,0,{});
+    check(!locked.cost && !off.cost,"locked and trails off excluded");
+
+    auto next=std::make_unique<AmbienceBank>();
+    next->prepare(sr,n);
+    s.reverbEnabled=true;
+    s.reverbTrails=true;
+    s.reverbMix=.6f;
+    s.reverbPreDelayMs=20;
+    for (int i=-120;i<=0;++i)
+    {
+        float l[n]{},r[n]{};
+        if (i==0) l[0]=r[0]=.5f;
+        next->reverb->processStereo(l,r,n,s);
+    }
+    t.splitStageWithParallel(0,N::Reverb,true);
+    next->seal(s,t,0,{});
+    player.begin(bank.get(),0,false);
+    player.begin(next.get(),0,false);
+    check(!bank->inTail && next->inTail && next->cost==1,"rapid switch retains only newest tail");
+    float energy=0;
+    for (int i=0;i<180;++i)
+    {
+        float l[n]{},r[n]{};
+        player.mix(l,r,n,0,false);
+        for (float v:r) energy+=v*v;
+    }
+    check(std::isfinite(energy) && energy>1.e-9f,"parallel reverb tail audible");
+    player.reset();
+    t.insertSeriesAt(N::Eq,t.stageCount);
+    AmbienceBank incompatible;
+    incompatible.seal(s,t,0,{});
+    check(!incompatible.cost,"terminal EQ prevents unfiltered spillover");
+}
+
 void transitions()
 {
+    {
+        AmbientHold pad;
+        constexpr int n=480;
+        pad.prepare(48000,n);
+        float di[n]{},l[n]{},r[n]{};
+        auto run=[&](float x,float mute=1.f)
+        {
+            std::fill_n(l,n,x);
+            std::fill_n(r,n,-x);
+            pad.detect(di,n);
+            pad.mix(l,r,n,mute,mute);
+        };
+        for (int i=0;i<65;++i) run(.25f);
+        check(l[0]==.25f && r[0]==-.25f,"freeze bypass");
+        pad.hold=true;
+        for (int i=0;i<150;++i) run(.05f);
+        check(std::abs(l[0]-.15f)<.0001f && std::abs(r[0]+.15f)<.0001f,"independent stereo freeze");
+        run(0,0);
+        check(l[0]==0 && r[0]==0,"tuner mutes held chord");
+        pad.depthDb=12;
+        std::fill_n(di,n,.2f);
+        for (int i=0;i<10;++i) run(.05f);
+        check(l[n-1]>.05f && l[n-1]<.09f,"duck pad without reducing dry guitar");
+        std::fill_n(di,n,0.f);
+        for (int i=0;i<120;++i) run(0);
+        check(std::abs(l[0]-.1f)<.0001f,"duck release");
+        for(int i=0;i<5;++i)
+        {
+            std::fill_n(l,n,.2f);
+            std::fill_n(r,n,.2f);
+            pad.detect(di,n,0);
+            pad.mix(l,r,n,1,1);
+        }
+        check(l[n-1]==.2f && pad.wet(n-1)==0,"ambient macro preserves dry");
+        pad.hold=false;
+        for (int i=0;i<20;++i) run(0);
+        check(l[0]==0 && r[0]==0,"freeze release");
+    }
+    testSpillover();
     {
         RigState live;
         live.ampGain=.1f;
@@ -932,11 +1063,13 @@ void transitions()
         check(!morph.active() && live.ampGain==.77f && !live.reverbEnabled,"manual takeover");
         morph.start(live,source,800,0,false);
         check(!morph.active() && live.ampGain==.1f,"instant legacy scene");
+        target.ambientLevel=.2f;
         morph.start(live,target,900,0,true);
         check(!morph.tick(live,1000) && live.ampGain==.1f,"pedal waits");
         morph.tick(live,1010,1);
         check(live.ampGain==.9f && live.delayMode==2,"pedal toe");
         morph.tick(live,1020,.5f);
+        check(std::abs(live.ambientLevel-.6f)<.0001f,"ambient expression midpoint");
         check(live.delayMode==2,"selector hysteresis");
         morph.tick(live,1030,0);
         check(live.ampGain==.1f && live.delayMode==1,"pedal heel");
@@ -947,15 +1080,19 @@ void transitions()
         morph.tick(live,600);
         check(live.ampGain==.1f && live.modRateHz==8.f && !morph.active(),"morph keeps locked amp");
         live.sceneMorph={1200,350,true};
+        live.ambientLevel=.4f;
+        SceneSnapshot restored;
+        check(SceneSnapshot::fromJsonVar(target.toJsonVar(),restored) && restored.ambientLevel==.2f,"ambient scene saved");
         AssignManager manager;
         const auto data=PresetManager::toJsonVar(PresetManager::captureFromState("Morph",live,manager,{},{}));
         PresetData read;
         check(PresetManager::fromJsonVar(data,read) && read.sceneMorph.forwardMs==1200
               && read.sceneMorph.returnMs==350 && read.sceneMorph.pedal,"morph patch settings");
-        for (auto key:{"sceneForwardMs","sceneReturnMs","scenePedal"})
+        check(read.ambientLevel==.4f,"ambient patch saved");
+        for (auto key:{"sceneForwardMs","sceneReturnMs","scenePedal","ambientLevel"})
             data.getDynamicObject()->removeProperty(key);
         check(PresetManager::fromJsonVar(data,read) && !read.sceneMorph.forwardMs
-              && !read.sceneMorph.returnMs && !read.sceneMorph.pedal,"old presets recall instantly");
+              && !read.sceneMorph.returnMs && !read.sceneMorph.pedal && read.ambientLevel==1.f,"old presets recall instantly");
         MidiControllerManager midi;
         midi.setMapping(74,MidiTarget::SceneMorph);
         midi.setMapping(75,MidiTarget::Scene3);

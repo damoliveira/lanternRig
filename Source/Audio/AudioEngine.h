@@ -2,6 +2,8 @@
 #include <bit>
 #include "Audio/CabRouting.h"
 #include "Audio/ExtraProcessor.h"
+#include "Audio/Spillover.h"
+#include "Audio/AmbientHold.h"
 #include "Audio/BlockProfiler.h"
 
 #include <JuceHeader.h>
@@ -72,6 +74,9 @@ public:
     const BlockProfiler& getBlockProfiler() const noexcept { return blockProfiler; }
     LevelMatch& getLevelMatch() noexcept { return levelMatch; }
     ChainEq& getChainEq() noexcept { return chainEq; }
+    AmbientHold ambience;
+    void preparePresetAmbience(uint64_t pinned);
+    bool hasSpillover() const noexcept { return spill.active.load(std::memory_order_relaxed); }
     std::shared_ptr<ExtraProcessor> getExtraProcessor(int i) const { return extraProcessors[i]; }
     void clearOverloadAndAutoProtect() noexcept;
 
@@ -174,10 +179,10 @@ private:
     CabSection             cabSection;
     StereoModulation       stereoMod   { false };
     StereoModulation       stereoMod2  { true };
-    StereoDelay            stereoDelay { false };
-    StereoDelay            stereoDelay2{ true };
-    StereoReverb           stereoReverb { false };
-    StereoReverb           stereoReverb2{ true };
+    std::unique_ptr<AmbienceBank> liveBank=std::make_unique<AmbienceBank>();
+    std::vector<std::pair<uint64_t,std::unique_ptr<AmbienceBank>>> retiredBanks;
+    Spillover spill;
+    bool bankReady=false;
     WorshipPadSynth        worshipPadSynth;
     GlobalOutputEq         globalOutputEq;
     StereoMonitor          stereoMonitor;

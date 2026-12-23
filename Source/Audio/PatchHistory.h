@@ -33,6 +33,7 @@ class PatchHistory
     static Item make(PresetData p)
     {
         p.chainTopology.processors.fill(nullptr);
+        p.chainTopology.ambience=nullptr;
         p.chainTopology.generation=0;
         auto json=juce::JSON::toString(PresetManager::toJsonVar(p),true);
         return std::make_shared<Entry>(Entry{std::move(p),std::move(json)});

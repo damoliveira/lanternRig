@@ -169,7 +169,7 @@ void StereoDelay::updateFiltersIfNeeded(float smoothLoHz, float smoothHiHz, Dela
 }
 
 void StereoDelay::processStereo(float* left, float* right, int numSamples, RigState& state,
-                                const float* cleanSidechainEnv) noexcept
+                                const float* cleanSidechainEnv, AmbientHold* smartGain) noexcept
 {
     if (left == nullptr || right == nullptr || numSamples <= 0)
         return;
@@ -513,7 +513,8 @@ void StereoDelay::processStereo(float* left, float* right, int numSamples, RigSt
 
         // Strymon/Boutique Mix taper: Dry stays 100% intact up to 50%, then gently yields
         const float dryGain = (mixVal <= 0.5f) ? 1.0f : (1.0f - (mixVal - 0.5f) * 2.0f);
-        const float wetGain = std::min(1.0f, mixVal * 2.0f) * wetGateG * duckGain;
+        if (smartGain) duckGain=std::min(duckGain,smartGain->duck()[i]);
+        const float wetGain = std::min(1.0f, mixVal * 2.0f) * wetGateG * duckGain * (smartGain ? smartGain->wet(i) : 1.f);
 
         const float outWetL = wetOutL * wetGain;
         const float outWetR = wetOutR * wetGain;
@@ -523,6 +524,7 @@ void StereoDelay::processStereo(float* left, float* right, int numSamples, RigSt
         right[i] = inR * dryGain + outWetR;
     }
 
+    if (smartGain) smartGain->echo(blockWetPeak,lfoPhase);
     duckEnv = flushDenormal(duckEnv);
     if (!secondarySlot)
         state.delayDuckGrDb.store(std::clamp(worstDuckGrDb, -18.0f, 0.0f), std::memory_order_relaxed);

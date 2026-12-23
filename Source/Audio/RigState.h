@@ -562,6 +562,7 @@ struct RigState
     std::atomic<float> delayTimeBMs       { 500.0f };  // 20 .. 2000 ms (when SUBDIV B == FREE)
     std::atomic<float> bpm                { 74.0f };   // 40 .. 240 BPM (shared with Tap Tempo)
     std::atomic<float> delayFeedback      { 0.42f };   // 0.0 .. 0.95
+    std::atomic<float> ambientLevel { 1.f };
     std::atomic<float> delayMix           { 0.30f };   // 0.0 .. 1.0
     std::atomic<float> delayMod           { 0.28f };   // 0.0 .. 1.0 stereo chorus / tape modulation (0% = pitch-locked)
     std::atomic<float> delaySpread        { 0.85f };   // 0.0 .. 1.0 stereo width (default 85%)
