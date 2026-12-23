@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include "Audio/SignalChainGraph.h"
 #include <atomic>
 #include <cstdint>
 #include <string>
@@ -675,6 +676,49 @@ struct RigState
     // Section 7: Output Stage & Programmable CTRL Macros / Expression
     // -------------------------------------------------------------------------
     std::atomic<float> presetTrimDb { 0.f };
+    static constexpr int trimCount = static_cast<int>(ChainNodeType::Count);
+    std::array<std::atomic<float>, trimCount> blockTrimDb {};
+    std::atomic<int> previewBlock { 0 };
+    std::atomic<uint32_t> matchActiveMask { 0 };
+
+    uint32_t activeMatchBlocks(uint32_t placed) const noexcept
+    {
+        using N = ChainNodeType;
+        uint32_t mask = 0;
+        auto add = [&](N n, bool on) { if (on) mask |= 1u << unsigned(n); };
+        add(N::Gate, gateEnabled);
+        add(N::Comp, compEnabled);
+        add(N::Pog, pogEnabled || octaveEnabled);
+        add(N::Whammy, whammyEnabled);
+        add(N::Wah, wahEnabled);
+        add(N::Ts8, ts8Enabled);
+        add(N::Bb, bbEnabled);
+        add(N::AmpA, ampEnabled);
+        add(N::AmpB, ampBEnabled);
+        add(N::CabA, cabEnabled && !cabAutoBypassed);
+        add(N::CabB, cabBEnabled && !cabBAutoBypassed);
+        add(N::SoloBoost, soloBoostDb.load() > 0.f);
+        add(N::Mod, modEnabled);
+        add(N::Mod2, mod2Enabled);
+        add(N::Delay, delayEnabled);
+        add(N::Delay2, delay2Enabled);
+        add(N::Reverb, reverbEnabled);
+        add(N::Reverb2, reverb2Enabled);
+        return mask & placed;
+    }
+
+    float sumTrim(uint32_t active, int replace = -1, float proposed = 0.f) const noexcept
+    {
+        float total = replace == 0 ? proposed : presetTrimDb.load();
+        for (int i = 1; i < trimCount; ++i)
+            if (active & (1u << i))
+                total += replace == i ? proposed : blockTrimDb[i].load(std::memory_order_relaxed);
+        return total;
+    }
+    float outputTrim(uint32_t active, int replace = -1, float proposed = 0.f) const noexcept
+    {
+        return std::clamp(sumTrim(active, replace, proposed), -12.f, 6.f);
+    }
     std::atomic<float> previewTrimDb { -100.f }; // sentinel, never saved
     std::atomic<float> masterVolumeDb   { -18.0f };  // -60.0 .. +12.0 dB (locked to -18 dB on all patches)
     std::atomic<bool>  ctrlActive[4]    { false, false, false, false }; // CTRL 1..4 live states

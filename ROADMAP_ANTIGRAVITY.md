@@ -19,8 +19,8 @@ Abra este arquivo primeiro. A divisão abaixo tem prioridade sobre a numeração
 - Com desempenho estável, retomar o alinhamento dos IRs e o roteiro musical abaixo. Adiar versão móvel, perfis adicionais de qualidade e mudanças amplas de arquitetura até haver necessidade concreta.
 
 1. Monitor estéreo, largura independente por perfil e análise de compatibilidade mono por bandas. Validar no PA e em fones.
-2. Validar a escuta de IR ALIGN em uma cadeia paralela e conferir Preview, Original, Cancel e Reset Align com guitarra. Depois avançar para medição de loudness e compensação de volume.
-3. Depois, medição de loudness e compensação de volume, EQ paramétrico com análise espectral, histórico e comparação A/B, morphing de cenas e spillover. Reservar mudanças de DSP, grafo, modelos NAM, persistência e migração para esta fila.
+2. Validar a escuta de IR ALIGN em uma cadeia paralela e conferir Preview, Original, Cancel e Reset Align com guitarra. Validar também os dois modos de compensação de volume.
+3. Depois, EQ paramétrico com análise espectral, histórico e comparação A/B, morphing de cenas e spillover. Reservar mudanças de DSP, grafo, modelos NAM, persistência e migração para esta fila.
 
 ## Ponto de retomada
 
@@ -106,7 +106,7 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 - [ ] Setlist com música, ordem, tom, BPM, referência estável ao preset, cenas, pad, observações e partes. Tela de apresentação com música atual/próxima, navegação MIDI e teclado. Tratar preset ausente e reordenação.
 - [ ] Morphing entre cenas com tempos de ida e volta, footswitch e expressão. Interpolar valores contínuos em escala musical. Transição segura de seletores discretos. Testar reversão no meio do percurso.
 - [x] Smart Level Match entre presets, com prévia e confirmação.
-- [ ] Auto Gain Match por bloco. Medir entrada e saída do bloco e validar o impacto sobre efeitos posteriores antes de aplicar.
+- [x] Auto Gain Match por bloco. Comparar a saída da cadeia com o bloco desligado e ligado para preservar a saturação dos efeitos posteriores.
 - [ ] Smart Ducking compartilhado de delay e reverb com envelope da DI. Freeze/Infinite independente com captura de acorde, sinal novo livre e rampas de entrada e saída.
 - [ ] True Spillover entre presets compatíveis. Preparar motores fora da thread de áudio, limitar caudas e CPU, testar trocas rápidas. Documentar fallback quando o roteamento muda.
 - [ ] Ambient Engine com macro de transição entre ambiências, integração com Morphing, Freeze e Ducking. Visualização de LFO, repetições e caudas, sem processamento gráfico no callback.
@@ -123,13 +123,19 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 
 ## Diário de continuidade
 
+### Auto Gain Match por bloco
+
+Em MIDI / + → Auto Gain Match by Block, escolher o bloco na lista inferior. Desligá-lo na cadeia, aguardar as caudas e tocar o riff com Measure OFF. Ligar apenas esse bloco e repetir com Measure ON. Comparar Preview e Original, confirmar com Apply e usar SAVE. Reset trim zera o ajuste selecionado.
+
+O ajuste acompanha o estado do bloco nas cenas do preset. Atua sobre a saída conjunta de guitarra, inclusive nos caminhos paralelos. A soma com o ajuste do preset fica entre −12 e +6 dB. Mudanças de cena ou preset descartam a referência do bloco. Repetir a medição após editar parâmetros ou roteamento. Antigravity pode conferir a escuta com modulação, drive antes do amp e FX em Whammy.
+
 ### Smart Level Match
 
 Em MIDI / + → Smart Level Match, medir a referência, mudar de preset e repetir o riff na segunda medição. Alternar Preview e Original, confirmar com Apply e usar SAVE. Reset trim volta a 0 dB. Cancel descarta a prévia. A referência fica disponível para outros presets na sessão.
 
 Medição relativa estéreo ponderada por frequência, sem calibração LUFS. Conta 30 janelas de 100 ms com sinal de guitarra e saída. Diferenças de entrada acima de 6 dB exigem nova tomada. O ajuste por preset vai de −12 a +6 dB, com rampa de 25 ms. A sugestão considera 3 dB de margem nos picos medidos com o Master, antes do EQ global e sem pad ou clique. Presets antigos usam 0 dB.
 
-Antigravity pode validar a interface e a escuta com guitarra limpa e drive, trocar cenas durante Preview e conferir SAVE após reabrir. A próxima etapa de DSP é o ajuste por bloco.
+Antigravity pode validar a interface e a escuta com guitarra limpa e drive, trocar cenas durante Preview e conferir SAVE após reabrir.
 
 ### IR ALIGN • codex/lanternrig
 

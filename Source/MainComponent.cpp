@@ -1010,6 +1010,7 @@ MainComponent::MainComponent()
         m.addSeparator();
         m.addSectionHeader("Patch / Biblioteca");
         m.addItem(7, "Smart Level Match...");
+        m.addItem(8, "Auto Gain Match by Block...");
         m.addItem(4, "Salvar Patch Como...");
         m.addItem(5, "Reverter Alteracoes do Patch", patchDirty);
         m.addItem(6, "Gerenciador de Bancos & Patches (LIB)...");
@@ -1037,7 +1038,7 @@ MainComponent::MainComponent()
                 else if (chosen == 4) promptSavePreset();
                 else if (chosen == 5) revertCurrentPatch();
                 else if (chosen == 6) openLibraryManagerDialog();
-                else if (chosen == 7)
+                else if (chosen == 7 || chosen == 8)
                 {
                     if (!levelMatchWindow)
                     {
@@ -1045,7 +1046,7 @@ MainComponent::MainComponent()
                             [this] { return presetBox.getText(); }, [this] { markPatchDirty(); });
                         levelMatchWindow->centreAroundComponent(this, levelMatchWindow->getWidth(), levelMatchWindow->getHeight());
                     }
-                    levelMatchWindow->open();
+                    levelMatchWindow->open(chosen == 8);
                 }
             });
     };
@@ -2796,7 +2797,7 @@ void MainComponent::loadPresetByIndex(int index)
         showAssetStatusToast(missingMsg, true);
 
     presetBox.setSelectedId(index + 1, juce::dontSendNotification);
-    if (levelMatchWindow) levelMatchWindow->invalidateTake();
+    if (levelMatchWindow) levelMatchWindow->invalidateTake(true);
     updatePresetPcBadge();
     updateDirtyAndPatchButtons();
     refreshSceneBarVisuals();
@@ -2855,7 +2856,7 @@ void MainComponent::selectSceneByIndex(int sceneIdx)
 
     // 0 ms GAPLESS Scene Recall: NEVER reloads .nam/.wav, NEVER clears Delay/Reverb trails!
     SceneSnapshot::applyToStateGapless(workingPatch.scenes[static_cast<size_t>(sceneIdx)], rigState);
-    if (levelMatchWindow) levelMatchWindow->invalidateTake();
+    if (levelMatchWindow) levelMatchWindow->invalidateTake(true);
     refreshSceneBarVisuals();
     pushPresetListToRemote();
     syncUiFromRigState();

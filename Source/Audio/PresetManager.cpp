@@ -2331,6 +2331,7 @@ PresetData PresetManager::captureFromState(const juce::String& name,
 
     p.masterVolumeDb   = kLockedMasterVolumeDb;
     p.presetTrimDb = s.presetTrimDb.load();
+    for (int i = 1; i < RigState::trimCount; ++i) p.blockTrimDb[i] = s.blockTrimDb[i].load();
     p.soloBoostDb      = s.soloBoostDb.load(std::memory_order_relaxed);
     assignManager.exportPresetConfig(p.ctrlMacros, p.assigns);
     p.ensureDefaultScenesPopulated();
@@ -2578,6 +2579,8 @@ void PresetManager::applyToState(const PresetData& p,
     s.reverb2Freeze.store(false, std::memory_order_relaxed);
 
     s.previewTrimDb.store(-100.f);
+    for (int i = 1; i < RigState::trimCount; ++i)
+        s.blockTrimDb[i].store(std::clamp(p.blockTrimDb[i], -12.f, 6.f));
     s.presetTrimDb.store(std::clamp(p.presetTrimDb, -12.f, 6.f));
     s.masterVolumeDb.store(kLockedMasterVolumeDb, std::memory_order_relaxed);
     s.soloBoostDb.store(p.soloBoostDb, std::memory_order_relaxed);
@@ -2827,6 +2830,11 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
 
     obj->setProperty("masterVolumeDb",    p.masterVolumeDb);
     obj->setProperty("presetTrimDb", p.presetTrimDb);
+    auto* trims = new juce::DynamicObject();
+    for (int i = 1; i < RigState::trimCount; ++i)
+        if (p.blockTrimDb[i] != 0.f)
+            trims->setProperty(ChainTopology::getNodeKey(ChainNodeType(i)), p.blockTrimDb[i]);
+    obj->setProperty("blockTrimDb", juce::var(trims));
     obj->setProperty("soloBoostDb",       p.soloBoostDb);
     obj->setProperty("ctrlMacros",        AssignManager::ctrlMacrosToJson(p.ctrlMacros));
     obj->setProperty("assigns",           AssignManager::assignSlotsToJson(p.assigns));
@@ -3089,6 +3097,13 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
 
     out.masterVolumeDb    = kLockedMasterVolumeDb;
     out.presetTrimDb = std::clamp(getF("presetTrimDb", 0.f), -12.f, 6.f);
+    out.blockTrimDb.fill(0.f);
+    if (auto* trims = obj->getProperty("blockTrimDb").getDynamicObject())
+        for (int i = 1; i < RigState::trimCount; ++i)
+        {
+            const float value = float(trims->getProperty(ChainTopology::getNodeKey(ChainNodeType(i))));
+            if (std::isfinite(value)) out.blockTrimDb[i] = std::clamp(value, -12.f, 6.f);
+        }
     out.soloBoostDb       = getF("soloBoostDb", 0.0f);
 
     if (obj->hasProperty("chainTopology") && ChainTopology::fromJsonVar(obj->getProperty("chainTopology"), out.chainTopology))

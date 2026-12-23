@@ -944,8 +944,15 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         }
 
         const float preview = state.previewTrimDb.load();
+        auto active = state.activeMatchBlocks(execMask);
+        // The FX slot also executes Whammy when there is no standalone node.
+        constexpr auto whammyBit = 1u << unsigned(ChainNodeType::Whammy);
+        if ((active & whammyBit) && !rtTopology.contains(ChainNodeType::Whammy))
+            active = (active & ~whammyBit) | (1u << unsigned(ChainNodeType::Pog));
+        state.matchActiveMask.store(active, std::memory_order_relaxed);
         levelMatch.process(outL, outR, sidechainEnvBuffer.data(), chunk,
-                           preview >= -12.f ? preview : state.presetTrimDb.load(), tunerMuted || masterMuted);
+                           state.outputTrim(active, preview >= -12.f ? state.previewBlock.load() : -1, preview),
+                           tunerMuted || masterMuted);
 
         // Stage 6C: Built-In 12-Key Worship Pad Drone Synth (Preset-Independent, Post-Tuner-Mute!)
         worshipPadSynth.processAndSumStereo(outL, outR, chunk, state);

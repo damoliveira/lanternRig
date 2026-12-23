@@ -427,6 +427,7 @@ struct PresetData
     // Section 7: Output, Boss-Style CTRL Macros / Assigns & 8 Gapless Scenes
     float masterVolumeDb    { -18.0f };
     float presetTrimDb      { 0.f };
+    std::array<float, RigState::trimCount> blockTrimDb {};
     float soloBoostDb       { 0.0f };
     std::array<CtrlMacroConfig, AssignManager::kNumCtrlMacros> ctrlMacros { AssignManager::makeDefaultCtrlMacros() };
     std::vector<AssignSlot> assigns;

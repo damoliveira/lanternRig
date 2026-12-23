@@ -496,14 +496,29 @@ void presets()
         RigState s;
         AssignManager assigns;
         s.presetTrimDb = -4.25f;
+        constexpr int mod = int(ChainNodeType::Mod);
+        constexpr int delay = int(ChainNodeType::Delay);
+        s.blockTrimDb[mod] = 4.f;
+        s.blockTrimDb[delay] = 3.f;
+        s.modEnabled = false;
+        s.delayEnabled = true;
+        auto mask = s.activeMatchBlocks((1u << mod) | (1u << delay));
+        check(s.outputTrim(mask) == -1.25f, "bypass ignores compensation");
+        s.modEnabled = true;
+        mask = s.activeMatchBlocks((1u << mod) | (1u << delay));
+        check(s.outputTrim(mask) == 2.75f && s.outputTrim(mask, mod, -1.f) == -2.25f, "preview replaces block");
+        check(s.outputTrim(mask, 0, 5.f) == 6.f && s.outputTrim(0) == -4.25f, "cap stacked trims and ignore removed blocks");
         s.previewTrimDb = 3.f;
         auto data = PresetManager::toJsonVar(PresetManager::captureFromState("Level", s, assigns, {}, {}));
         PresetData patch;
         check(PresetManager::fromJsonVar(data, patch) && patch.presetTrimDb == -4.25f, "save committed trim only");
         PresetManager::applyToState(patch, s, assigns);
         check(s.previewTrimDb == -100.f, "clear preview on load");
+        check(s.blockTrimDb[mod] == 4.f && s.blockTrimDb[delay] == 3.f, "block trims persisted");
+        data.getDynamicObject()->removeProperty("blockTrimDb");
         data.getDynamicObject()->removeProperty("presetTrimDb");
         check(PresetManager::fromJsonVar(data, patch) && patch.presetTrimDb == 0.f, "legacy unity trim");
+        check(patch.blockTrimDb[mod] == 0.f, "legacy block unity");
     }
     {
         RigState src, dst;
