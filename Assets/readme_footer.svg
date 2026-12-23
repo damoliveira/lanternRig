@@ -1,13 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 90" width="1200" height="90" shape-rendering="crispEdges">
-  <defs>
-    <pattern id="fbayer" width="8" height="8" patternUnits="userSpaceOnUse">
-      <rect x="0" y="0" width="4" height="4" fill="#22C55E"/>
-      <rect x="4" y="4" width="4" height="4" fill="#10B981"/>
-    </pattern>
-  </defs>
-  <rect width="1200" height="90" fill="#07110D"/>
-  <rect x="4" y="4" width="1192" height="82" fill="none" stroke="#22C55E" stroke-width="2"/>
-  <rect x="4" y="4" width="1192" height="6" fill="url(#fbayer)"/>
-  <text x="600" y="46" fill="#4ADE80" font-family="Consolas, monospace" font-weight="700" font-size="16" text-anchor="middle" letter-spacing="3">"IN BRIGHTEST TONE, IN DEEPEST PAD..."</text>
-  <text x="600" y="70" fill="#86A898" font-family="Consolas, monospace" font-size="12" text-anchor="middle" letter-spacing="1.5">LANTERNRIG  //  C++20 · JUCE 8 · NEURAL AMP MODELER · SIGNALSMITH STRETCH  //  OA SECTOR 2814</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 104" width="1100" height="104" font-family="Segoe UI,Arial,sans-serif" fill="#f7faf8">
+<rect width="1100" height="104" rx="24" fill="#0b1c20"/>
+<text x="38" y="63" font-size="28" font-weight="bold">LanternRig</text>
+<text x="1060" y="61" text-anchor="end" fill="#68e6b9" font-size="20">V   /   CHAIN e BOARD     •     G   /   Infinite Freeze     •     Espaço   /   TAP</text>
 </svg>
