@@ -42,7 +42,7 @@ public:
     };
 
     std::function<void()>               onRigEdited;
-    std::function<void(bool)>           onOpenCodex;
+    std::function<void(bool,std::shared_ptr<RigState>)> onOpenCodex;
     std::function<void()>               onAssetChanged;
     std::function<void(const juce::String&, bool)> onAssetStatus;
     std::function<void(int)>            onSelectScene;
@@ -419,6 +419,7 @@ public:
 
         inspectorContentBounds = inspectorBounds;
         if (eqView) eqView->setBounds(inspectorContentBounds);
+        if (extraEqView) extraEqView->setBounds(inspectorContentBounds);
         if (realisticAmpView != nullptr)
             realisticAmpView->setBounds(inspectorContentBounds);
 
@@ -923,6 +924,11 @@ private:
 
     bool isNodeEngaged(ChainNodeType node) const noexcept
     {
+        if (isExtra(node))
+        {
+            const auto& slot = rigState.instances[extraIndex(node)];
+            return slot && slot->instanceOn;
+        }
         switch (node)
         {
             case ChainNodeType::Gate:      return rigState.gateEnabled.load(std::memory_order_relaxed);
@@ -953,6 +959,11 @@ private:
     {
         if (isFullRigCab(node)) return;
         const bool next = !isNodeEngaged(node);
+        if (isExtra(node))
+        {
+            if (auto& slot = rigState.instances[extraIndex(node)]) slot->enableInstance(cachedTopology.kind(node),next);
+            return;
+        }
         switch (node)
         {
             case ChainNodeType::Gate:      rigState.gateEnabled.store(next, std::memory_order_relaxed); break;
@@ -980,6 +991,7 @@ private:
 
     juce::String getDynamicLabelForNode(ChainNodeType node) const
     {
+        if (isExtra(node)) return cachedTopology.label(node);
         auto modLabel = [](int modeInt) -> juce::String
         {
             switch (static_cast<ModMode>(std::clamp(modeInt, 0, 4)))
@@ -1019,6 +1031,7 @@ private:
 
     juce::Colour getPedalBodyColour(ChainNodeType node) const noexcept
     {
+        node = cachedTopology.kind(node);
         auto modCol = [](int modeInt) -> juce::Colour
         {
             switch (static_cast<ModMode>(std::clamp(modeInt, 0, 4)))
@@ -1173,31 +1186,22 @@ private:
     juce::PopupMenu buildAddBlockMenu() const
     {
         juce::PopupMenu m;
-        auto addCategory = [&](const juce::String& catName, std::initializer_list<ChainNodeType> nodes)
+        using N = ChainNodeType;
+        const auto used = cachedTopology.totalNodeCount();
+        m.addSectionHeader(juce::String(used)+" / 16 blocks");
+        if (used>=16) { m.addItem(900,"Chain full",false); return m; }
+        for (auto n : {N::Gate,N::Comp,N::Pog,N::Wah,N::Bb,N::AmpA,N::CabA,N::SoloBoost,
+                       N::Eq,N::Mod,N::Delay,N::Reverb})
         {
-            int freeCnt = 0;
-            juce::PopupMenu sub;
-            for (auto n : nodes)
-            {
-                const bool placed = cachedTopology.contains(n);
-                if (!placed) ++freeCnt;
-                sub.addItem(static_cast<int>(n),
-                            juce::String(ChainTopology::getNodeFullName(n)) + (placed ? " (In Chain)" : ""),
-                            !placed);
-            }
-            const juce::String label = catName + " (" + juce::String(freeCnt) + "/" + juce::String(static_cast<int>(nodes.size())) + " free)";
-            m.addSubMenu(label, sub);
-        };
-
-        addCategory("Dynamics",    { ChainNodeType::Gate, ChainNodeType::Comp });
-        addCategory("EQ",          { ChainNodeType::Eq });
-        addCategory("FX & Wah", { ChainNodeType::Pog, ChainNodeType::Wah });
-        addCategory("OD (Overdrive)", { ChainNodeType::Bb, ChainNodeType::Ts8, ChainNodeType::SoloBoost });
-        addCategory("Amps",        { ChainNodeType::AmpA, ChainNodeType::AmpB });
-        addCategory("Cab IR",      { ChainNodeType::CabA, ChainNodeType::CabB });
-        addCategory("Modulation",  { ChainNodeType::Mod, ChainNodeType::Mod2 });
-        addCategory("Delay",       { ChainNodeType::Delay, ChainNodeType::Delay2 });
-        addCategory("Reverb",      { ChainNodeType::Reverb, ChainNodeType::Reverb2 });
+            juce::String name = ChainTopology::getNodeFullName(n);
+            if (n==N::Bb) name="Overdrive";
+            if (n==N::AmpA) name="Amp";
+            if (n==N::CabA) name="Cab IR";
+            if (n==N::Mod) name="Modulation";
+            if (n==N::Delay) name="Stereo Delay";
+            if (n==N::Reverb) name="Stereo Reverb";
+            m.addItem(int(n),name);
+        }
         return m;
     }
 
@@ -1243,6 +1247,16 @@ private:
     bool captureAsset(ChainNodeType node, juce::var& data)
     {
         using N = ChainNodeType;
+        if (isExtra(node))
+        {
+            const auto kind = cachedTopology.kind(node);
+            if (!blockSettings::needsAsset(kind,data)) return true;
+            const auto& path = rigState.instances[extraIndex(node)]->instanceAsset;
+            const auto resolved = AssetLibrary::resolveAssetPath(path,kind==N::CabA ? AssetType::IR : AssetType::Model,true);
+            if (resolved.exists && blockSettings::attachAsset(kind,data,resolved.file)) return true;
+            assetError(path);
+            return false;
+        }
         if (!blockSettings::needsAsset(node, data)) return true;
         juce::File file;
         if (node == N::Bb || node == N::Ts8)
@@ -1268,6 +1282,29 @@ private:
     {
         using N = ChainNodeType;
         juce::File file;
+        if (isExtra(node))
+        {
+            const auto type = cachedTopology.kind(node);
+            auto processor = audioEngine.getExtraProcessor(extraIndex(node));
+            if (!processor || !blockSettings::apply(*processor->params,type,data,false,&file))
+            {
+                blockError();
+                return false;
+            }
+            auto& slot = *processor->params;
+            slot.enableInstance(type,slot.instanceOn.load());
+            if (file.existsAsFile())
+            {
+                slot.instanceAsset=AssetLibrary::toPortablePath(file);
+                processor->load(file);
+            }
+            else if (processor->cab)
+            {
+                processor->cab->selectBuiltInCab();
+                slot.instanceAsset.clear();
+            }
+            return true;
+        }
         if (!blockSettings::apply(rigState, node, data, cachedTopology.contains(N::Whammy), &file))
         {
             if (blockSettings::needsAsset(node, data)) assetError(data.getProperty("Asset", "").toString());
@@ -1303,7 +1340,7 @@ private:
 
     void manageFavorites(ChainNodeType node, juce::Array<juce::File> files)
     {
-        auto* dialog = new juce::AlertWindow("Manage favorites", blockSettings::family(node),
+        auto* dialog = new juce::AlertWindow("Manage favorites", blockSettings::family(cachedTopology.kind(node)),
             juce::MessageBoxIconType::NoIcon, this);
         dialog->addTextEditor("filter", "", "Search");
         dialog->addComboBox("matches", {}, "Favorite");
@@ -1379,9 +1416,10 @@ private:
 
     void showBlockMenu(ChainNodeType node, juce::Point<int> clickPosition)
     {
-        const auto family = blockSettings::family(node);
+        const auto type = cachedTopology.kind(node);
+        const auto family = blockSettings::family(type);
         juce::PopupMenu menu;
-        menu.addSectionHeader(ChainTopology::getNodeFullName(node));
+        menu.addSectionHeader(cachedTopology.label(node));
         menu.addItem(1, isNodeEngaged(node) ? "Bypass" : "Enable");
         juce::Array<juce::File> files;
         if (family.isNotEmpty())
@@ -1390,7 +1428,7 @@ private:
             menu.addItem(2, "Copy settings");
             menu.addItem(3, "Paste settings", blockClipboard.getProperty("family", "").toString() == family);
             menu.addItem(4, "Save favorite...");
-            const auto folder = blockFolder(node);
+            const auto folder = blockFolder(type);
             files = folder.findChildFiles(juce::File::findFiles, false, "*.json");
             files.sort();
             juce::PopupMenu favorites;
@@ -1402,7 +1440,9 @@ private:
             menu.addItem(5, "Set default for new blocks");
             menu.addItem(6, "Load my default", folder.getChildFile("default.settings").existsAsFile());
             menu.addItem(10, "Remove my default...", folder.getChildFile("default.settings").existsAsFile());
-            const auto modelFile = modelDefault(node, blockSettings::capture(rigState, node, fxSelection()));
+            const auto modelFile = modelDefault(type, isExtra(node)
+                ? blockSettings::capture(*rigState.instances[extraIndex(node)],type)
+                : blockSettings::capture(rigState,node,fxSelection()));
             if (modelFile != juce::File())
             {
                 juce::PopupMenu modelMenu;
@@ -1417,11 +1457,11 @@ private:
         menu.addItem(8, "Remove block");
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this)
                                .withTargetScreenArea(juce::Rectangle<int>().withPosition(clickPosition)),
-            [safe = juce::Component::SafePointer<ChainEditorView>(this), files, node](int action)
+            [safe = juce::Component::SafePointer<ChainEditorView>(this), files, node, type](int action)
         {
-            if (!safe || !action || !safe->cachedTopology.contains(node)) return;
+            if (!safe || !action || !safe->cachedTopology.contains(node) || safe->cachedTopology.kind(node)!=type) return;
             if (action == 9) { safe->manageFavorites(node, files); return; }
-            if (action == 10) { safe->confirmRemoval(blockFolder(node).getChildFile("default.settings"), true); return; }
+            if (action == 10) { safe->confirmRemoval(blockFolder(type).getChildFile("default.settings"), true); return; }
             if (action == 8)
             {
                 auto topo = safe->cachedTopology;
@@ -1431,13 +1471,14 @@ private:
             if (action == 1) safe->toggleNodeBypass(node);
             else
             {
-                auto current = blockSettings::capture(safe->rigState, node, safe->fxSelection());
+                auto current = isExtra(node) ? blockSettings::capture(*safe->rigState.instances[extraIndex(node)],type)
+                                             : blockSettings::capture(safe->rigState,node,safe->fxSelection());
                 if ((action == 2 || action == 4 || action == 5 || action == 11)
                     && !safe->captureAsset(node, current)) return;
-                const auto modelFile = modelDefault(node, current);
+                const auto modelFile = modelDefault(type, current);
                 if (action == 11) { saveBlock(modelFile, current); return; }
                 if (action == 13) { safe->confirmRemoval(modelFile, true); return; }
-                const auto folder = blockFolder(node);
+                const auto folder = blockFolder(type);
                 const auto defaults = folder.getChildFile("default.settings");
                 if (action == 2) { safe->blockClipboard = current; return; }
                 if (action == 4)
@@ -1465,7 +1506,7 @@ private:
                     RigState stock;
                     stock.cabUseCustomIr = false;
                     stock.cabUseCustomIrB = false;
-                    data = blockSettings::capture(stock, node, safe->fxSelection());
+                    data = blockSettings::capture(stock, type, safe->fxSelection());
                 }
                 else if (action >= 100 && action-100 < files.size()) data = juce::JSON::parse(files[action-100]);
                 if (!safe->applyBlock(node, data)) return;
@@ -1510,11 +1551,21 @@ private:
         menu.showMenuAsync(juce::PopupMenu::Options(), [this, stageIdx](int res)
         {
             if (res <= 0 || res >= static_cast<int>(ChainNodeType::Count)) return;
-            const auto node = static_cast<ChainNodeType>(res);
             auto topo = cachedTopology;
+            const auto type = static_cast<ChainNodeType>(res);
+            const auto node = topo.available(type);
+            if (isExtra(node)) topo.kinds[extraIndex(node)] = type;
             if (topo.insertSeriesAt(node, stageIdx))
             {
-                enableAddedNodeDefault(node);
+                if (isExtra(node))
+                {
+                    auto& slot = rigState.instances[extraIndex(node)];
+                    slot = std::make_shared<RigState>();
+                    slot->soloBoostDb = 2.5f;
+                    slot->enableInstance(type,true);
+                    rigState.blockTrimDb[int(node)] = 0.f;
+                }
+                else enableAddedNodeDefault(node);
                 selectedNode  = node;
                 selectionKind = SelectionKind::Node;
                 publishAndRefresh(topo);
@@ -1528,11 +1579,21 @@ private:
         menu.showMenuAsync(juce::PopupMenu::Options(), [this, stageIdx, onBottom](int res)
         {
             if (res <= 0 || res >= static_cast<int>(ChainNodeType::Count)) return;
-            const auto node = static_cast<ChainNodeType>(res);
             auto topo = cachedTopology;
+            const auto type = static_cast<ChainNodeType>(res);
+            const auto node = topo.available(type);
+            if (isExtra(node)) topo.kinds[extraIndex(node)] = type;
             if (topo.splitStageWithParallel(stageIdx, node, onBottom))
             {
-                enableAddedNodeDefault(node);
+                if (isExtra(node))
+                {
+                    auto& slot = rigState.instances[extraIndex(node)];
+                    slot = std::make_shared<RigState>();
+                    slot->soloBoostDb = 2.5f;
+                    slot->enableInstance(type,true);
+                    rigState.blockTrimDb[int(node)] = 0.f;
+                }
+                else enableAddedNodeDefault(node);
                 selectedNode  = node;
                 selectionKind = SelectionKind::Node;
                 publishAndRefresh(topo);
@@ -1546,11 +1607,21 @@ private:
         menu.showMenuAsync(juce::PopupMenu::Options(), [this, stageIdx, bottomLane, laneIdx](int res)
         {
             if (res <= 0 || res >= static_cast<int>(ChainNodeType::Count)) return;
-            const auto node = static_cast<ChainNodeType>(res);
             auto topo = cachedTopology;
+            const auto type = static_cast<ChainNodeType>(res);
+            const auto node = topo.available(type);
+            if (isExtra(node)) topo.kinds[extraIndex(node)] = type;
             if (topo.insertIntoParallelLane(node, stageIdx, bottomLane, laneIdx))
             {
-                enableAddedNodeDefault(node);
+                if (isExtra(node))
+                {
+                    auto& slot = rigState.instances[extraIndex(node)];
+                    slot = std::make_shared<RigState>();
+                    slot->soloBoostDb = 2.5f;
+                    slot->enableInstance(type,true);
+                    rigState.blockTrimDb[int(node)] = 0.f;
+                }
+                else enableAddedNodeDefault(node);
                 selectedNode  = node;
                 selectionKind = SelectionKind::Node;
                 publishAndRefresh(topo);
@@ -1896,7 +1967,7 @@ private:
             // Distinct silhouettes stay recognisable when the chain is zoomed out.
             const auto line = [&](float x,float y,float a,float b) { p.startNewSubPath(x,y); p.lineTo(a,b); };
             using Node = ChainNodeType;
-            switch (nb.node)
+            switch (cachedTopology.kind(nb.node))
             {
                 case Node::Gate:
                     line(-13,0,-7,0); line(-6,-9,-6,9); line(6,-9,6,9); line(7,0,13,0);
@@ -2149,7 +2220,7 @@ private:
         else
         {
             inspCatLabel.setText("PEDAL / EFEITO", juce::dontSendNotification);
-            inspTitleLabel.setText(ChainTopology::getNodeFullName(selectedNode), juce::dontSendNotification);
+            inspTitleLabel.setText(isExtra(selectedNode) ? cachedTopology.label(selectedNode) : juce::String(ChainTopology::getNodeFullName(selectedNode)), juce::dontSendNotification);
             inspTitleLabel.setColour(juce::Label::textColourId, PixelPalette::textPrimary);
         }
 
@@ -2213,11 +2284,13 @@ private:
 
     void clearGenericInspector()
     {
+        extraEqView.reset();
         genericKnobs.clear();
         genericLabels.clear();
         genericButtons.clear();
         genericCombos.clear();
         genericComboLabels.clear();
+        editingInstance.reset();
         setCabIrBarVisible(false);
     }
 
@@ -2443,6 +2516,66 @@ private:
         genericCombos.back()->setTextWhenNothingSelected("Load voice...");
     }
 
+    void editExtra(ChainNodeType type, RigState& slot, ExtraProcessor& processor)
+    {
+        using N = ChainNodeType;
+        auto accent = getPedalBodyColour(type);
+        if (type == N::Pog)
+            addComboBox("FX", {"POG","Whammy","Octave"}, slot.fxMode.load(),
+                [&slot,type](int i){ slot.fxMode=i; slot.enableInstance(type,slot.instanceOn.load()); });
+        const int model = type==N::Bb ? slot.od1Model.load() : type==N::AmpA ? slot.ampMode.load() : 0;
+        if (type==N::CabA || (type==N::AmpA && model==0) || (type==N::Bb && model==2))
+        {
+            const bool ir = type==N::CabA;
+            const auto assetType = ir ? AssetType::IR : AssetType::Model;
+            auto files = AssetLibrary::scanLibraryFolder(assetType);
+            juce::StringArray names {ir ? "Built-in 2x12" : "No model"};
+            int selected = 0;
+            for (const auto& file : files)
+            {
+                names.add(AssetLibrary::getDisplayName(file,assetType));
+                if (slot.instanceAsset == AssetLibrary::toPortablePath(file)) selected=names.size()-1;
+            }
+            addComboBox(ir ? "IR" : "NAM",names,selected,[ir,files,&slot,&processor](int i)
+            {
+                if (i==0)
+                {
+                    slot.instanceAsset.clear();
+                    if (ir) { processor.cab->selectBuiltInCab(); slot.cabUseCustomIr=false; }
+                    else processor.amp->clearNamModel();
+                    return;
+                }
+                const auto file=files[i-1];
+                slot.instanceAsset=AssetLibrary::toPortablePath(file);
+                processor.load(file);
+                if (ir) slot.cabUseCustomIr=true;
+            });
+        }
+        blockSettings::fields(slot,type,[&](const char* key,auto& value,double lo,double hi)
+        {
+            using V = decltype(value.load());
+            const juce::String name(key);
+            if (name=="Custom") return;
+            juce::StringArray choices;
+            if (name=="Mode")
+            {
+                if (type==N::AmpA) choices=juce::StringArray{"NAM","AC30","Fender","Marshall","Fusion"};
+                if (type==N::Bb) choices=juce::StringArray{"TS8","BB","NAM"};
+                if (type==N::Wah) choices=juce::StringArray{"Auto","Manual"};
+            }
+            if (name=="Type") choices=juce::StringArray{"Dyna OTA","Optical","1176 FET","VCA"};
+            if (name=="Voice") choices=juce::StringArray{"Cry","Vox","Funk"};
+            if (name=="Interval") choices=juce::StringArray{"+12","+24","-12","+7","Dive"};
+            if (!choices.isEmpty())
+                addComboBox(name.toUpperCase(),choices,int(value.load()),[&value](int i){value.store(V(i));});
+            else if constexpr (std::is_same_v<V,bool>)
+                addToggleBtn(name,value.load(),[&value](bool on){value.store(on);});
+            else
+                addKnob(name.toUpperCase(),lo,hi,value.load(),value.load(),"",hi<=2 ? 2 : 1,accent,
+                        [&value](float v){value.store(V(v));},hi<=2 ? .01 : .1);
+        },slot.fxMode.load(),model);
+    }
+
     bool inspectorReference = false;
     void rebuildInspectorControls()
     {
@@ -2500,7 +2633,32 @@ private:
         }
 
         const auto acc = getPedalBodyColour(selectedNode);
-        auto editorNode = selectedNode;
+        auto editorNode = cachedTopology.kind(selectedNode);
+        if (isExtra(selectedNode))
+        {
+            editingInstance = audioEngine.getExtraProcessor(extraIndex(selectedNode));
+            if (!editingInstance) return;
+            if (editorNode==ChainNodeType::Eq)
+            {
+                auto& slot = *editingInstance->params;
+                extraEqView = std::make_unique<ChainEqView>(*editingInstance->eq,slot.chainEq,[this,&slot]
+                {
+                    slot.instanceOn=slot.chainEq.enabled.load();
+                    notifyEdited();
+                    repaint(canvasBounds);
+                });
+                extraEqView->setBounds(inspectorContentBounds);
+                addAndMakeVisible(*extraEqView);
+                return;
+            }
+            if (editorNode!=ChainNodeType::Mod && editorNode!=ChainNodeType::Reverb && editorNode!=ChainNodeType::Delay)
+            {
+                editExtra(editorNode,*editingInstance->params,*editingInstance);
+                layoutGenericInspectorControls();
+                return;
+            }
+        }
+        auto& effect = editingInstance ? *editingInstance->params : rigState;
         if (selectedNode == ChainNodeType::Pog)
         {
             const int mode = fxSelection();
@@ -2708,16 +2866,16 @@ private:
             case ChainNodeType::Mod2:
             {
                 const bool s2 = (selectedNode == ChainNodeType::Mod2);
-                auto& modeA  = s2 ? rigState.mod2Mode   : rigState.modMode;
-                auto& rateA  = s2 ? rigState.mod2RateHz : rigState.modRateHz;
-                auto& depA   = s2 ? rigState.mod2Depth  : rigState.modDepth;
-                auto& toneA  = s2 ? rigState.mod2Tone   : rigState.modTone;
-                auto& mixA   = s2 ? rigState.mod2Mix    : rigState.modMix;
+                auto& modeA  = s2 ? effect.mod2Mode   : effect.modMode;
+                auto& rateA  = s2 ? effect.mod2RateHz : effect.modRateHz;
+                auto& depA   = s2 ? effect.mod2Depth  : effect.modDepth;
+                auto& toneA  = s2 ? effect.mod2Tone   : effect.modTone;
+                auto& mixA   = s2 ? effect.mod2Mix    : effect.modMix;
                 addComboBox("MODE", { "Chorus", "Harm Trem", "Opt Trem", "MicroPitch", "Phaser" }, modeA.load(),
                            [&modeA](int i) { modeA.store(i, std::memory_order_relaxed); });
-                auto& sub = s2 ? rigState.mod2Subdiv : rigState.modSubdiv;
+                auto& sub = s2 ? effect.mod2Subdiv : effect.modSubdiv;
                 const bool micro = modeA.load() == static_cast<int>(ModMode::MicroPitch);
-                if (addGlobalBpmCheck(s2 ? rigState.mod2Sync : rigState.modSync))
+                if (addGlobalBpmCheck(s2 ? effect.mod2Sync : effect.modSync))
                     addComboBox("SUBDIV", { "1/2", "1/4", "1/8", ".1/8", "1/16" }, sub.load(),
                                 [&sub](int i) { sub.store(i); });
                 else if (micro)
@@ -2742,19 +2900,19 @@ private:
             case ChainNodeType::Delay2:
             {
                 const bool s2 = (selectedNode == ChainNodeType::Delay2);
-                auto& modeA = s2 ? rigState.delay2Mode     : rigState.delayMode;
-                auto& subA  = s2 ? rigState.delay2Subdiv   : rigState.delaySubdiv;
-                auto& subB  = s2 ? rigState.delay2SubdivB  : rigState.delaySubdivB;
-                auto& tmA   = s2 ? rigState.delay2TimeAMs  : rigState.delayTimeAMs;
-                auto& tmB   = s2 ? rigState.delay2TimeBMs  : rigState.delayTimeBMs;
-                auto& fbA   = s2 ? rigState.delay2Feedback : rigState.delayFeedback;
-                auto& mixA  = s2 ? rigState.delay2Mix      : rigState.delayMix;
-                auto& modA  = s2 ? rigState.delay2Mod      : rigState.delayMod;
-                auto& spdA  = s2 ? rigState.delay2Spread   : rigState.delaySpread;
-                auto& loA   = s2 ? rigState.delay2LowCutHz : rigState.delayLowCutHz;
-                auto& hiA   = s2 ? rigState.delay2HighCutHz: rigState.delayHighCutHz;
-                auto& dckA  = s2 ? rigState.delay2Ducking  : rigState.delayDucking;
-                auto& trA   = s2 ? rigState.delay2Trails   : rigState.delayTrails;
+                auto& modeA = s2 ? effect.delay2Mode     : effect.delayMode;
+                auto& subA  = s2 ? effect.delay2Subdiv   : effect.delaySubdiv;
+                auto& subB  = s2 ? effect.delay2SubdivB  : effect.delaySubdivB;
+                auto& tmA   = s2 ? effect.delay2TimeAMs  : effect.delayTimeAMs;
+                auto& tmB   = s2 ? effect.delay2TimeBMs  : effect.delayTimeBMs;
+                auto& fbA   = s2 ? effect.delay2Feedback : effect.delayFeedback;
+                auto& mixA  = s2 ? effect.delay2Mix      : effect.delayMix;
+                auto& modA  = s2 ? effect.delay2Mod      : effect.delayMod;
+                auto& spdA  = s2 ? effect.delay2Spread   : effect.delaySpread;
+                auto& loA   = s2 ? effect.delay2LowCutHz : effect.delayLowCutHz;
+                auto& hiA   = s2 ? effect.delay2HighCutHz: effect.delayHighCutHz;
+                auto& dckA  = s2 ? effect.delay2Ducking  : effect.delayDucking;
+                auto& trA   = s2 ? effect.delay2Trails   : effect.delayTrails;
 
                 addComboBox("MODE", { "Dual Stereo", "Digital", "Analog BBD", "Tape Echo",
                              "Multi-Head", "Ping-Pong", "Ducking", "Reverse" },
@@ -2762,7 +2920,7 @@ private:
                            [&modeA](int i) { modeA.store(i, std::memory_order_relaxed); });
                 addToggleBtn("Trails", trA.load(), [&trA](bool on) { trA.store(on, std::memory_order_relaxed); });
 
-                auto& sync = s2 ? rigState.delay2Sync : rigState.delaySync;
+                auto& sync = s2 ? effect.delay2Sync : effect.delaySync;
                 const bool dual = modeA.load() == static_cast<int>(DelayMode::DualStereo);
                 if (addGlobalBpmCheck(sync))
                 {
@@ -2807,17 +2965,17 @@ private:
             case ChainNodeType::Reverb2:
             {
                 const bool s2 = (selectedNode == ChainNodeType::Reverb2);
-                auto& modeA = s2 ? rigState.reverb2Mode       : rigState.reverbMode;
-                auto& preA  = s2 ? rigState.reverb2PreDelayMs : rigState.reverbPreDelayMs;
-                auto& decA  = s2 ? rigState.reverb2Decay      : rigState.reverbDecay;
-                auto& toneA = s2 ? rigState.reverb2Tone       : rigState.reverbTone;
-                auto& modA  = s2 ? rigState.reverb2Mod        : rigState.reverbMod;
-                auto& dripA = s2 ? rigState.reverb2Drip       : rigState.reverbDrip;
-                auto& shimA = s2 ? rigState.reverb2Shimmer    : rigState.reverbShimmer;
-                auto& dckA  = s2 ? rigState.reverb2Ducking    : rigState.reverbDucking;
-                auto& mixA  = s2 ? rigState.reverb2Mix        : rigState.reverbMix;
-                auto& trA   = s2 ? rigState.reverb2Trails     : rigState.reverbTrails;
-                auto& frzA  = s2 ? rigState.reverb2Freeze     : rigState.reverbFreeze;
+                auto& modeA = s2 ? effect.reverb2Mode       : effect.reverbMode;
+                auto& preA  = s2 ? effect.reverb2PreDelayMs : effect.reverbPreDelayMs;
+                auto& decA  = s2 ? effect.reverb2Decay      : effect.reverbDecay;
+                auto& toneA = s2 ? effect.reverb2Tone       : effect.reverbTone;
+                auto& modA  = s2 ? effect.reverb2Mod        : effect.reverbMod;
+                auto& dripA = s2 ? effect.reverb2Drip       : effect.reverbDrip;
+                auto& shimA = s2 ? effect.reverb2Shimmer    : effect.reverbShimmer;
+                auto& dckA  = s2 ? effect.reverb2Ducking    : effect.reverbDucking;
+                auto& mixA  = s2 ? effect.reverb2Mix        : effect.reverbMix;
+                auto& trA   = s2 ? effect.reverb2Trails     : effect.reverbTrails;
+                auto& frzA  = s2 ? effect.reverb2Freeze     : effect.reverbFreeze;
 
                 static constexpr int kUiToEnum[] = {
                     static_cast<int>(ReverbMode::Codex),
@@ -2844,7 +3002,7 @@ private:
                            });
                 addToggleBtn("Trails", trA.load(), [&trA](bool on) { trA.store(on, std::memory_order_relaxed); });
                 addToggleBtn("FREEZE", frzA.load(), [&frzA](bool on) { frzA.store(on, std::memory_order_relaxed); });
-                auto& voices = s2 ? rigState.shimmer2 : rigState.shimmer;
+                auto& voices = s2 ? effect.shimmer2 : effect.shimmer;
                 if (curEnum == static_cast<int>(ReverbMode::Shimmer))
                 {
                     juce::StringArray intervals;
@@ -2868,7 +3026,7 @@ private:
                     auto edit = std::make_unique<juce::TextButton>("CODEX +");
                     edit->setColour(juce::TextButton::buttonColourId, juce::Colour(0xff203750));
                     edit->setColour(juce::TextButton::textColourOffId, juce::Colour(0xffffce89));
-                    edit->onClick = [this, s2] { if (onOpenCodex) onOpenCodex(s2); };
+                    edit->onClick = [this, s2] { if (onOpenCodex) onOpenCodex(s2,editingInstance ? editingInstance->params : nullptr); };
                     addAndMakeVisible(*edit);
                     genericButtons.push_back(std::move(edit));
                 }
@@ -3225,7 +3383,8 @@ private:
     juce::TextButton      inspRemoveBtn;
 
     std::unique_ptr<RealisticAmpHeadView> realisticAmpView;
-    std::unique_ptr<ChainEqView> eqView;
+    std::shared_ptr<ExtraProcessor> editingInstance;
+    std::unique_ptr<ChainEqView> eqView, extraEqView;
 
     std::vector<std::unique_ptr<StudioHardwareKnob>> genericKnobs;
     std::vector<std::unique_ptr<juce::Label>>        genericLabels;

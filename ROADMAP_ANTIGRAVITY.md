@@ -123,6 +123,12 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 
 ## Diário de continuidade
 
+### Blocos repetidos
+
+O menu de inserção usa 16 vagas no total, incluindo os dois ramos de cada divisão. Cada família pode ocupar todas as vagas. As instâncias adicionais têm parâmetros, bypass, trim e processamento próprios, com preparação fora do callback. O formato de grafo 3 conserva as chaves anteriores e registra o tipo das vagas extras. Os presets antigos que já excediam 16 são preservados ao abrir.
+
+Validar com guitarra três ou mais delays e reverbs, favoritos, posições paralelas e consumo de CPU no computador de destino. As instâncias adicionais são salvas no preset. Atribuições MIDI e cenas específicas para as novas vagas continuam pendentes.
+
 ### Studio EQ
 
 Adicionar pelo menu EQ → Studio EQ. O bloco acompanha o preset e pode ser movido para um ramo paralelo. O EQ global de fones e PA continua independente. Arrastar pontos para editar as bandas ou selecionar a banda e digitar valores. Os marcadores dourados controlam os cortes. Os extremos 20 Hz e 20 kHz desligam os respectivos filtros. Reset limpa as duas curvas e os cortes. SAVE mantém o ajuste.

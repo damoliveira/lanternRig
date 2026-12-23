@@ -53,6 +53,28 @@ AudioEngine::AudioEngine(RigState& rigState)
     sidechainEnvBuffer.assign(static_cast<size_t>(kMaxInternalBlockSize), 0.0f);
     metroScratchL.assign(static_cast<size_t>(kMaxInternalBlockSize), 0.0f);
     metroScratchR.assign(static_cast<size_t>(kMaxInternalBlockSize), 0.0f);
+    chainGraph.bindInstances = [this](ChainTopology& topology)
+    {
+        const juce::ScopedLock lock(instanceLock);
+        topology.generation = ++generation;
+        for (int i=0;i<16;++i)
+        {
+            const auto id = ChainNodeType(int(ChainNodeType::Extra)+i);
+            const bool placed = topology.contains(id);
+            auto& owner = extraProcessors[i];
+            auto& params = state.instances[i];
+            if (owner && (!placed || owner->params!=params || owner->type!=topology.kind(id)))
+                retiredProcessors.emplace_back(generation,std::move(owner));
+            if (!placed) params.reset();
+            if (placed && !owner)
+            {
+                if (!params) params = std::make_shared<RigState>();
+                owner = std::make_shared<ExtraProcessor>(topology.kind(id),params);
+                owner->prepare(state.sampleRate.load(),kMaxInternalBlockSize,std::max(16,int(state.bufferSize.load())));
+            }
+            topology.processors[i] = owner.get();
+        }
+    };
 }
 
 AudioEngine::~AudioEngine()
@@ -80,6 +102,11 @@ juce::File AudioEngine::getAudioSettingsFile() const
 
 void AudioEngine::performPeriodicHousekeeping()
 {
+    const juce::ScopedLock lock(instanceLock);
+    const auto done = renderedGeneration.load(std::memory_order_acquire);
+    std::erase_if(retiredProcessors,[done](const auto& entry){ return entry.first<=done; });
+    for (auto& slot : extraProcessors)
+        if (slot && slot->amp) slot->amp->collectRetiredModels();
     const int freed = ampSection.collectRetiredModels()
                     + odNam[0].collectRetiredModels() + odNam[1].collectRetiredModels()
                     + ampSectionB.collectRetiredModels();
@@ -432,6 +459,13 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
     stereoMonitor.prepare(currentSampleRate);
     levelMatch.prepare(currentSampleRate);
     chainEq.prepare(currentSampleRate);
+    {
+        const juce::ScopedLock lock(instanceLock);
+        for (auto& slot : extraProcessors)
+            if (slot) slot->prepare(currentSampleRate,kMaxInternalBlockSize,blockSize);
+        for (auto& slot : retiredProcessors)
+            slot.second->prepare(currentSampleRate,kMaxInternalBlockSize,blockSize);
+    }
     callBroadcaster.preparePrimary(currentSampleRate);
 
     transition.prepare(currentSampleRate);
@@ -488,7 +522,7 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
                                    bool& isStereo,
                                    CabRoute& route,
                                    int numSamples,
-                                   uint32_t& executedMask,
+                                   uint64_t& executedMask,
                                    bool profileStages,
                                    juce::int64 stageTicks[6]) noexcept
 {
@@ -570,7 +604,13 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
             }
         }
 
-        executedMask |= (1u << static_cast<uint32_t>(node));
+        executedMask |= (1ull << static_cast<uint32_t>(node));
+        if (isExtra(node))
+        {
+            if (auto* processor = transition.current().processors[extraIndex(node)])
+                processor->process(bufL,bufR,isStereo,route,sidechainEnvBuffer.data(),numSamples,state);
+        }
+        else
 
         switch (node)
         {
@@ -724,7 +764,7 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
         if (profileStages)
         {
             const auto elapsed = juce::Time::getHighResolutionTicks() - t0;
-            stageTicks[stageBucket(node)] += elapsed;
+            stageTicks[stageBucket(transition.current().kind(node))] += elapsed;
             blockProfiler.record(node, elapsed);
         }
     }
@@ -780,7 +820,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     uint32_t blockFaults = 0;
     float worstLimiterGrDb = 0.0f;
     bool blockLimited = false;
-    uint32_t lastExecMask = 0u;
+    uint64_t lastExecMask = 0u;
 
     int offset = 0;
     while (offset < numSamples)
@@ -823,7 +863,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         // =====================================================================
         juce::FloatVectorOperations::copy(outL, monoPtr, chunk);
         bool railAStereo = false;
-        uint32_t execMask = 0u;
+        uint64_t execMask = 0u;
 
         constexpr float kHalfPi = juce::MathConstants<float>::halfPi;
         constexpr float kQuarPi = juce::MathConstants<float>::halfPi * 0.5f;
@@ -950,6 +990,12 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
 
         const float preview = state.previewTrimDb.load();
         auto active = state.activeMatchBlocks(execMask);
+        for (auto bits = execMask >> int(ChainNodeType::Extra); bits; bits &= bits-1)
+        {
+            const int i = std::countr_zero(bits);
+            if (auto* p = rtTopology.processors[i]; p && p->params->instanceOn && !(p->cab && p->params->cabAutoBypassed))
+                active |= (1ull << (i+int(ChainNodeType::Extra)));
+        }
         // The FX slot also executes Whammy when there is no standalone node.
         constexpr auto whammyBit = 1u << unsigned(ChainNodeType::Whammy);
         if ((active & whammyBit) && !rtTopology.contains(ChainNodeType::Whammy))
@@ -1025,9 +1071,10 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     state.outputRmsR.store(outMeterR.rms, std::memory_order_relaxed);
 
     // Guarantee true SLEEP (0% CPU) telemetry for every DSP block currently removed from SignalChainGraph!
+    renderedGeneration.store(transition.current().generation,std::memory_order_release);
     auto wasExec = [lastExecMask](ChainNodeType n) noexcept -> bool
     {
-        return (lastExecMask & (1u << static_cast<uint32_t>(n))) != 0u;
+        return (lastExecMask & (1ull << static_cast<uint32_t>(n))) != 0u;
     };
     if (!wasExec(ChainNodeType::Gate))      inputSection.markGateSleeping(state);
     if (!wasExec(ChainNodeType::Eq))        chainEq.sleep();

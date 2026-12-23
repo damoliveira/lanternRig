@@ -9,6 +9,8 @@ namespace worship
 // =============================================================================
 const char* ChainTopology::getNodeKey(ChainNodeType node) noexcept
 {
+    static constexpr const char* keys[] = {"instance1","instance2","instance3","instance4","instance5","instance6","instance7","instance8","instance9","instance10","instance11","instance12","instance13","instance14","instance15","instance16"};
+    if (isExtra(node)) return keys[extraIndex(node)];
     switch (node)
     {
         case ChainNodeType::Gate:      return "gate";
@@ -175,6 +177,34 @@ bool ChainTopology::contains(ChainNodeType node) const noexcept
     return findNode(node, s, b, l);
 }
 
+ChainNodeType ChainTopology::available(ChainNodeType requested) const noexcept
+{
+    using N = ChainNodeType;
+    if (totalNodeCount() >= kMaxStages || requested == N::None || requested >= N::Extra) return N::None;
+    if (!contains(requested)) return requested;
+    for (auto pair : {std::pair{N::Delay,N::Delay2}, {N::Reverb,N::Reverb2}, {N::Mod,N::Mod2},
+                      {N::AmpA,N::AmpB}, {N::CabA,N::CabB}, {N::Bb,N::Ts8}})
+        if (requested == pair.first && !contains(pair.second)) return pair.second;
+    for (int i=int(N::Extra); i<int(N::Count); ++i)
+        if (!contains(N(i))) return N(i);
+    return N::None;
+}
+
+juce::String ChainTopology::label(ChainNodeType n) const
+{
+    if (!isExtra(n)) return getNodeShortLabel(n);
+    using N = ChainNodeType;
+    const auto type=kind(n);
+    int ordinal=(type==N::Delay || type==N::Reverb || type==N::Mod || type==N::CabA
+                 || type==N::AmpA || type==N::Bb) ? 3 : 2;
+    for (int i=0;i<extraIndex(n);++i)
+        if (kinds[i]==type && contains(N(int(N::Extra)+i))) ++ordinal;
+    juce::String name = getNodeShortLabel(type);
+    if (type==N::CabA) name="CAB";
+    if (type==N::Bb) name="OD";
+    return name+" "+juce::String(ordinal);
+}
+
 int ChainTopology::totalNodeCount() const noexcept
 {
     int total = 0;
@@ -202,7 +232,7 @@ bool ChainTopology::insertSeriesAt(ChainNodeType node, int stageIdx) noexcept
 {
     if (node == ChainNodeType::None || node >= ChainNodeType::Count)
         return false;
-    if (contains(node) || stageCount >= kMaxStages)
+    if (contains(node) || totalNodeCount() >= kMaxStages)
         return false;
 
     const int clamped = std::clamp(stageIdx, 0, stageCount);
@@ -222,7 +252,7 @@ bool ChainTopology::insertIntoParallelLane(ChainNodeType node, int stageIdx, boo
 {
     if (node == ChainNodeType::None || node >= ChainNodeType::Count)
         return false;
-    if (contains(node) || stageIdx < 0 || stageIdx >= stageCount)
+    if (totalNodeCount() >= kMaxStages || contains(node) || stageIdx < 0 || stageIdx >= stageCount)
         return false;
 
     auto& st = stages[static_cast<size_t>(stageIdx)];
@@ -246,7 +276,7 @@ bool ChainTopology::splitStageWithParallel(int stageIdx, ChainNodeType parallelN
 {
     if (parallelNode == ChainNodeType::None || parallelNode >= ChainNodeType::Count)
         return false;
-    if (contains(parallelNode) || stageIdx < 0 || stageIdx >= stageCount)
+    if (totalNodeCount() >= kMaxStages || contains(parallelNode) || stageIdx < 0 || stageIdx >= stageCount)
         return false;
 
     auto& st = stages[static_cast<size_t>(stageIdx)];
@@ -504,7 +534,12 @@ ChainTopology ChainTopology::makeReferenceMultiSplit() noexcept
 juce::var ChainTopology::toJsonVar() const
 {
     auto* root = new juce::DynamicObject();
-    root->setProperty("graphVersion", 2);
+    root->setProperty("graphVersion", totalNodeCount()>kMaxStages ? 2 : 3);
+    for (int i=0; i<16; ++i)
+    {
+        const auto n = ChainNodeType(int(ChainNodeType::Extra)+i);
+        if (contains(n)) root->setProperty(getNodeKey(n), getNodeKey(kinds[i]));
+    }
 
     juce::Array<juce::var> stagesArr;
     for (int s = 0; s < stageCount; ++s)
@@ -552,6 +587,12 @@ bool ChainTopology::fromJsonVar(const juce::var& v, ChainTopology& out)
         return false;
 
     ChainTopology parsed;
+    for (int i=0; i<16; ++i)
+    {
+        const auto n = ChainNodeType(int(ChainNodeType::Extra)+i);
+        const auto type = nodeFromKey(obj->getProperty(getNodeKey(n)).toString());
+        if (type < ChainNodeType::Extra) parsed.kinds[i] = type;
+    }
 
     // Modern Multi-Split v2 format ("stages")
     if (obj->hasProperty("stages"))
@@ -575,7 +616,7 @@ bool ChainTopology::fromJsonVar(const juce::var& v, ChainTopology& out)
                     for (const auto& item : *tArr)
                     {
                         const auto n = nodeFromKey(item.toString());
-                        if (n != ChainNodeType::None && !parsed.contains(n) && st.topCount < ChainStage::kMaxPerLane)
+                        if (n != ChainNodeType::None && !parsed.contains(n) && !st.contains(n) && st.topCount < ChainStage::kMaxPerLane)
                             st.topNodes[static_cast<size_t>(st.topCount++)] = n;
                     }
                 }
@@ -699,6 +740,11 @@ bool ChainTopology::fromJsonVar(const juce::var& v, ChainTopology& out)
             parsed.removeNode(ChainNodeType::Whammy);
     }
 
+    for (int i=0; i<16; ++i)
+        if (parsed.contains(ChainNodeType(int(ChainNodeType::Extra)+i)) && parsed.kinds[i]==ChainNodeType::None)
+            return false;
+    // Existing user graphs can predate the combined limit. Preserve them on load.
+    if (int(obj->getProperty("graphVersion")) >= 3 && parsed.totalNodeCount()>kMaxStages) return false;
     out = parsed;
     return true;
 }
@@ -709,7 +755,8 @@ bool ChainTopology::fromJsonVar(const juce::var& v, ChainTopology& out)
 void SignalChainGraph::publishTopology(const ChainTopology& newTopology) noexcept
 {
     uiTopology = newTopology;
-    slots[writer] = newTopology;
+    if (bindInstances) bindInstances(uiTopology);
+    slots[writer] = uiTopology;
     // Release the finished write and acquire a slot no longer in use.
     writer = middle.exchange(writer | pending, std::memory_order_acq_rel) & ~pending;
 }

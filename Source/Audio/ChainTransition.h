@@ -65,7 +65,7 @@ private:
 
     static bool sameRouting(const ChainTopology& a, const ChainTopology& b) noexcept
     {
-        if (a.stageCount != b.stageCount) return false;
+        if (a.stageCount != b.stageCount || a.processors != b.processors) return false;
         for (int i = 0; i < a.stageCount; ++i)
         {
             const auto& x = a.stages[static_cast<size_t>(i)];

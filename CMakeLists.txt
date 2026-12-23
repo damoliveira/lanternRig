@@ -324,6 +324,9 @@ if(BUILD_TESTING)
     juce_generate_juce_header(LanternRigTests)
     target_sources(LanternRigTests PRIVATE
         Tests/Regression.cpp
+        Source/DSP/ParallelCompressor.cpp
+        Source/DSP/WahSection.cpp
+        Source/DSP/DriveSection.cpp
         Source/DSP/GlobalOutputEq.cpp
         Source/DSP/InputSection.cpp
         Source/DSP/Tuner.cpp

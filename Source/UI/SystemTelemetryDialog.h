@@ -437,9 +437,10 @@ private:
                  "DRV " + juce::String(drvMs, 1) + "ms + DSP " + juce::String(dspMs, 1) + "ms");
     }
 
-    static const char* blockName(size_t index)
+    juce::String blockName(size_t index) const
     {
         const auto node = static_cast<ChainNodeType>(index);
+        if (isExtra(node)) return audioEngine.getSignalChainGraph().getCurrentTopology().label(node);
         switch (node)
         {
             case ChainNodeType::None: return "OD 1 + 2";
@@ -466,7 +467,7 @@ private:
             return;
         }
         const int half = area.getWidth() / 2;
-        constexpr int rows = int((BlockProfiler::count + 1) / 2);
+        constexpr int rows = 9;
         const int h = area.getHeight() / (rows + 1);
         for (int col = 0; col < 2; ++col)
         {

@@ -37,8 +37,12 @@ enum class ChainNodeType : uint8_t
     Delay2,    // Stereo Delay Slot 2 (e.g., dual cascaded or parallel delays!)
     Reverb2,   // Stereo Reverb Slot 2
     Eq,
-    Count
+    Extra,
+    Count = Extra + 16
 };
+inline constexpr int extraIndex(ChainNodeType n) { return int(n)-int(ChainNodeType::Extra); }
+inline constexpr bool isExtra(ChainNodeType n) { return extraIndex(n)>=0 && n<ChainNodeType::Count; }
+class ExtraProcessor;
 
 /**
  * Per-Split Parallel Mixer Configuration (clickable directly on any Merge Junction!).
@@ -64,7 +68,7 @@ struct ParallelMergeConfig
  */
 struct ChainStage
 {
-    static constexpr int kMaxPerLane = 4;
+    static constexpr int kMaxPerLane = 16;
 
     bool                                        isParallel  { false };
     std::array<ChainNodeType, kMaxPerLane>      topNodes    {};
@@ -93,6 +97,12 @@ struct ChainStage
 struct ChainTopology
 {
     static constexpr int kMaxStages = 16;
+    std::array<ChainNodeType,16> kinds {};
+    std::array<ExtraProcessor*,16> processors {};
+    uint64_t generation = 0;
+    ChainNodeType kind(ChainNodeType n) const noexcept { return isExtra(n) ? kinds[extraIndex(n)] : n; }
+    ChainNodeType available(ChainNodeType requested) const noexcept;
+    juce::String label(ChainNodeType n) const;
 
     std::array<ChainStage, kMaxStages> stages     {};
     int                                stageCount { 0 };
@@ -138,6 +148,7 @@ class SignalChainGraph
 public:
     void publishTopology(const ChainTopology& newTopology) noexcept;
     ChainTopology getCurrentTopology() const noexcept { return uiTopology; }
+    std::function<void(ChainTopology&)> bindInstances;
     bool fetchForAudioThread(ChainTopology& outTopology) noexcept;
 
 private:

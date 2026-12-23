@@ -2088,7 +2088,7 @@ MainComponent::MainComponent()
 
     // Phase 10 Pro Modular Chain Editor View (toggled via BOARD / CHAIN or shortcut V)
     chainEditorView = std::make_unique<ChainEditorView>(pixelAssets, audioEngine, rigState);
-    chainEditorView->onOpenCodex = [this](bool second) { openCodex(second); };
+    chainEditorView->onOpenCodex = [this](bool second, std::shared_ptr<RigState> slot) { openCodex(second,slot); };
     chainEditorView->onRigEdited = [this]
     {
         markPatchDirty();
@@ -4253,9 +4253,11 @@ void MainComponent::updateDelayModeVisuals()
     if (board) resized();
 }
 
-void MainComponent::openCodex(bool second)
+void MainComponent::openCodex(bool second, std::shared_ptr<RigState> instance)
 {
-    codexPanel = std::make_unique<CodexPanel>(rigState, second);
+    codexPanel.reset();
+    codexInstance = std::move(instance);
+    codexPanel = std::make_unique<CodexPanel>(codexInstance ? *codexInstance : rigState, second);
     codexPanel->onEdit = [this] { markPatchDirty(); };
     codexPanel->onClose = [this]
     {

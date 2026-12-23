@@ -1,5 +1,7 @@
 #pragma once
+#include <bit>
 #include "Audio/CabRouting.h"
+#include "Audio/ExtraProcessor.h"
 #include "Audio/BlockProfiler.h"
 
 #include <JuceHeader.h>
@@ -70,6 +72,7 @@ public:
     const BlockProfiler& getBlockProfiler() const noexcept { return blockProfiler; }
     LevelMatch& getLevelMatch() noexcept { return levelMatch; }
     ChainEq& getChainEq() noexcept { return chainEq; }
+    std::shared_ptr<ExtraProcessor> getExtraProcessor(int i) const { return extraProcessors[i]; }
     void clearOverloadAndAutoProtect() noexcept;
 
     juce::AudioDeviceManager& getDeviceManager() noexcept { return deviceManager; }
@@ -128,6 +131,11 @@ private:
     MidiControllerManager    midiController;
     AssignManager            assignManager;
     SignalChainGraph         chainGraph;
+    juce::CriticalSection instanceLock;
+    std::array<std::shared_ptr<ExtraProcessor>,16> extraProcessors;
+    std::vector<std::pair<uint64_t,std::shared_ptr<ExtraProcessor>>> retiredProcessors;
+    uint64_t generation = 0;
+    std::atomic<uint64_t> renderedGeneration {0};
 
     // Pre-allocated real-time scratch buffers (NEVER resized in audio callback)
     juce::AudioBuffer<float> monoBuffer;
@@ -145,7 +153,7 @@ private:
                           bool& isStereo,
                           CabRoute& route,
                           int numSamples,
-                          uint32_t& executedMask,
+                          uint64_t& executedMask,
                           bool profileStages,
                           juce::int64 stageTicks[6]) noexcept;
 

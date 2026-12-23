@@ -1,4 +1,5 @@
 #include "Audio/PresetManager.h"
+#include "Audio/BlockSettings.h"
 #include "Audio/AssetLibraryManager.h"
 #include <algorithm>
 
@@ -2332,6 +2333,16 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.masterVolumeDb   = kLockedMasterVolumeDb;
     p.presetTrimDb = s.presetTrimDb.load();
     p.chainEq = s.chainEq.load();
+    for (int i=0; i<16; ++i)
+    {
+        auto id = ChainNodeType(int(ChainNodeType::Extra)+i);
+        if (!s.instances[i] || !p.chainTopology.contains(id)) continue;
+        auto& slot = *s.instances[i];
+        p.instances[i] = blockSettings::capture(slot,p.chainTopology.kind(id));
+        auto* obj = p.instances[i].getDynamicObject();
+        obj->setProperty("active",slot.instanceOn.load());
+        obj->setProperty("file",slot.instanceAsset);
+    }
     for (int i = 1; i < RigState::trimCount; ++i) p.blockTrimDb[i] = s.blockTrimDb[i].load();
     p.soloBoostDb      = s.soloBoostDb.load(std::memory_order_relaxed);
     assignManager.exportPresetConfig(p.ctrlMacros, p.assigns);
@@ -2344,6 +2355,27 @@ void PresetManager::applyToState(const PresetData& p,
                                  AssignManager& assignManager,
                                  SignalChainGraph* chainGraph)
 {
+    for (int i=0; i<16; ++i)
+    {
+        const auto id = ChainNodeType(int(ChainNodeType::Extra)+i);
+        s.instances[i].reset();
+        if (!p.chainTopology.contains(id)) continue;
+        const auto type = p.chainTopology.kind(id);
+        auto& slot = *(s.instances[i] = std::make_shared<RigState>());
+        const auto& data = p.instances[i];
+        slot.instanceAsset = data.getProperty("file","").toString();
+        if (type == ChainNodeType::Eq)
+            slot.chainEq.store(ChainEqSettings::decode(data.getProperty("eq",{})));
+        slot.fxMode = std::clamp(int(data.getProperty("FxModel",0)),0,2);
+        const int model = std::clamp(int(data.getProperty("Mode",0)),0,7);
+        blockSettings::fields(slot,type,[&](const char* key, auto& value, double lo, double hi)
+        {
+            const auto v = data.getProperty(key,juce::var());
+            if ((v.isInt() || v.isInt64() || v.isBool() || v.isDouble()) && std::isfinite(double(v)))
+                value.store(static_cast<decltype(value.load())>(std::clamp(double(v),lo,hi)));
+        },slot.fxMode.load(),model);
+        slot.enableInstance(type,bool(data.getProperty("active",true)));
+    }
     if (chainGraph != nullptr)
         chainGraph->publishTopology(p.chainTopology);
 
@@ -2833,6 +2865,8 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("masterVolumeDb",    p.masterVolumeDb);
     obj->setProperty("presetTrimDb", p.presetTrimDb);
     obj->setProperty("chainEq", p.chainEq.encode());
+    for (int i=0;i<16;++i)
+        if (!p.instances[i].isVoid()) obj->setProperty("extra"+juce::String(i),p.instances[i]);
     auto* trims = new juce::DynamicObject();
     for (int i = 1; i < RigState::trimCount; ++i)
         if (p.blockTrimDb[i] != 0.f)
@@ -3102,6 +3136,7 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.presetTrimDb = std::clamp(getF("presetTrimDb", 0.f), -12.f, 6.f);
     out.blockTrimDb.fill(0.f);
     out.chainEq = ChainEqSettings::decode(obj->getProperty("chainEq"));
+    for (int i=0;i<16;++i) out.instances[i]=obj->getProperty("extra"+juce::String(i));
     if (auto* trims = obj->getProperty("blockTrimDb").getDynamicObject())
         for (int i = 1; i < RigState::trimCount; ++i)
         {

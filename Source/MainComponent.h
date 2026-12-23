@@ -310,7 +310,7 @@ private:
     void updateAmpModeVisibility();
     void updateDelayModeVisuals();
     void updateReverbModeVisuals();
-    void openCodex(bool second);
+    void openCodex(bool second, std::shared_ptr<RigState> instance = {});
     void updatePresetPcBadge();
     void refreshCtrlDeckVisuals();
     void pushPresetListToRemote();
@@ -543,6 +543,7 @@ private:
     juce::ToggleButton reverbTrailsButton { "TRAILS" };
     juce::ComboBox     reverbModeBox;
     juce::TextButton   codexButton { "CODEX +" };
+    std::shared_ptr<RigState> codexInstance;
     std::unique_ptr<CodexPanel> codexPanel;
     FreezePadButton    reverbFreezeButton     { "FREEZE / PAD" };
     juce::TextButton   reverbFreezeModeButton { "LATCH" };

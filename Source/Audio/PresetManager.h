@@ -428,6 +428,7 @@ struct PresetData
     float masterVolumeDb    { -18.0f };
     float presetTrimDb      { 0.f };
     ChainEqSettings chainEq;
+    std::array<juce::var,16> instances;
     std::array<float, RigState::trimCount> blockTrimDb {};
     float soloBoostDb       { 0.0f };
     std::array<CtrlMacroConfig, AssignManager::kNumCtrlMacros> ctrlMacros { AssignManager::makeDefaultCtrlMacros() };

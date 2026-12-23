@@ -109,7 +109,7 @@ private:
             if (topology.contains(ChainNodeType(i)))
             {
                 if (!first) first = i;
-                selector.addItem(juce::String("Auto Gain Match   /   ") + ChainTopology::getNodeFullName(ChainNodeType(i)), i+1);
+                selector.addItem(juce::String("Auto Gain Match   /   ") + topology.label(ChainNodeType(i)), i+1);
             }
         if (block || byBlock) hasRef = false;
         block = byBlock ? (block && topology.contains(ChainNodeType(block)) ? block : first) : 0;
@@ -145,7 +145,7 @@ private:
         takeMask = rig.matchActiveMask.load();
         if (block)
         {
-            const auto bit = 1u << block;
+            const auto bit = 1ull << block;
             if (!graph.getCurrentTopology().contains(ChainNodeType(block)) || bool(takeMask & bit) == first)
             {
                 status.setText(first ? "Bypass the selected block first." : "Enable the selected block first.", juce::dontSendNotification);
@@ -226,7 +226,7 @@ private:
     LevelMatch& meter;
     SignalChainGraph& graph;
     int block = 0;
-    uint32_t takeMask = 0, referenceMask = 0;
+    uint64_t takeMask = 0, referenceMask = 0;
     RigState& rig;
     std::function<juce::String()> patchName;
     std::function<void()> changed;

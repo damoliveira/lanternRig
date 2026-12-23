@@ -5,6 +5,7 @@
 #include "DSP/DspUtils.h"
 #include "DSP/LevelMatch.h"
 #include "DSP/ChainEq.h"
+#include "Audio/ExtraProcessor.h"
 #include "DSP/PitchSection.h"
 #include "DSP/CabSection.h"
 #include "DSP/AmpSection.h"
@@ -688,6 +689,50 @@ void presets()
 
 void topology()
 {
+    {
+        using N = ChainNodeType;
+        for (auto family : {N::Gate,N::Comp,N::Pog,N::Wah,N::Bb,N::AmpA,N::CabA,N::SoloBoost,
+                            N::Mod,N::Reverb,N::Delay,N::Eq})
+        {
+            ChainTopology t;
+            for (int i=0;i<16;++i)
+            {
+                auto id = t.available(family);
+                if (isExtra(id)) t.kinds[extraIndex(id)] = family;
+                check(i==0 ? t.insertSeriesAt(id,0) : t.insertIntoParallelLane(id,0,true,i), "16 repeated blocks");
+            }
+            check(t.totalNodeCount()==16 && t.available(N::Gate)==N::None
+                  && !t.insertSeriesAt(N::Whammy,1),"16 including parallel lanes");
+            ChainTopology parsed;
+            check(ChainTopology::fromJsonVar(t.toJsonVar(),parsed) && parsed.totalNodeCount()==16
+                  && parsed.kinds==t.kinds, "repeated block routing persists");
+        }
+        ChainTopology t;
+        RigState s;
+        AssignManager assigns;
+        for (int i=0;i<16;++i)
+        {
+            const auto family = i%2 ? N::Delay : N::Reverb;
+            auto id = t.available(family);
+            if (isExtra(id))
+            {
+                int k=extraIndex(id);
+                t.kinds[k]=family;
+                auto& slot = *(s.instances[k]=std::make_shared<RigState>());
+                slot.delayTimeAMs = 100+i;
+                slot.reverbMix = .01f*i;
+                slot.enableInstance(family,i!=6);
+            }
+            check(t.insertSeriesAt(id,i),"mixed chain");
+        }
+        auto saved = PresetManager::captureFromState("Multi",s,assigns,{},{},{},&t);
+        PresetData decoded;
+        check(PresetManager::fromJsonVar(juce::JSON::parse(juce::JSON::toString(PresetManager::toJsonVar(saved))),decoded),"multi JSON");
+        PresetManager::applyToState(decoded,s,assigns);
+        check(s.instances[1] && s.instances[11] && s.instances[1]->delayTimeAMs==105
+              && s.instances[11]->delayTimeAMs==115 && !s.instances[2]->instanceOn
+              && std::abs(s.instances[4]->reverbMix-.08f)<.0001f,"independent instance settings");
+    }
     {
         auto t = ChainTopology::makeDefaultSeries();
         t.insertSeriesAt(ChainNodeType::Eq, 2);
@@ -1515,6 +1560,37 @@ void modulationLevels()
 
 void testDsp()
 {
+    {
+        using N = ChainNodeType;
+        RigState global;
+        global.bpm=130;
+        std::vector<std::unique_ptr<ExtraProcessor>> processors;
+        for (int i=0;i<16;++i)
+        {
+            const auto kind = i%2 ? N::Delay : N::Reverb;
+            auto slot = std::make_shared<RigState>();
+            slot->enableInstance(kind,true);
+            slot->delayMode = int(DelayMode::Digital);
+            slot->delaySync = false;
+            slot->delayTimeAMs = 45+i;
+            auto& p = processors.emplace_back(std::make_unique<ExtraProcessor>(kind,slot));
+            p->prepare(48000,128,128);
+        }
+        double wet[16] {};
+        for (int frame=0;frame<160;++frame)
+            for (int i=0;i<16;++i)
+            {
+                float l[128]{},r[128]{},di[128]{};
+                if (frame==20 && i<14) l[0]=.15f;
+                bool stereo=false;
+                CabRoute route;
+                processors[i]->process(l,r,stereo,route,di,128,global);
+                check(stereo && processors[i]->params->bpm==130,"instance stereo and tempo");
+                if (frame>25) for (float x : l) wet[i]+=double(x)*x;
+            }
+        for (int i=0;i<16;++i)
+            check(std::isfinite(wet[i]) && (i<14 ? wet[i]>1.e-10 : wet[i]<1.e-10), "isolated delay/reverb tails");
+    }
     for (int sr : {44100, 48000, 96000})
     {
         auto eq = std::make_unique<ChainEq>();
