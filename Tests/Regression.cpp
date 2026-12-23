@@ -6,6 +6,7 @@
 #include "DSP/LevelMatch.h"
 #include "DSP/ChainEq.h"
 #include "Audio/ExtraProcessor.h"
+#include "Audio/PatchHistory.h"
 #include "DSP/PitchSection.h"
 #include "DSP/CabSection.h"
 #include "DSP/AmpSection.h"
@@ -495,6 +496,34 @@ void pog()
 void presets()
 {
     {
+        using H = PatchHistory;
+        H h;
+        PresetData p;
+        p.delayMix=.1f;
+        h.reset(p);
+        h.record(p);
+        check(!h.canUndo() && !h.dirty(),"ignore identical edit");
+        p.delayMix=.5f;
+        p.chainTopology.insertSeriesAt(ChainNodeType::Eq,0);
+        h.record(p);
+        check(h.perform(H::toggle)->delayMix==.1f && h.sideB() && !h.dirty(),"B starts on original");
+        check(h.perform(H::toggle)->chainTopology.contains(ChainNodeType::Eq),"A stores graph");
+        h.perform(H::copyOther);
+        check(h.perform(H::toggle)->delayMix==.5f && h.perform(H::undo)->delayMix==.1f,"copy undoable");
+        check(h.perform(H::redo)->delayMix==.5f && h.perform(H::restore)->delayMix==.1f,"redo and original");
+        h.markSaved(p);
+        check(!h.dirty() && h.perform(H::toggle)->delayMix==.5f,"saving retains opposite side");
+        for (int i=0;i<45;++i) { p.delayMix=.01f*i; h.record(p); }
+        int count=0;
+        while (h.perform(H::undo)) ++count;
+        check(count==32,"history bounded");
+        p.delayMix=.91f;
+        h.record(p);
+        check(!h.canRedo(),"new edit discards redo");
+        h.reset(p);
+        check(!h.canUndo() && !h.canRedo() && !h.sideB() && !h.dirty(),"preset boundary");
+    }
+    {
         RigState s;
         AssignManager assigns;
         s.presetTrimDb = -4.25f;
@@ -732,6 +761,14 @@ void topology()
         check(s.instances[1] && s.instances[11] && s.instances[1]->delayTimeAMs==105
               && s.instances[11]->delayTimeAMs==115 && !s.instances[2]->instanceOn
               && std::abs(s.instances[4]->reverbMix-.08f)<.0001f,"independent instance settings");
+        SignalChainGraph graph;
+        graph.publishTopology(decoded.chainTopology);
+        auto retained=s.instances[1];
+        retained->delayTimeAMs=355;
+        s.masterVolumeDb=-26;
+        PresetManager::applyToState(decoded,s,assigns,&graph,true);
+        check(s.masterVolumeDb==-26 && s.instances[1]==retained && retained->delayTimeAMs==105,
+              "revision preserves master and reuses matching slots");
     }
     {
         auto t = ChainTopology::makeDefaultSeries();

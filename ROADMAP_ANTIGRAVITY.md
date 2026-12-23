@@ -20,7 +20,7 @@ Abra este arquivo primeiro. A divisão abaixo tem prioridade sobre a numeração
 
 1. Monitor estéreo, largura independente por perfil e análise de compatibilidade mono por bandas. Validar no PA e em fones.
 2. Validar a escuta de IR ALIGN em uma cadeia paralela e conferir Preview, Original, Cancel e Reset Align com guitarra. Validar também os dois modos de compensação de volume.
-3. Depois, histórico e comparação A/B, morphing de cenas e spillover. Reservar mudanças de DSP, grafo, modelos NAM, persistência e migração para esta fila.
+3. Depois, bloqueio por bloco, morphing de cenas e spillover. Reservar mudanças de DSP, grafo, modelos NAM, persistência e migração para esta fila.
 
 ## Ponto de retomada
 
@@ -75,8 +75,8 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 
 ### 2 • Histórico e controle de edição
 
-- [ ] Um comando reversível por gesto, incluindo arrastar knobs, colar, resetar, carregar favoritos e editar o grafo. Undo/Redo com Ctrl+Z/Y. Limitar memória, separar histórico por preset e ignorar telemetria.
-- [ ] Compare A/B com duas versões, copiar A para B, retornar ao original e comparar volumes sem alterar o preset salvo.
+- [x] Histórico de edições sinalizadas pela interface, agrupadas ao soltar o mouse. Ctrl+Z/Y, 32 passos por versão, reinício ao carregar outro preset.
+- [x] Compare A/B com duas versões, cópia nos dois sentidos, retorno ao original e comparação de volumes via Smart Level Match.
 - [ ] Bloqueio por bloco na troca de presets e cenas. Definir precedência diante de MIDI, Assign, ativos ausentes e undo. Mostrar cadeado na cadeia.
 
 ### 3 • Utilitários de sinal e palco
@@ -122,6 +122,14 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 - [ ] Antigravity — após definição dos controles, revisar nomes, unidades, dicas e tamanhos do editor. Escrever guia com exemplos de ajustes e conferir a navegação.
 
 ## Diário de continuidade
+
+### Histórico e comparação A/B
+
+Em MIDI / + → Edit / Compare, Ctrl+Z desfaz, Ctrl+Y refaz e Ctrl+B alterna os lados. A e B começam com o mesmo preset. Cada lado guarda 32 passos. Copy A to B e Copy B to A substituem o destino e aceitam Undo no destino. Restore original volta à última gravação e também aceita Undo.
+
+O SAVE normal grava o lado ativo e mantém o outro em memória. Carregar outro preset, reverter, salvar como ou fechar encerra a comparação. Para manter ambas as versões, salvar o primeiro lado com SAVE e o segundo com Salvar como. Smart Level Match identifica o lado de cada tomada. O Master não muda ao alternar revisões.
+
+Antigravity pode verificar com mouse e teclado os gestos no editor, restauração de favoritos, alterações no grafo, os dois sentidos de cópia e troca de preset. A captura depende da notificação de edição da interface. Não se destina a gravar automação contínua de MIDI.
 
 ### Blocos repetidos
 

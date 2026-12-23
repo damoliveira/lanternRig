@@ -537,7 +537,8 @@ public:
     static void applyToState(const PresetData& preset,
                              RigState& state,
                              AssignManager& assignManager,
-                             SignalChainGraph* chainGraph = nullptr);
+                             SignalChainGraph* chainGraph = nullptr,
+                             bool revision = false);
 
     static juce::var toJsonVar(const PresetData& p);
     static bool      fromJsonVar(const juce::var& v, PresetData& out);

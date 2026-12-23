@@ -2353,17 +2353,21 @@ PresetData PresetManager::captureFromState(const juce::String& name,
 void PresetManager::applyToState(const PresetData& p,
                                  RigState& s,
                                  AssignManager& assignManager,
-                                 SignalChainGraph* chainGraph)
+                                 SignalChainGraph* chainGraph, bool revision)
 {
+    const auto before = chainGraph ? chainGraph->getCurrentTopology() : ChainTopology{};
     for (int i=0; i<16; ++i)
     {
         const auto id = ChainNodeType(int(ChainNodeType::Extra)+i);
-        s.instances[i].reset();
-        if (!p.chainTopology.contains(id)) continue;
+        if (!p.chainTopology.contains(id)) { s.instances[i].reset(); continue; }
         const auto type = p.chainTopology.kind(id);
-        auto& slot = *(s.instances[i] = std::make_shared<RigState>());
         const auto& data = p.instances[i];
-        slot.instanceAsset = data.getProperty("file","").toString();
+        const auto file = data.getProperty("file","").toString();
+        if (!revision || !s.instances[i] || !before.contains(id) || before.kind(id)!=type ||
+            s.instances[i]->instanceAsset!=file)
+            s.instances[i]=std::make_shared<RigState>();
+        auto& slot = *s.instances[i];
+        slot.instanceAsset = file;
         if (type == ChainNodeType::Eq)
             slot.chainEq.store(ChainEqSettings::decode(data.getProperty("eq",{})));
         slot.fxMode = std::clamp(int(data.getProperty("FxModel",0)),0,2);
@@ -2616,7 +2620,7 @@ void PresetManager::applyToState(const PresetData& p,
     for (int i = 1; i < RigState::trimCount; ++i)
         s.blockTrimDb[i].store(std::clamp(p.blockTrimDb[i], -12.f, 6.f));
     s.presetTrimDb.store(std::clamp(p.presetTrimDb, -12.f, 6.f));
-    s.masterVolumeDb.store(kLockedMasterVolumeDb, std::memory_order_relaxed);
+    if (!revision) s.masterVolumeDb.store(kLockedMasterVolumeDb, std::memory_order_relaxed);
     s.soloBoostDb.store(p.soloBoostDb, std::memory_order_relaxed);
     assignManager.loadPresetConfig(p.ctrlMacros, p.assigns, s);
 }

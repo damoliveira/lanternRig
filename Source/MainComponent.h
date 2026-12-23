@@ -8,6 +8,7 @@
 #include "Audio/AudioEngine.h"
 #include "Audio/PresetManager.h"
 #include "Audio/RigState.h"
+#include "Audio/PatchHistory.h"
 #include "Network/WebRemoteServer.h"
 #include "UI/AmpFaceplateComponent.h"
 #include "UI/ChainEditorView.h"
@@ -288,7 +289,11 @@ private:
     void updateStudioMiniPills();
     void refreshBankList();
     void refreshPresetList(const juce::String& selectName = {});
-    void loadPresetByIndex(int index);
+    void loadPresetByIndex(int index, const PresetData* revision = nullptr);
+    PresetData captureRevision();
+    void resetHistory();
+    void flushHistory();
+    void performHistory(int action);
     void stepPreset(int delta);
     void selectBankByIndex(int bankIdx);
     void stepBank(int delta);
@@ -343,6 +348,8 @@ private:
     bool                             patchDirty         { false };
     bool                             chainEditorMode    { false };
     PresetData                       workingPatch;
+    PatchHistory history;
+    bool historyPending = false, restoringRevision = false;
     std::unique_ptr<ChainEditorView>       chainEditorView;
     std::unique_ptr<UnifiedFootswitchDock> footswitchDock;
 

@@ -1008,6 +1008,13 @@ MainComponent::MainComponent()
         m.addItem(2, "Editor de Mapa MIDI CC...");
         m.addItem(3, "Phone Wi-Fi Remote (:" + juce::String(port) + ")...");
         m.addSeparator();
+        flushHistory();
+        m.addSectionHeader(history.sideB() ? "Edit / Compare   [B]" : "Edit / Compare   [A]");
+        m.addItem(PatchHistory::undo, "Undo   Ctrl+Z",history.canUndo());
+        m.addItem(PatchHistory::redo, "Redo   Ctrl+Y",history.canRedo());
+        m.addItem(PatchHistory::toggle,history.sideB() ? "Switch to A   Ctrl+B" : "Switch to B   Ctrl+B",history.ready());
+        m.addItem(PatchHistory::copyOther,history.sideB() ? "Copy B to A" : "Copy A to B",history.ready());
+        m.addItem(PatchHistory::restore,"Restore original",history.dirty());
         m.addSectionHeader("Patch / Biblioteca");
         m.addItem(7, "Smart Level Match...");
         m.addItem(8, "Auto Gain Match by Block...");
@@ -1018,7 +1025,8 @@ MainComponent::MainComponent()
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&stageMenuButton),
             [this](int chosen)
             {
-                if (chosen == 1) toggleGlobalMidiLearn();
+                if (chosen >= PatchHistory::undo && chosen <= PatchHistory::restore) performHistory(chosen);
+                else if (chosen == 1) toggleGlobalMidiLearn();
                 else if (chosen == 2)
                 {
                     MidiMapDialog::show(audioEngine.getMidiController(), this, [this]
@@ -1043,7 +1051,7 @@ MainComponent::MainComponent()
                     if (!levelMatchWindow)
                     {
                         levelMatchWindow = std::make_unique<LevelMatchWindow>(audioEngine, rigState,
-                            [this] { return presetBox.getText(); }, [this] { markPatchDirty(); });
+                            [this] { return presetBox.getText() + (history.sideB() ? " [B]" : " [A]"); }, [this] { markPatchDirty(); });
                         levelMatchWindow->centreAroundComponent(this, levelMatchWindow->getWidth(), levelMatchWindow->getHeight());
                     }
                     levelMatchWindow->open(chosen == 8);
@@ -2118,6 +2126,7 @@ MainComponent::MainComponent()
     chainEditorView->onSetBpm = [this](float bpmVal)
     {
         rigState.bpm.store(std::clamp(bpmVal, 40.0f, 240.0f), std::memory_order_relaxed);
+        markPatchDirty();
         syncUiFromRigState();
     };
     chainEditorView->getSceneDockItems = [this]() -> std::vector<ChainEditorView::SceneDockItem>
@@ -2646,7 +2655,7 @@ void MainComponent::refreshPresetList(const juce::String& selectName)
     pushPresetListToRemote();
 }
 
-void MainComponent::loadPresetByIndex(int index)
+void MainComponent::loadPresetByIndex(int index, const PresetData* revision)
 {
     const auto& list = presetManager->getPresets();
     if (index < 0 || index >= static_cast<int>(list.size()))
@@ -2654,13 +2663,20 @@ void MainComponent::loadPresetByIndex(int index)
 
     currentBankIndex   = presetManager->getActiveBankIndex();
     currentPresetIndex = index;
-    workingPatch       = list[static_cast<size_t>(index)];
+    const juce::ScopedValueSetter<bool> guard(restoringRevision,true);
+    if (codexInstance)
+    {
+        codexPanel.reset();
+        codexInstance.reset();
+    }
+    workingPatch       = revision ? *revision : list[static_cast<size_t>(index)];
     workingPatch.ensureDefaultScenesPopulated();
     currentSceneIndex  = std::clamp(workingPatch.activeSceneIndex, 0, SceneSnapshot::kNumScenes - 1);
-    patchDirty         = false;
+    patchDirty         = revision && history.dirty();
 
     const auto& preset = workingPatch;
-    PresetManager::applyToState(preset, rigState, audioEngine.getAssignManager(), &audioEngine.getSignalChainGraph());
+    PresetManager::applyToState(preset, rigState, audioEngine.getAssignManager(),
+                                &audioEngine.getSignalChainGraph(),revision!=nullptr);
     bool patchPathsMigrated = false;
     juce::String missingMsg;
 
@@ -2672,7 +2688,7 @@ void MainComponent::loadPresetByIndex(int index)
         const auto asset = AssetLibrary::resolveAssetPath(path, AssetType::Model, true);
         if (asset.exists)
         {
-            pedal.loadNamFileAsync(asset.file);
+            if (!revision || pedal.getCurrentNamFile()!=asset.file) pedal.loadNamFileAsync(asset.file);
             if (asset.migrated)
             {
                 path = asset.portablePath;
@@ -2692,7 +2708,8 @@ void MainComponent::loadPresetByIndex(int index)
         const auto resolved = AssetLibrary::resolveAssetPath(preset.namFilePath, AssetType::Model, true);
         if (resolved.exists)
         {
-            audioEngine.getAmpSection().loadNamFileAsync(resolved.file);
+            if (!revision || audioEngine.getAmpSection().getCurrentNamFile()!=resolved.file)
+                audioEngine.getAmpSection().loadNamFileAsync(resolved.file);
             if (resolved.migrated)
             {
                 workingPatch.namFilePath = resolved.portablePath;
@@ -2719,7 +2736,8 @@ void MainComponent::loadPresetByIndex(int index)
         const auto resolvedB = AssetLibrary::resolveAssetPath(preset.namBFilePath, AssetType::Model, true);
         if (resolvedB.exists)
         {
-            audioEngine.getAmpSectionB().loadNamFileAsync(resolvedB.file);
+            if (!revision || audioEngine.getAmpSectionB().getCurrentNamFile()!=resolvedB.file)
+                audioEngine.getAmpSectionB().loadNamFileAsync(resolvedB.file);
             if (resolvedB.migrated)
             {
                 workingPatch.namBFilePath = resolvedB.portablePath;
@@ -2742,7 +2760,8 @@ void MainComponent::loadPresetByIndex(int index)
         const auto resolved = AssetLibrary::resolveAssetPath(preset.cabIrPath, AssetType::IR, true);
         if (resolved.exists)
         {
-            audioEngine.getCabSection().loadIrFile(resolved.file);
+            if (!revision || audioEngine.getCabSection().getCurrentIrFile()!=resolved.file)
+                audioEngine.getCabSection().loadIrFile(resolved.file);
             if (resolved.migrated)
             {
                 workingPatch.cabIrPath = resolved.portablePath;
@@ -2770,7 +2789,8 @@ void MainComponent::loadPresetByIndex(int index)
         const auto resolvedB = AssetLibrary::resolveAssetPath(preset.cabIrBPath, AssetType::IR, true);
         if (resolvedB.exists)
         {
-            audioEngine.getCabSection().loadIrFileB(resolvedB.file);
+            if (!revision || audioEngine.getCabSection().getCurrentIrFileB()!=resolvedB.file)
+                audioEngine.getCabSection().loadIrFileB(resolvedB.file);
             if (resolvedB.migrated)
             {
                 workingPatch.cabIrBPath = resolvedB.portablePath;
@@ -2790,7 +2810,7 @@ void MainComponent::loadPresetByIndex(int index)
         audioEngine.getCabSection().clearIrB();
     }
 
-    if (patchPathsMigrated && !workingPatch.isFactory && workingPatch.file.existsAsFile())
+    if (!revision && patchPathsMigrated && !workingPatch.isFactory && workingPatch.file.existsAsFile())
         presetManager->savePatchObject(currentBankIndex, workingPatch, workingPatch.file);
 
     if (missingMsg.isNotEmpty())
@@ -2810,7 +2830,8 @@ void MainComponent::loadPresetByIndex(int index)
         chainEditorView->refreshFromGraph();
         chainEditorView->refreshAssetLists();
     }
-    if (!restoringSession)
+    if (!revision) resetHistory();
+    if (!revision && !restoringSession)
         saveLastSessionState();
 }
 
@@ -2951,8 +2972,59 @@ void MainComponent::showSceneContextMenu(int sceneIdx)
     });
 }
 
+PresetData MainComponent::captureRevision()
+{
+    const auto topology = audioEngine.getSignalChainGraph().getCurrentTopology();
+    auto patch = PresetManager::captureFromState(workingPatch.name,rigState,audioEngine.getAssignManager(),
+                    audioEngine.getAmpSection().getCurrentNamFile(),audioEngine.getCabSection().getCurrentIrFile(),
+                    audioEngine.getCabSection().getCurrentIrFileB(),&topology,audioEngine.getAmpSectionB().getCurrentNamFile());
+    patch.file = workingPatch.file;
+    patch.isFactory = workingPatch.isFactory;
+    patch.scenes = workingPatch.scenes;
+    patch.activeSceneIndex = currentSceneIndex;
+    return patch;
+}
+
+void MainComponent::resetHistory()
+{
+    if (const auto* current = presetManager->getPatch(currentBankIndex,currentPresetIndex))
+    {
+        workingPatch.name=current->name;
+        workingPatch.file=current->file;
+        workingPatch.isFactory=current->isFactory;
+    }
+    historyPending=false;
+    history.reset(captureRevision());
+}
+
+void MainComponent::flushHistory()
+{
+    if (!historyPending || restoringRevision) return;
+    historyPending=false;
+    history.record(captureRevision());
+    patchDirty=history.dirty();
+    updateDirtyAndPatchButtons();
+}
+
+void MainComponent::performHistory(int action)
+{
+    if (!history.ready() || restoringRevision) return;
+    flushHistory();
+    if (auto* revision=history.perform(action))
+    {
+        loadPresetByIndex(currentPresetIndex,revision);
+        showAssetStatusToast(juce::String(history.sideB() ? "B  /  " : "A  /  ") +
+            (action==PatchHistory::undo ? "Undo" : action==PatchHistory::redo ? "Redo" :
+             action==PatchHistory::restore ? "Original" : "Compare"));
+    }
+    else if (action==PatchHistory::copyOther)
+        showAssetStatusToast(history.sideB() ? "Copied B to A" : "Copied A to B");
+}
+
 void MainComponent::markPatchDirty()
 {
+    if (restoringRevision) return;
+    historyPending=true;
     if (!patchDirty)
     {
         patchDirty = true;
@@ -3007,6 +3079,8 @@ void MainComponent::saveCurrentPatchInPlace()
     }
     patchDirty = false;
     refreshPresetList(name);
+    historyPending=false;
+    history.markSaved(captureRevision());
 }
 
 void MainComponent::revertCurrentPatch()
@@ -3047,6 +3121,7 @@ void MainComponent::openLibraryManagerDialog()
         patchDirty = false;
         refreshBankList();
         refreshPresetList(name);
+        resetHistory();
         return true;
     };
     cbs.onLibraryChanged = [this]
@@ -3376,6 +3451,7 @@ void MainComponent::promptSavePreset()
                 }
                 patchDirty = false;
                 refreshPresetList(name);
+                resetHistory();
             }
         }
     }), true);
@@ -3420,7 +3496,7 @@ void MainComponent::toggleReverbFreeze()
 void MainComponent::setBpmValue(float newBpm)
 {
     const float clamped = std::clamp(newBpm, 40.0f, 240.0f);
-    rigState.bpm.store(clamped, std::memory_order_relaxed);
+    if (rigState.bpm.exchange(clamped, std::memory_order_relaxed)!=clamped) markPatchDirty();
     bpmTopLabel.setText(juce::String(juce::roundToInt(clamped)) + " BPM", juce::dontSendNotification);
     if (footswitchDock != nullptr)
         footswitchDock->repaint();
@@ -3461,6 +3537,16 @@ bool MainComponent::keyPressed(const juce::KeyPress& key)
 {
     if (dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent()) != nullptr)
         return false;
+    if (key.getModifiers().isCommandDown() && !key.getModifiers().isAltDown())
+    {
+        const int code=key.getKeyCode();
+        if (code=='Z' || code=='Y' || code=='B')
+        {
+            performHistory(code=='B' ? PatchHistory::toggle :
+                code=='Y' || key.getModifiers().isShiftDown() ? PatchHistory::redo : PatchHistory::undo);
+            return true;
+        }
+    }
 
     if (key == juce::KeyPress::escapeKey && audioEngine.getMidiController().isGlobalLearnMode())
     {
@@ -4289,6 +4375,8 @@ void MainComponent::updateReverbModeVisuals()
 
 void MainComponent::timerCallback()
 {
+    if (historyPending && !juce::ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown())
+        flushHistory();
     ++animFrameCounter;
 
     // 1. Poll lock-free MIDI Controller Manager & Multi-Action Gesture Timers at 50 Hz (20 ms)
@@ -4446,7 +4534,7 @@ void MainComponent::timerCallback()
     {
         const bool learnArmed = audioEngine.getMidiController().isGlobalLearnMode();
         setButtonIfChanged(stageMenuButton,
-                           learnArmed ? "MIDI LEARN!" : "MIDI / +",
+                           learnArmed ? "MIDI LEARN!" : history.sideB() ? "MIDI / + B" : "MIDI / +",
                            learnArmed ? PixelPalette::bbGold : juce::Colour(0xFF142A22),
                            learnArmed ? PixelPalette::outlineDark : PixelPalette::textGold);
         if (footswitchDock != nullptr && footswitchDock->isShowingCtrlDeck())
