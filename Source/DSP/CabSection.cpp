@@ -185,12 +185,46 @@ void CabSection::setFullIrLengthMode(bool fullLength)
         loadTrimmedIrIntoConvolver(convolutionB, fB);
 }
 
+static uint32_t irIdentity(const juce::File& file)
+{
+    return uint32_t((file.getFileName() + "|" + juce::String(file.getSize()) + "|"
+                   + juce::String(file.getLastModificationTime().toMilliseconds())).hashCode()) | 1u;
+}
+
+IrAlignment CabSection::analysePair(const juce::File& a, const juce::File& b, double rate, bool full)
+{
+    if (!a.existsAsFile() || !b.existsAsFile() || !(rate >= 8000 && rate <= 384000)) return {};
+    // Use a private convolution engine so trim, downmix and resampling match playback.
+    CabSection offline;
+    offline.fullIrLengthFlag.store(full);
+    const auto render = [&](const juce::File& file, juce::dsp::Convolution& conv)
+    {
+        offline.loadTrimmedIrIntoConvolver(conv, file);
+        conv.prepare({rate, 256, 1});
+        if (conv.getCurrentIRSize() <= 1) return std::vector<float>{};
+        std::vector<float> output(size_t(std::ceil(rate * .045)), 0.f);
+        output[0] = 1.f;
+        for (size_t i = 0; i < output.size(); i += 256)
+        {
+            float* channels[] = {output.data()+i};
+            juce::dsp::AudioBlock<float> block(channels, 1, std::min<size_t>(256, output.size()-i));
+            juce::dsp::ProcessContextReplacing<float> ctx(block);
+            conv.process(ctx);
+        }
+        return output;
+    };
+    const auto left = render(a, offline.convolutionA);
+    const auto right = render(b, offline.convolutionB);
+    return IrAlignment::estimate(left, right, rate);
+}
+
 void CabSection::loadIrFile(const juce::File& wavFile)
 {
     if (!wavFile.existsAsFile())
         return;
 
     loadTrimmedIrIntoConvolver(convolutionA, wavFile);
+    irIdA.store(irIdentity(wavFile));
     irALoadedFlag.store(true, std::memory_order_release);
 
     {
@@ -206,6 +240,7 @@ void CabSection::loadIrFileB(const juce::File& wavFile)
         return;
 
     loadTrimmedIrIntoConvolver(convolutionB, wavFile);
+    irIdB.store(irIdentity(wavFile));
     irBLoadedFlag.store(true, std::memory_order_release);
 
     {
@@ -217,6 +252,7 @@ void CabSection::loadIrFileB(const juce::File& wavFile)
 
 void CabSection::selectBuiltInCab()
 {
+    irIdA.store(0);
     irALoadedFlag.store(false, std::memory_order_release);
     {
         const juce::ScopedLock sl(uiMetaLock);
@@ -227,6 +263,7 @@ void CabSection::selectBuiltInCab()
 
 void CabSection::clearIrB()
 {
+    irIdB.store(0);
     irBLoadedFlag.store(false, std::memory_order_release);
     {
         const juce::ScopedLock sl(uiMetaLock);

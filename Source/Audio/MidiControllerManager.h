@@ -87,6 +87,7 @@ enum class MidiTarget : int
     MetronomeVolume,
     PogSub2,
     PogDetune,
+    SceneMorph,
 
     Count
 };

@@ -8,12 +8,16 @@
 #include "Audio/AudioEngine.h"
 #include "Audio/PresetManager.h"
 #include "Audio/RigState.h"
+#include "Audio/PatchHistory.h"
+#include "Audio/BlockLocks.h"
+#include "Audio/SceneMorph.h"
 #include "Network/WebRemoteServer.h"
 #include "UI/AmpFaceplateComponent.h"
 #include "UI/ChainEditorView.h"
 #include "UI/GlobalBpmCheckBox.h"
 #include "UI/CodexPanel.h"
 #include "UI/LibraryManagerDialog.h"
+#include "UI/LevelMatchWindow.h"
 #include "UI/PixelArtAssets.h"
 #include "UI/PixelHeroLookAndFeel.h"
 #include "UI/UnifiedFootswitchDock.h"
@@ -287,11 +291,17 @@ private:
     void updateStudioMiniPills();
     void refreshBankList();
     void refreshPresetList(const juce::String& selectName = {});
-    void loadPresetByIndex(int index);
+    void loadPresetByIndex(int index, const PresetData* revision = nullptr);
+    PresetData captureRevision();
+    void resetHistory();
+    void flushHistory();
+    void performHistory(int action);
     void stepPreset(int delta);
     void selectBankByIndex(int bankIdx);
     void stepBank(int delta);
     void selectSceneByIndex(int sceneIdx);
+    void openSceneMorph(juce::Rectangle<int> anchor);
+    void refreshMorphControls();
     void stepScene(int delta);
     void refreshSceneBarVisuals();
     void showSceneContextMenu(int sceneIdx);
@@ -309,7 +319,7 @@ private:
     void updateAmpModeVisibility();
     void updateDelayModeVisuals();
     void updateReverbModeVisuals();
-    void openCodex(bool second);
+    void openCodex(bool second, std::shared_ptr<RigState> instance = {});
     void updatePresetPcBadge();
     void refreshCtrlDeckVisuals();
     void pushPresetListToRemote();
@@ -342,6 +352,12 @@ private:
     bool                             patchDirty         { false };
     bool                             chainEditorMode    { false };
     PresetData                       workingPatch;
+    PatchHistory history;
+    BlockLocks blockLocks;
+    SceneMorph morph;
+    unsigned patchGeneration=0;
+    double morphUiDue=0;
+    bool historyPending = false, restoringRevision = false;
     std::unique_ptr<ChainEditorView>       chainEditorView;
     std::unique_ptr<UnifiedFootswitchDock> footswitchDock;
 
@@ -403,6 +419,7 @@ private:
     juce::TextButton   midiLearnButton  { "MIDI LEARN" };
     juce::TextButton   midiMapButton    { "MIDI MAP" };
     juce::TextButton   phoneRemoteButton{ "PHONE" };
+    void toggleInfiniteFreeze();
     juce::TextButton   stageMenuButton  { "MIDI / +" };
     juce::TextButton   callModeButton   { "CALL" };
     juce::Label        hudStatusLabel;
@@ -419,6 +436,7 @@ private:
     juce::TextButton   soloBoostBadge     { "SOLO +0.0 DB" };
 
     std::unique_ptr<juce::DocumentWindow> studioDeckWindow;
+    std::unique_ptr<LevelMatchWindow> levelMatchWindow;
 
     // Section 1: Input & Smart Noise Gate
     juce::TextButton   ch1Button { "IN 1" };
@@ -541,6 +559,7 @@ private:
     juce::ToggleButton reverbTrailsButton { "TRAILS" };
     juce::ComboBox     reverbModeBox;
     juce::TextButton   codexButton { "CODEX +" };
+    std::shared_ptr<RigState> codexInstance;
     std::unique_ptr<CodexPanel> codexPanel;
     FreezePadButton    reverbFreezeButton     { "FREEZE / PAD" };
     juce::TextButton   reverbFreezeModeButton { "LATCH" };

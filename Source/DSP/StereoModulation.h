@@ -10,16 +10,17 @@ namespace worship
 /**
  * Stage 6A-0: True-Stereo Worship Modulation (Post-Cab / Pre-Delay).
  *
- * 4 Distinct Modes:
+ * 5 Distinct Modes:
  *  1. Stereo Chorus (Boss CE-2 / Dimension inspired): quadrature-modulated Lagrange3rd
  *     fractional delay lines (4-14 ms) + warm BBD-style high-end roll-off (~7 kHz).
- *  2. Harmonic Tremolo (Strymon Flint / Brownface inspired): phase-coherent Linkwitz-Riley
+ *  2. Harmonic Tremolo (Strymon Flint / Brownface inspired): complementary
  *     ~800 Hz crossover modulating Low and High bands 180° out of phase with subtle stereo swirl.
  *  3. Optical Tremolo: smooth asymmetric photo-cell sine amplitude modulation with stereo bias.
  *  4. MicroPitch Detune (Eventide H3000 style): dual overlapping Hann-windowed fractional
  *     delay lines (40 ms window, zero FFT smearing), L detuned DOWN (-cents) & R detuned UP (+cents)
  *     with asymmetric stereo micro-delay spread (4-25 ms) and parallel zero-latency Dry.
  *
+ *  5. Stereo four-stage phaser with feedback.
  * Supports Free Hz (0.15..8.0 Hz) OR BPM Sync (1/2, 1/4, 1/8, .1/8, 1/16).
  * Strictly zero-allocation and lock-free inside processStereo().
  */
@@ -49,9 +50,8 @@ private:
     juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Lagrange3rd> microDelayL { 8192 };
     juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Lagrange3rd> microDelayR { 8192 };
 
-    // Phase-coherent 4th-order Linkwitz-Riley (2 cascaded 2nd-order Butterworth) ~800 Hz crossover for Harmonic Tremolo
-    BiquadFilter lrLoL1, lrLoL2, lrLoR1, lrLoR2;
-    BiquadFilter lrHiL1, lrHiL2, lrHiR1, lrHiR2;
+    float tremSplit {}, bodySplit {};
+    float tremL {}, tremR {}, bodyL {}, bodyR {};
 
     // Warm BBD / analog tone shaping LPF + MicroPitch wet sheen LPF (6..14 kHz)
     BiquadFilter toneLpfL, toneLpfR;

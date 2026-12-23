@@ -18,6 +18,7 @@ inline juce::String family(Node n)
         case Node::Mod: case Node::Mod2: return "Mod";
         case Node::Delay: case Node::Delay2: return "Delay";
         case Node::Reverb: case Node::Reverb2: return "Reverb";
+        case Node::Eq: return "Studio EQ";
         case Node::Gate: case Node::Comp: case Node::Wah: case Node::SoloBoost:
             return ChainTopology::getNodeKey(n);
         default: return {};
@@ -227,6 +228,7 @@ inline juce::var capture(RigState& s, Node node, int fx = -1)
     auto* data = new juce::DynamicObject();
     data->setProperty("family", family(node));
     data->setProperty("version", 1);
+    if (node == Node::Eq) data->setProperty("eq", s.chainEq.load().encode());
     const int model = node == Node::Bb ? s.od1Model.load() : node == Node::Ts8 ? s.od2Model.load()
                     : node == Node::AmpA ? s.ampMode.load() : node == Node::AmpB ? s.ampBMode.load() : 0;
     if (node == Node::Whammy) fx = 1;
@@ -297,6 +299,13 @@ inline bool apply(RigState& s, Node node, const juce::var& data, bool separateWh
 {
     if (family(node).isEmpty() || data.getProperty("family", "").toString() != family(node)
         || int(data.getProperty("version", 0)) != 1) return false;
+    if (node == Node::Eq)
+    {
+        const auto eq = data.getProperty("eq", juce::var());
+        if (!eq.getDynamicObject()) return false;
+        s.chainEq.store(ChainEqSettings::decode(eq));
+        return true;
+    }
     int fx = 0;
     if (node == Node::Pog || node == Node::Whammy)
     {

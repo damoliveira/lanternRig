@@ -134,6 +134,7 @@ struct SceneSnapshot
     bool delaySync { true };
     float delayTimeAMs { 375.0f }, delayTimeBMs { 500.0f };
     float delayFeedback      { 0.42f };
+    float ambientLevel { 1.f };
     float delayMix           { 0.30f };
     float delayDucking       { 0.0f };
     int   delay2Mode         { static_cast<int>(DelayMode::Digital) };
@@ -370,6 +371,7 @@ struct PresetData
     float delayTimeBMs      { 500.0f };
     float bpm               { 74.0f };
     float delayFeedback     { 0.42f };
+    float ambientLevel { 1.f };
     float delayMix          { 0.30f };
     float delayMod          { 0.28f };
     float delaySpread       { 0.85f };
@@ -426,6 +428,11 @@ struct PresetData
 
     // Section 7: Output, Boss-Style CTRL Macros / Assigns & 8 Gapless Scenes
     float masterVolumeDb    { -18.0f };
+    float presetTrimDb      { 0.f };
+    ChainEqSettings chainEq;
+    SceneMorphSettings sceneMorph;
+    std::array<juce::var,16> instances;
+    std::array<float, RigState::trimCount> blockTrimDb {};
     float soloBoostDb       { 0.0f };
     std::array<CtrlMacroConfig, AssignManager::kNumCtrlMacros> ctrlMacros { AssignManager::makeDefaultCtrlMacros() };
     std::vector<AssignSlot> assigns;
@@ -533,7 +540,8 @@ public:
     static void applyToState(const PresetData& preset,
                              RigState& state,
                              AssignManager& assignManager,
-                             SignalChainGraph* chainGraph = nullptr);
+                             SignalChainGraph* chainGraph = nullptr,
+                             bool revision = false, uint64_t retained = 0);
 
     static juce::var toJsonVar(const PresetData& p);
     static bool      fromJsonVar(const juce::var& v, PresetData& out);

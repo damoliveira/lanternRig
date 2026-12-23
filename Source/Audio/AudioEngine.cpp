@@ -53,6 +53,30 @@ AudioEngine::AudioEngine(RigState& rigState)
     sidechainEnvBuffer.assign(static_cast<size_t>(kMaxInternalBlockSize), 0.0f);
     metroScratchL.assign(static_cast<size_t>(kMaxInternalBlockSize), 0.0f);
     metroScratchR.assign(static_cast<size_t>(kMaxInternalBlockSize), 0.0f);
+    chainGraph.bindInstances = [this](ChainTopology& topology)
+    {
+        const juce::ScopedLock lock(instanceLock);
+        topology.generation = ++generation;
+        topology.ambience=liveBank.get();
+        for (int i=0;i<16;++i)
+        {
+            const auto id = ChainNodeType(int(ChainNodeType::Extra)+i);
+            const bool placed = topology.contains(id);
+            auto& owner = extraProcessors[i];
+            auto& params = state.instances[i];
+            if (owner && (!placed || owner->params!=params || owner->type!=topology.kind(id)))
+                retiredProcessors.emplace_back(generation,std::move(owner));
+            if (!placed) params.reset();
+            if (placed && !owner)
+            {
+                if (!params) params = std::make_shared<RigState>();
+                owner = std::make_shared<ExtraProcessor>(topology.kind(id),params);
+                owner->prepare(state.sampleRate.load(),kMaxInternalBlockSize,std::max(16,int(state.bufferSize.load())));
+            }
+            topology.processors[i] = owner.get();
+        }
+    };
+    chainGraph.publishTopology(chainGraph.getCurrentTopology());
 }
 
 AudioEngine::~AudioEngine()
@@ -78,8 +102,28 @@ juce::File AudioEngine::getAudioSettingsFile() const
     return AssetLibrary::getAudioSettingsFile();
 }
 
+void AudioEngine::preparePresetAmbience(uint64_t pinned)
+{
+    const juce::ScopedLock lock(instanceLock);
+    if (!bankReady) return;
+    auto incoming=std::make_unique<AmbienceBank>();
+    incoming->prepare(state.sampleRate.load(),kMaxInternalBlockSize,liveBank.get(),pinned);
+    liveBank->seal(state,chainGraph.getCurrentTopology(),pinned,extraProcessors);
+    retiredBanks.emplace_back(generation+1,std::move(liveBank));
+    liveBank=std::move(incoming);
+}
+
 void AudioEngine::performPeriodicHousekeeping()
 {
+    const juce::ScopedLock lock(instanceLock);
+    const auto done = renderedGeneration.load(std::memory_order_acquire);
+    std::erase_if(retiredBanks,[done](const auto& entry)
+    {
+        return entry.first<=done && !entry.second->inTail.load(std::memory_order_acquire);
+    });
+    std::erase_if(retiredProcessors,[done](const auto& entry){ return entry.first<=done; });
+    for (auto& slot : extraProcessors)
+        if (slot && slot->amp) slot->amp->collectRetiredModels();
     const int freed = ampSection.collectRetiredModels()
                     + odNam[0].collectRetiredModels() + odNam[1].collectRetiredModels()
                     + ampSectionB.collectRetiredModels();
@@ -417,19 +461,32 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
     // CRITICAL 64-128 smp ASIO optimization: pass actual host blockSize to CabSection so
     // juce::dsp::Convolution sizes its head FFT to 64/128 smp instead of 4096 smp!
     cabSection.prepare(currentSampleRate, blockSize);
+    irDelayA.prepare(currentSampleRate);
+    irDelayB.prepare(currentSampleRate);
     stereoMod.prepare(currentSampleRate, kMaxInternalBlockSize);
     stereoMod2.prepare(currentSampleRate, kMaxInternalBlockSize);
-    stereoDelay.prepare(currentSampleRate, kMaxInternalBlockSize);
-    stereoDelay2.prepare(currentSampleRate, kMaxInternalBlockSize);
-    stereoReverb.prepare(currentSampleRate, kMaxInternalBlockSize);
-    stereoReverb2.prepare(currentSampleRate, kMaxInternalBlockSize);
     worshipPadSynth.prepare(currentSampleRate, kMaxInternalBlockSize);
     globalOutputEq.prepare(currentSampleRate, kMaxInternalBlockSize);
     metronome.prepare(currentSampleRate, kMaxInternalBlockSize);
     safetyLimiter.prepare(currentSampleRate);
+    stereoMonitor.prepare(currentSampleRate);
+    levelMatch.prepare(currentSampleRate);
+    chainEq.prepare(currentSampleRate);
+    {
+        const juce::ScopedLock lock(instanceLock);
+        spill.prepare(currentSampleRate,kMaxInternalBlockSize);
+        ambience.prepare(currentSampleRate,kMaxInternalBlockSize);
+        liveBank->prepare(currentSampleRate,kMaxInternalBlockSize);
+        transition.prepare(currentSampleRate);
+        transition.setInitial(chainGraph.getCurrentTopology());
+        bankReady=true;
+        for (auto& slot : extraProcessors)
+            if (slot) slot->prepare(currentSampleRate,kMaxInternalBlockSize,blockSize);
+        for (auto& slot : retiredProcessors)
+            slot.second->prepare(currentSampleRate,kMaxInternalBlockSize,blockSize);
+    }
     callBroadcaster.preparePrimary(currentSampleRate);
 
-    transition.prepare(currentSampleRate);
     for (auto& gains : mergeGains)
         gains.prepare(currentSampleRate);
 
@@ -457,6 +514,12 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
 
 void AudioEngine::audioDeviceStopped()
 {
+    {
+        const juce::ScopedLock lock(instanceLock);
+        bankReady=false;
+        spill.reset();
+    }
+    blockProfiler.reset();
     state.inputPeakLinear.store(0.0f, std::memory_order_relaxed);
     state.inputRmsLinear.store(0.0f, std::memory_order_relaxed);
     state.outputPeakL.store(0.0f, std::memory_order_relaxed);
@@ -482,7 +545,7 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
                                    bool& isStereo,
                                    CabRoute& route,
                                    int numSamples,
-                                   uint32_t& executedMask,
+                                   uint64_t& executedMask,
                                    bool profileStages,
                                    juce::int64 stageTicks[6]) noexcept
 {
@@ -509,6 +572,7 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
     {
         switch (n)
         {
+            case ChainNodeType::Eq:        return 4;
             case ChainNodeType::Gate:      return 0; // Input/Gate
             case ChainNodeType::Comp:
             case ChainNodeType::Pog:
@@ -553,16 +617,29 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
                 executedMask |= (1u << static_cast<uint32_t>(ChainNodeType::Ts8));
                 executedMask |= (1u << static_cast<uint32_t>(ChainNodeType::Bb));
                 if (profileStages)
-                    stageTicks[2] += (juce::Time::getHighResolutionTicks() - t0);
+                {
+                    const auto elapsed = juce::Time::getHighResolutionTicks() - t0;
+                    stageTicks[2] += elapsed;
+                    blockProfiler.record(ChainNodeType::None, elapsed);
+                }
                 ++idx;
                 continue;
             }
         }
 
-        executedMask |= (1u << static_cast<uint32_t>(node));
+        executedMask |= (1ull << static_cast<uint32_t>(node));
+        if (isExtra(node))
+        {
+            if (auto* processor = transition.current().processors[extraIndex(node)])
+                processor->process(bufL,bufR,isStereo,route,sidechainEnvBuffer.data(),numSamples,state,&ambience);
+        }
+        else
 
         switch (node)
         {
+            case ChainNodeType::Eq:
+                chainEq.process(bufL, isStereo ? bufR : nullptr, numSamples, state.chainEq);
+                break;
             case ChainNodeType::Gate:
                 ensureMono(bufL, bufR, isStereo);
                 inputSection.processNoiseGate(bufL, sidechainEnvBuffer.data(), numSamples, state);
@@ -684,31 +761,32 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
                 break;
 
             case ChainNodeType::Delay:
-                ensureStereo(bufL, bufR, isStereo);
-                stereoDelay.processStereo(bufL, bufR, numSamples, state, sidechainEnvBuffer.data());
-                break;
-
             case ChainNodeType::Delay2:
-                ensureStereo(bufL, bufR, isStereo);
-                stereoDelay2.processStereo(bufL, bufR, numSamples, state, sidechainEnvBuffer.data());
-                break;
-
             case ChainNodeType::Reverb:
-                ensureStereo(bufL, bufR, isStereo);
-                stereoReverb.processStereo(bufL, bufR, numSamples, state, sidechainEnvBuffer.data());
-                break;
-
             case ChainNodeType::Reverb2:
+            {
                 ensureStereo(bufL, bufR, isStereo);
-                stereoReverb2.processStereo(bufL, bufR, numSamples, state, sidechainEnvBuffer.data());
+                auto& bank=*transition.current().ambience;
+                auto& controls=bank.controls(state);
+                if (node==ChainNodeType::Delay || node==ChainNodeType::Delay2)
+                    (node==ChainNodeType::Delay ? bank.delay : bank.delay2)->processStereo(
+                        bufL,bufR,numSamples,controls,sidechainEnvBuffer.data(),&ambience);
+                else
+                    (node==ChainNodeType::Reverb ? bank.reverb : bank.reverb2)->processStereo(
+                        bufL,bufR,numSamples,controls,sidechainEnvBuffer.data(),&ambience);
                 break;
+            }
 
             default:
                 break;
         }
 
         if (profileStages)
-            stageTicks[stageBucket(node)] += (juce::Time::getHighResolutionTicks() - t0);
+        {
+            const auto elapsed = juce::Time::getHighResolutionTicks() - t0;
+            stageTicks[stageBucket(transition.current().kind(node))] += elapsed;
+            blockProfiler.record(node, elapsed);
+        }
     }
 }
 
@@ -755,14 +833,17 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     float* railBL  = railBBuffer.getWritePointer(0);
     float* railBR  = railBBuffer.getWritePointer(1);
 
+    auto* outgoing=transition.current().ambience;
     transition.poll(chainGraph);
+    if (outgoing!=transition.current().ambience)
+        spill.begin(outgoing,smoothedCpuPercent,state.autoProtectTripped.load());
     const bool profileStages = state.stageProfilerEnabled.load(std::memory_order_relaxed);
     juce::int64 stageTicks[6] { 0, 0, 0, 0, 0, 0 };
 
     uint32_t blockFaults = 0;
     float worstLimiterGrDb = 0.0f;
     bool blockLimited = false;
-    uint32_t lastExecMask = 0u;
+    uint64_t lastExecMask = 0u;
 
     int offset = 0;
     while (offset < numSamples)
@@ -797,6 +878,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         // Anchored Stage 1A: Input Trim -> Meter/Clip -> DC Block -> Tuner Tap -> 80 Hz HPF -> Clean Sidechain Env
         const juce::int64 tIn0 = profileStages ? juce::Time::getHighResolutionTicks() : 0;
         inputSection.processInputConditioning(monoPtr, chunk, state, &tuner, sidechainEnvBuffer.data());
+        ambience.detect(sidechainEnvBuffer.data(),chunk,state.ambientLevel.load());
         if (profileStages)
             stageTicks[0] += (juce::Time::getHighResolutionTicks() - tIn0);
 
@@ -805,7 +887,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         // =====================================================================
         juce::FloatVectorOperations::copy(outL, monoPtr, chunk);
         bool railAStereo = false;
-        uint32_t execMask = 0u;
+        uint64_t execMask = 0u;
 
         constexpr float kHalfPi = juce::MathConstants<float>::halfPi;
         constexpr float kQuarPi = juce::MathConstants<float>::halfPi * 0.5f;
@@ -876,6 +958,27 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
                     kBR = gB * pBR;
                 }
 
+                const int orientation = stage.cabOrientation();
+                if (orientation != 0)
+                {
+                    auto pair = stage.merge.irPair;
+                    auto offsetMs = stage.merge.irDelayMs;
+                    auto flip = stage.merge.irFlipB;
+                    cabSection.readPreview(pair, offsetMs, flip);
+                    const bool align = pair != 0 && pair == cabSection.pairId()
+                        && mix == CabRoute::Mix::both && state.cabEnabled.load() && state.cabBEnabled.load()
+                        && state.cabUseCustomIr.load() && state.cabUseCustomIrB.load()
+                        && state.cabIrLoaded.load() && state.cabIrBLoaded.load()
+                        && !state.cabAutoBypassed.load() && !state.cabBAutoBypassed.load();
+                    const float ms = align ? offsetMs : 0.f;
+                    irDelayA.process(orientation > 0 ? outL : railBL, orientation > 0 ? outR : railBR, chunk, -ms);
+                    irDelayB.process(orientation > 0 ? railBL : outL, orientation > 0 ? railBR : outR, chunk, ms);
+                    if (align && flip)
+                    {
+                        if (orientation > 0) { kBL = -kBL; kBR = -kBR; }
+                        else { kAL = -kAL; kAR = -kAR; }
+                    }
+                }
                 mergeGains[static_cast<size_t>(sIdx)].mix(outL, outR, railBL, railBR, chunk,
                                                           { kAL, kAR, kBL, kBR });
                 railAStereo = true;
@@ -885,12 +988,21 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         if (!railAStereo)
             juce::FloatVectorOperations::copy(outR, outL, chunk);
 
+        ambience.publish(chunk);
+        outgoing=rtTopology.ambience;
+        const bool replaceTail=transition.changingPreset();
+        const float tailStart=replaceTail ? transition.remainingGain() : 1.f;
         if (transition.apply(outL, outR, chunk))
+        {
+            irDelayA.reset();
+            irDelayB.reset();
             for (auto& gains : mergeGains)
                 gains.initialized = false;
+        }
         lastExecMask  = execMask;
 
         // Stage 6B-Mute: Smooth Guitar Tuner Mute Fade (12 ms) BEFORE Pad/Track/Click sum!
+        const float muteFrom=tunerMuteSmoothed.getCurrentValue();
         if (tunerMuteSmoothed.isSmoothing() || tunerMuted)
         {
             for (int i = 0; i < chunk; ++i)
@@ -905,6 +1017,32 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
             tunerMuteSmoothed.skip(chunk);
         }
 
+        const float preview = state.previewTrimDb.load();
+        auto active = state.activeMatchBlocks(execMask);
+        for (auto bits = execMask >> int(ChainNodeType::Extra); bits; bits &= bits-1)
+        {
+            const int i = std::countr_zero(bits);
+            if (auto* p = rtTopology.processors[i]; p && p->params->instanceOn && !(p->cab && p->params->cabAutoBypassed))
+                active |= (1ull << (i+int(ChainNodeType::Extra)));
+        }
+        // The FX slot also executes Whammy when there is no standalone node.
+        constexpr auto whammyBit = 1u << unsigned(ChainNodeType::Whammy);
+        if ((active & whammyBit) && !rtTopology.contains(ChainNodeType::Whammy))
+            active = (active & ~whammyBit) | (1u << unsigned(ChainNodeType::Pog));
+        state.matchActiveMask.store(active, std::memory_order_relaxed);
+        levelMatch.process(outL, outR, sidechainEnvBuffer.data(), chunk,
+                           state.outputTrim(active, preview >= -12.f ? state.previewBlock.load() : -1, preview),
+                           tunerMuted || masterMuted);
+
+        // Tail owns its old trim. Keep it out of level matching but inside
+        // tuner mute, global EQ, master and the final safety limiter.
+        ambience.mix(outL,outR,chunk,muteFrom,tunerMuteSmoothed.getCurrentValue());
+        spill.mix(outL,outR,chunk,smoothedCpuPercent,state.autoProtectTripped.load(),
+                  muteFrom*tailStart,tunerMuteSmoothed.getCurrentValue()*
+                  (replaceTail ? transition.remainingGain() : 1.f),ambience.duck());
+        if (outgoing!=transition.current().ambience)
+            spill.begin(outgoing,smoothedCpuPercent,state.autoProtectTripped.load());
+
         // Stage 6C: Built-In 12-Key Worship Pad Drone Synth (Preset-Independent, Post-Tuner-Mute!)
         worshipPadSynth.processAndSumStereo(outL, outR, chunk, state);
 
@@ -915,6 +1053,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
         juce::FloatVectorOperations::add(outL, metroScratchL.data(), chunk);
         juce::FloatVectorOperations::add(outR, metroScratchR.data(), chunk);
 
+        stereoMonitor.processWidth(outL, outR, chunk, state);
         // Stage 7: Stereo Master Volume -> NaN/Inf Sanitizer -> -1.0 dBFS Safety Limiter
         for (int i = 0; i < chunk; ++i)
         {
@@ -946,6 +1085,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
             callBroadcaster.pushFromAudioThread(outL, outR, rawIn1, chunk, state);
         }
 
+        stereoMonitor.monitor(outL, outR, chunk, state);
         outMeterL.update(outL, chunk, currentSampleRate);
         outMeterR.update(outR, chunk, currentSampleRate);
 
@@ -969,11 +1109,13 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     state.outputRmsR.store(outMeterR.rms, std::memory_order_relaxed);
 
     // Guarantee true SLEEP (0% CPU) telemetry for every DSP block currently removed from SignalChainGraph!
+    renderedGeneration.store(transition.current().generation,std::memory_order_release);
     auto wasExec = [lastExecMask](ChainNodeType n) noexcept -> bool
     {
-        return (lastExecMask & (1u << static_cast<uint32_t>(n))) != 0u;
+        return (lastExecMask & (1ull << static_cast<uint32_t>(n))) != 0u;
     };
     if (!wasExec(ChainNodeType::Gate))      inputSection.markGateSleeping(state);
+    if (!wasExec(ChainNodeType::Eq))        chainEq.sleep();
     if (!wasExec(ChainNodeType::Comp))      parallelComp.markSleeping(state);
     if (!wasExec(ChainNodeType::Pog))
     {
@@ -990,6 +1132,11 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     if (!wasExec(ChainNodeType::CabB)) state.cabBAutoBypassed.store(false, std::memory_order_relaxed);
     if (!wasExec(ChainNodeType::Mod))       stereoMod.markSleeping();
     if (!wasExec(ChainNodeType::Mod2))      stereoMod2.markSleeping();
+    auto& bank=*transition.current().ambience;
+    auto& stereoDelay=*bank.delay;
+    auto& stereoDelay2=*bank.delay2;
+    auto& stereoReverb=*bank.reverb;
+    auto& stereoReverb2=*bank.reverb2;
     if (!wasExec(ChainNodeType::Delay))     stereoDelay.markSleeping(state);
     if (!wasExec(ChainNodeType::Delay2))    stereoDelay2.markSleeping(state);
     if (!wasExec(ChainNodeType::Reverb))    stereoReverb.markSleeping(state);
@@ -1052,6 +1199,8 @@ void AudioEngine::audioDeviceIOCallbackWithContext(const float* const* inputChan
     const auto endTicks = juce::Time::getHighResolutionTicks();
     const double elapsedSec = juce::Time::highResolutionTicksToSeconds(endTicks - startTicks);
     const double budgetSec  = static_cast<double>(numSamples) / currentSampleRate;
+    blockProfiler.finish(profileStages, budgetSec,
+                         profileStages ? double(juce::Time::getHighResolutionTicksPerSecond()) : 0.);
     const float  elapsedMs  = static_cast<float>(elapsedSec * 1000.0);
     const float  budgetMs   = static_cast<float>(budgetSec  * 1000.0);
     const float  instantCpu = static_cast<float>((elapsedSec / std::max(1.0e-6, budgetSec)) * 100.0);

@@ -31,17 +31,14 @@ void StereoModulation::prepare(double sampleRate, int maxBlockSize)
     microDelayL.prepare(spec);
     microDelayR.prepare(spec);
 
-    // Phase-coherent Linkwitz-Riley 4th-order crossover @ 800 Hz (two cascaded Q=0.7071 Butterworth stages)
-    constexpr double kXoverHz = 800.0;
-    lrLoL1.setLowPass(fs, kXoverHz, 0.7071);
-    lrLoL2.setLowPass(fs, kXoverHz, 0.7071);
-    lrLoR1.setLowPass(fs, kXoverHz, 0.7071);
-    lrLoR2.setLowPass(fs, kXoverHz, 0.7071);
-
-    lrHiL1.setHighPass(fs, kXoverHz, 0.7071);
-    lrHiL2.setHighPass(fs, kXoverHz, 0.7071);
-    lrHiR1.setHighPass(fs, kXoverHz, 0.7071);
-    lrHiR2.setHighPass(fs, kXoverHz, 0.7071);
+    // Bilinear one-pole splits. The complementary high band is exactly input - low.
+    const auto split = [this](double hz)
+    {
+        const double g = std::tan(juce::MathConstants<double>::pi * hz / fs);
+        return float(g / (1. + g));
+    };
+    tremSplit = split(800.);
+    bodySplit = split(285.);
 
     bypass.prepare(fs, 0.012);
     bypass.reset(false);
@@ -68,8 +65,7 @@ void StereoModulation::reset() noexcept
     chorusDelayR.reset();
     microDelayL.reset();
     microDelayR.reset();
-    lrLoL1.reset(); lrLoL2.reset(); lrLoR1.reset(); lrLoR2.reset();
-    lrHiL1.reset(); lrHiL2.reset(); lrHiR1.reset(); lrHiR2.reset();
+    tremL = tremR = bodyL = bodyR = 0.f;
     toneLpfL.reset(); toneLpfR.reset();
     microToneLpfL.reset(); microToneLpfR.reset();
     for (int i = 0; i < 4; ++i) { apL[i] = 0.0f; apR[i] = 0.0f; }
@@ -142,6 +138,8 @@ void StereoModulation::processStereo(float* left, float* right, int numSamples, 
 
     if (prevModeInt < 0)
     {
+        mixSmooth.setCurrentAndTargetValue(mix);
+        depthSmooth.setCurrentAndTargetValue(depth);
         chorusBlend.setCurrentAndTargetValue(mode == ModMode::StereoChorus ? 1.0f : 0.0f);
         harmBlend.setCurrentAndTargetValue(mode == ModMode::HarmonicTrem ? 1.0f : 0.0f);
         microBlend.setCurrentAndTargetValue(mode == ModMode::MicroPitch ? 1.0f : 0.0f);
@@ -193,7 +191,12 @@ void StereoModulation::processStereo(float* left, float* right, int numSamples, 
         if (lfoPhase >= 1.0f) lfoPhase -= 1.0f;
 
         const float sinL = fastSin01(lfoPhase);
-        const float cosR = fastSin01(lfoPhase + 0.25f >= 1.0f ? lfoPhase - 0.75f : lfoPhase + 0.25f); // 90° quadrature stereo offset
+        const auto offsetSine = [](float phase, float offset)
+        {
+            const float p = phase + offset;
+            return fastSin01(p >= 1.f ? p - 1.f : p);
+        };
+        const float cosR = offsetSine(lfoPhase, .25f);
 
         // Always push into delay lines so live Boss Assign mode switches are 100% clickless
         chorusDelayL.pushSample(0, inL);
@@ -217,30 +220,20 @@ void StereoModulation::processStereo(float* left, float* right, int numSamples, 
             (void) chorusDelayR.popSample(0, baseDelay, true);
         }
 
-        // 2. Harmonic Tremolo path (Linkwitz-Riley 800 Hz crossover, Low & High modulated 180° out of phase!)
-        float harmL = inL;
-        float harmR = inR;
-        if (hmB > 0.0005f)
+        // Harmonic tremolo: modulate only the difference of the two bands.
+        // No phase-rotated crossover sum in parallel with the original guitar.
+        const auto low = [](float x, float& memory, float k) noexcept
         {
-            const float loL = lrLoL2.processSample(lrLoL1.processSample(inL));
-            const float hiL = lrHiL2.processSample(lrHiL1.processSample(inL));
-            const float loR = lrLoR2.processSample(lrLoR1.processSample(inR));
-            const float hiR = lrHiR2.processSample(lrHiR1.processSample(inR));
-
-            // 90° stereo swirl between L and R with 180° opposition between Low & High bands
-            const float lfoPosL = 0.5f + 0.5f * sinL;
-            const float lfoPosR = 0.5f + 0.5f * fastSin01(lfoPhase + 0.16f);
-
-            const float loGainL = 1.0f - dep * 0.88f * lfoPosL;
-            const float hiGainL = 1.0f - dep * 0.88f * (1.0f - lfoPosL);
-            const float loGainR = 1.0f - dep * 0.88f * lfoPosR;
-            const float hiGainR = 1.0f - dep * 0.88f * (1.0f - lfoPosR);
-
-            // Slight makeup (+1.5 dB @ full depth) so engaging Harmonic Trem never drops perceived volume
-            const float mk = 1.0f + dep * 0.22f;
-            harmL = (loL * loGainL + hiL * hiGainL) * mk;
-            harmR = (loR * loGainR + hiR * hiGainR) * mk;
-        }
+            const float v = k * (x - memory);
+            const float y = memory + v;
+            memory = flushDenormal(y + v);
+            return y;
+        };
+        const float differenceL = inL - 2.f * low(inL, tremL, tremSplit);
+        const float differenceR = inR - 2.f * low(inR, tremR, tremSplit);
+        const float swing = .44f * dep / (1.f - .44f * dep);
+        const float harmL = inL + swing * sinL * differenceL;
+        const float harmR = inR + swing * offsetSine(lfoPhase, .16f) * differenceR;
 
         // 3. Optical Tremolo path (smooth asymmetric photo-cell bulb response + subtle stereo bias)
         float optL = inL;
@@ -249,12 +242,13 @@ void StereoModulation::processStereo(float* left, float* right, int numSamples, 
         {
             // Asymmetric rounded photocell curve (x^1.5, NaN-proof & fast)
             const float rawL  = std::max(0.0f, 0.5f + 0.5f * sinL);
-            const float rawR  = std::max(0.0f, 0.5f + 0.5f * fastSin01(lfoPhase + 0.08f));
+            const float rawR  = std::max(0.0f, 0.5f + 0.5f * offsetSine(lfoPhase, .08f));
             const float cellL = rawL * std::sqrt(rawL);
             const float cellR = rawR * std::sqrt(rawR);
             const float gL = 1.0f - dep * 0.88f * cellL;
             const float gR = 1.0f - dep * 0.88f * cellR;
-            const float mk = 1.0f + dep * 0.16f;
+            // RMS of 1 - .88 * depth * cell over one cycle (cell = |sin|^3).
+            const float mk = 1.f / std::sqrt(1.f - .747f * dep + .242f * dep * dep);
             optL = inL * gL * mk;
             optR = inR * gR * mk;
         }
@@ -285,12 +279,12 @@ void StereoModulation::processStereo(float* left, float* right, int numSamples, 
 
             const float pLA = mpPhaseL;
             const float pLB = (pLA >= 0.5f) ? (pLA - 0.5f) : (pLA + 0.5f);
-            const float wLA = 0.5f * (1.0f - fastSin01(pLA + 0.25f));
+            const float wLA = 0.5f * (1.0f - offsetSine(pLA, .25f));
             const float wLB = 1.0f - wLA;
 
             const float pRA = mpPhaseR;
             const float pRB = (pRA >= 0.5f) ? (pRA - 0.5f) : (pRA + 0.5f);
-            const float wRA = 0.5f * (1.0f - fastSin01(pRA + 0.25f));
+            const float wRA = 0.5f * (1.0f - offsetSine(pRA, .25f));
             const float wRB = 1.0f - wRA;
 
             // Asymmetric studio stereo micro-delay spread (e.g. L ~8.5 ms, R ~13.5 ms @ 11 ms)
@@ -350,12 +344,29 @@ void StereoModulation::processStereo(float* left, float* right, int numSamples, 
             phR = 0.5f * (inR + yR);
         }
 
-        const float modeWetL = chB * chorL + hmB * harmL + optB * optL + mpB * mpL + phB * phL;
-        const float modeWetR = chB * chorR + hmB * harmR + optB * optR + mpB * mpR + phB * phR;
-
-        // Parallel zero-latency Dry + Studio Wet blend
-        const float mixedL = inL * (1.0f - mixV) + modeWetL * mixV;
-        const float mixedR = inR * (1.0f - mixV) + modeWetR * mixV;
+        // Keep the original transient at moderate mixes. At 100% the time
+        // effects remain fully wet. Filter the change only, never the dry path.
+        const float m2 = mixV * mixV;
+        const float dry = 1.f - m2;
+        const float norm = 1.f / std::sqrt(dry * dry + m2);
+        const float d = dry * norm - 1.f;
+        const float w = mixV * norm;
+        const float timeB = chB + mpB;
+        const float timeL = timeB * d * inL + w * (chB * chorL + mpB * mpL);
+        const float timeR = timeB * d * inR + w * (chB * chorR + mpB * mpR);
+        const float phaseMix = .5f * mixV;
+        const float phaseGain = 1.f / std::sqrt(1.f - 1.65f * phaseMix * (1.f - phaseMix));
+        const float deltaL = timeL + phB * (phaseGain * (inL + mixV * (phL - inL)) - inL);
+        const float deltaR = timeR + phB * (phaseGain * (inR + mixV * (phR - inR)) - inR);
+        const float protect = (1.f - m2 * m2) * std::min(1.f, 50.f * mixV);
+        const float tremGain = 1.f / std::sqrt(1.f + .5f * swing * swing * m2);
+        const auto trem = [=](float input, float harmonic, float optical)
+        {
+            return hmB * (tremGain * (input + mixV * (harmonic - input)) - input)
+                 + optB * mixV * (optical - input);
+        };
+        const float mixedL = inL + deltaL - protect * low(deltaL, bodyL, bodySplit) + trem(inL, harmL, optL);
+        const float mixedR = inR + deltaR - protect * low(deltaR, bodyR, bodySplit) + trem(inR, harmR, optR);
 
         left[i]  = inL + wetG * (mixedL - inL);
         right[i] = inR + wetG * (mixedR - inR);

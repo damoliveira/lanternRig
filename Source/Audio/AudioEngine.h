@@ -1,5 +1,10 @@
 #pragma once
+#include <bit>
 #include "Audio/CabRouting.h"
+#include "Audio/ExtraProcessor.h"
+#include "Audio/Spillover.h"
+#include "Audio/AmbientHold.h"
+#include "Audio/BlockProfiler.h"
 
 #include <JuceHeader.h>
 #include <vector>
@@ -14,6 +19,9 @@
 #include "DSP/DriveSection.h"
 #include "DSP/DspUtils.h"
 #include "DSP/GlobalOutputEq.h"
+#include "DSP/StereoMonitor.h"
+#include "DSP/LevelMatch.h"
+#include "DSP/ChainEq.h"
 #include "DSP/InputSection.h"
 #include "DSP/ParallelCompressor.h"
 #include "DSP/PitchSection.h"
@@ -63,6 +71,13 @@ public:
     /** Called periodically from the UI timer to free retired NAM/Track objects off the RT thread. */
     void performPeriodicHousekeeping();
     void resetTelemetryCounters() noexcept;
+    const BlockProfiler& getBlockProfiler() const noexcept { return blockProfiler; }
+    LevelMatch& getLevelMatch() noexcept { return levelMatch; }
+    ChainEq& getChainEq() noexcept { return chainEq; }
+    AmbientHold ambience;
+    void preparePresetAmbience(uint64_t pinned);
+    bool hasSpillover() const noexcept { return spill.active.load(std::memory_order_relaxed); }
+    std::shared_ptr<ExtraProcessor> getExtraProcessor(int i) const { return extraProcessors[i]; }
     void clearOverloadAndAutoProtect() noexcept;
 
     juce::AudioDeviceManager& getDeviceManager() noexcept { return deviceManager; }
@@ -121,6 +136,11 @@ private:
     MidiControllerManager    midiController;
     AssignManager            assignManager;
     SignalChainGraph         chainGraph;
+    juce::CriticalSection instanceLock;
+    std::array<std::shared_ptr<ExtraProcessor>,16> extraProcessors;
+    std::vector<std::pair<uint64_t,std::shared_ptr<ExtraProcessor>>> retiredProcessors;
+    uint64_t generation = 0;
+    std::atomic<uint64_t> renderedGeneration {0};
 
     // Pre-allocated real-time scratch buffers (NEVER resized in audio callback)
     juce::AudioBuffer<float> monoBuffer;
@@ -138,11 +158,12 @@ private:
                           bool& isStereo,
                           CabRoute& route,
                           int numSamples,
-                          uint32_t& executedMask,
+                          uint64_t& executedMask,
                           bool profileStages,
                           juce::int64 stageTicks[6]) noexcept;
 
     ChainTransition transition;
+    IrTapDelay irDelayA, irDelayB;
     std::array<MergeGains, ChainTopology::kMaxStages> mergeGains {};
 
     // Signal-chain DSP modules (Dual Amp A & Amp B!)
@@ -158,12 +179,15 @@ private:
     CabSection             cabSection;
     StereoModulation       stereoMod   { false };
     StereoModulation       stereoMod2  { true };
-    StereoDelay            stereoDelay { false };
-    StereoDelay            stereoDelay2{ true };
-    StereoReverb           stereoReverb { false };
-    StereoReverb           stereoReverb2{ true };
+    std::unique_ptr<AmbienceBank> liveBank=std::make_unique<AmbienceBank>();
+    std::vector<std::pair<uint64_t,std::unique_ptr<AmbienceBank>>> retiredBanks;
+    Spillover spill;
+    bool bankReady=false;
     WorshipPadSynth        worshipPadSynth;
     GlobalOutputEq         globalOutputEq;
+    StereoMonitor          stereoMonitor;
+    LevelMatch             levelMatch;
+    ChainEq chainEq;
     WorshipMetronome       metronome;
     BrickwallSafetyLimiter safetyLimiter;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> soloBoostSmoothed  { 1.0f };
@@ -177,6 +201,7 @@ private:
     float  smoothedCpuPercent      { 0.0f };
     float  peakCpuPercent          { 0.0f };
     double profilerWindowSec       { 0.0 };
+    BlockProfiler blockProfiler;
     float  windowWorstBlockMs      { 0.0f };
     float  windowStagePeakMs[6]    { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
     double sustainedOverloadSec    { 0.0 };

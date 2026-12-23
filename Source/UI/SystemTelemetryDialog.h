@@ -39,7 +39,7 @@ public:
         titleLabel.setColour(juce::Label::textColourId, PixelPalette::inputCyan);
         addAndMakeVisible(titleLabel);
 
-        subLabel.setText("Ryzen 7 AVX2 + LTCG  |  Zero-Alloc RT Audio  |  Clickless Auto-Sleep Matrix",
+        subLabel.setText("Live audio workload  |  1 second per reading",
                          juce::dontSendNotification);
         subLabel.setFont(juce::FontOptions(13.5f, juce::Font::bold));
         subLabel.setColour(juce::Label::textColourId, PixelPalette::textSecondary);
@@ -101,6 +101,37 @@ public:
         };
         addAndMakeVisible(fullIrBtn);
 
+        viewButton.onClick = [this]
+        {
+            showBlocks = !showBlocks;
+            viewButton.setButtonText(showBlocks ? "Sleep matrix" : "Block usage");
+            repaint();
+        };
+        addAndMakeVisible(viewButton);
+        copyReport.onClick = [this]
+        {
+            juce::String report;
+            report << "LanternRig | " << int(rigState.sampleRate.load()) << " Hz | "
+                   << rigState.bufferSize.load() << " samples | "
+                   << (rigState.audioQualityMode.load() == 0 ? "Ultra" : "Balanced")
+                   << " | Auto Protect active: " << (rigState.autoProtectTripped.load() ? "yes" : "no")
+                   << "\nDSP avg " << juce::String(rigState.cpuLoadPercent.load(), 1)
+                   << "% | peak " << juce::String(rigState.cpuPeakPercent.load(), 1)
+                   << "% | XRun counter " << int(rigState.xrunCount.load())
+                   << "\nBlock | avg % | peak % of audio deadline (last second)\n";
+            for (auto i : ranking)
+            {
+                const auto row = snapshot.rows[i];
+                if (row.peak > 0)
+                    report << blockName(i) << " | " << juce::String(row.average, 2)
+                           << " | " << juce::String(row.peak, 2) << "\n";
+            }
+            juce::SystemClipboard::copyTextToClipboard(report);
+            copyReport.setButtonText("Copied!");
+        };
+        copyReport.setEnabled(false);
+        addAndMakeVisible(copyReport);
+        audioEngine.getBlockProfiler().read(snapshot);
         rigState.stageProfilerEnabled.store(true, std::memory_order_relaxed);
         syncControls();
         setSize(760, 628);
@@ -140,13 +171,16 @@ public:
         drawDspGauge(g);
         drawStageProfiler(g);
         drawMetricCards(g);
-        drawModuleMatrix(g);
+        if (showBlocks) drawBlocks(g);
+        else drawModuleMatrix(g);
     }
 
     void resized() override
     {
         auto b = getLocalBounds().reduced(18);
         auto hdr = b.removeFromTop(38);
+        copyReport.setBounds(hdr.removeFromRight(114).reduced(2, 4));
+        viewButton.setBounds(hdr.removeFromRight(120).reduced(2, 4));
         hdr.removeFromLeft(40);
         titleLabel.setBounds(hdr.removeFromTop(21));
         subLabel.setBounds(hdr);
@@ -403,6 +437,76 @@ private:
                  "DRV " + juce::String(drvMs, 1) + "ms + DSP " + juce::String(dspMs, 1) + "ms");
     }
 
+    juce::String blockName(size_t index) const
+    {
+        const auto node = static_cast<ChainNodeType>(index);
+        if (isExtra(node)) return audioEngine.getSignalChainGraph().getCurrentTopology().label(node);
+        switch (node)
+        {
+            case ChainNodeType::None: return "OD 1 + 2";
+            case ChainNodeType::Bb: return "OD 1";
+            case ChainNodeType::Ts8: return "OD 2";
+            case ChainNodeType::AmpA: return "AMP A";
+            case ChainNodeType::AmpB: return "AMP B";
+            default: return ChainTopology::getNodeShortLabel(node);
+        }
+    }
+
+    void drawBlocks(juce::Graphics& g) const
+    {
+        g.setColour(PixelPalette::panelWell);
+        g.fillRoundedRectangle(matrixBounds.toFloat(), 6.f);
+        auto area = matrixBounds.reduced(10, 6);
+        g.setFont(assets.makeFont(14.f, true));
+        g.setColour(PixelPalette::inputCyan);
+        g.drawText("Block usage   /   % of audio buffer time   /   highest average first",
+                   area.removeFromTop(22), juce::Justification::centredLeft);
+        if (!copyReport.isEnabled())
+        {
+            g.drawText("Waiting for audio...", area, juce::Justification::centred);
+            return;
+        }
+        const int half = area.getWidth() / 2;
+        constexpr int rows = 9;
+        const int h = area.getHeight() / (rows + 1);
+        for (int col = 0; col < 2; ++col)
+        {
+            auto column = area.removeFromLeft(half).reduced(5, 0);
+            for (int line = -1; line < rows; ++line)
+            {
+                auto rect = column.removeFromTop(h);
+                auto peakBox = rect.removeFromRight(64);
+                auto avgBox = rect.removeFromRight(64);
+                auto nameBox = rect.removeFromLeft(92);
+                if (line < 0)
+                {
+                    g.setColour(PixelPalette::textMuted);
+                    g.drawText("BLOCK", nameBox, juce::Justification::centredLeft);
+                    g.drawText("AVG", avgBox, juce::Justification::centredRight);
+                    g.drawText("PEAK", peakBox, juce::Justification::centredRight);
+                    continue;
+                }
+                const auto rank = size_t(col * rows + line);
+                if (rank >= ranking.size()) break;
+                const auto index = ranking[rank];
+                const auto row = snapshot.rows[index];
+                if (row.peak <= 0) break;
+                g.setColour(PixelPalette::textPrimary);
+                g.drawText(blockName(index), nameBox, juce::Justification::centredLeft);
+                g.setFont(assets.makeMonoFont(12.5f, true));
+                g.drawText(juce::String(row.average, 2), avgBox, juce::Justification::centredRight);
+                g.setColour(row.peak >= 50 ? PixelPalette::textGold : PixelPalette::inputCyan);
+                g.drawText(juce::String(row.peak, 2), peakBox, juce::Justification::centredRight);
+                auto bar = rect.withSizeKeepingCentre(rect.getWidth(), 5);
+                g.setColour(PixelPalette::outlineDark);
+                g.fillRect(bar);
+                g.setColour(PixelPalette::ts8Emerald);
+                g.fillRect(bar.removeFromLeft(juce::roundToInt(bar.getWidth() * std::min(1.f, row.average / 100.f))));
+                g.setFont(assets.makeFont(14.f, true));
+            }
+        }
+    }
+
     void drawModuleMatrix(juce::Graphics& g) const
     {
         if (matrixBounds.isEmpty()) return;
@@ -415,16 +519,12 @@ private:
         auto hdr = area.removeFromTop(22);
 
         const uint32_t mask = rigState.activeModuleMask.load(std::memory_order_relaxed);
-        int activeCount = 0;
-        for (int b = 0; b < 17; ++b)
-            if ((mask & (1u << b)) != 0u)
-                ++activeCount;
 
         const bool ampBActive = ((mask & ActiveModuleBit::AmpB) != 0u);
 
         g.setFont(assets.makeFont(15.0f, true));
         g.setColour(PixelPalette::textPrimary);
-        g.drawText("Live 17-Module Smart-Sleep Matrix", hdr.removeFromLeft(300), juce::Justification::centredLeft, false);
+        g.drawText("Live Smart-Sleep Matrix", hdr.removeFromLeft(300), juce::Justification::centredLeft, false);
 
         // Dedicated Amp B Dual-Amp Sleep/Active pill in header!
         auto ampBPill = hdr.removeFromLeft(156).reduced(0, 1);
@@ -438,8 +538,6 @@ private:
 
         g.setFont(assets.makeMonoFont(13.0f, true));
         g.setColour(PixelPalette::inputCyan);
-        g.drawText("ACTIVE: " + juce::String(activeCount) + "/13  |  SLEEP: " + juce::String(13 - activeCount),
-                   hdr, juce::Justification::centredRight, false);
 
         area.removeFromTop(6);
 
@@ -467,7 +565,11 @@ private:
         const int cellW = (area.getWidth()  - (kCols - 1) * gapX) / kCols;
         const int cellH = (area.getHeight() - (kRows - 1) * gapY) / kRows;
 
-        for (int idx = 0; idx < 16; ++idx)
+        const int activeCount = int(std::count_if(kModules.begin(), kModules.end(),
+            [mask](const auto& module) { return (mask & module.bit) != 0; }));
+        g.drawText("ACTIVE: " + juce::String(activeCount) + "  |  SLEEP: " + juce::String(int(kModules.size()) - activeCount),
+                   hdr, juce::Justification::centredRight, false);
+        for (int idx = 0; idx < int(kModules.size()); ++idx)
         {
             const int r = idx / kCols;
             const int c = idx % kCols;
@@ -505,10 +607,27 @@ private:
     {
         if (!isShowing())
             return;
+        if (audioEngine.getBlockProfiler().read(snapshot))
+        {
+            for (size_t i = 0; i < ranking.size(); ++i) ranking[i] = i;
+            std::stable_sort(ranking.begin(), ranking.end(), [this](size_t a, size_t b)
+            {
+                return snapshot.rows[a].average > snapshot.rows[b].average;
+            });
+            staleTicks = 0;
+            copyReport.setEnabled(true);
+            copyReport.setButtonText("Copy report");
+        }
+        else if (++staleTicks > 8) copyReport.setEnabled(false);
         syncControls();
         repaint();
     }
 
+    BlockProfiler::Snapshot snapshot;
+    std::array<size_t, BlockProfiler::count> ranking {};
+    int staleTicks = 0;
+    bool showBlocks = true;
+    juce::TextButton viewButton { "Sleep matrix" }, copyReport { "Copy report" };
     const PixelArtAssets& assets;
     AudioEngine&          audioEngine;
     RigState&             rigState;

@@ -1,12 +1,23 @@
 #include "Audio/PresetManager.h"
+#include "Audio/BlockProfiler.h"
 #include "Audio/BlockSettings.h"
 #include "Audio/ChainTransition.h"
 #include "DSP/DspUtils.h"
+#include "DSP/LevelMatch.h"
+#include "DSP/ChainEq.h"
+#include "Audio/ExtraProcessor.h"
+#include "Audio/Spillover.h"
+#include "Audio/AmbientHold.h"
+#include "Audio/PatchHistory.h"
+#include "Audio/BlockLocks.h"
+#include "Audio/SceneMorph.h"
+#include "Audio/MidiControllerManager.h"
 #include "DSP/PitchSection.h"
 #include "DSP/CabSection.h"
 #include "DSP/AmpSection.h"
 #include "DSP/InputSection.h"
 #include "DSP/GlobalOutputEq.h"
+#include "DSP/StereoMonitor.h"
 #include "NAM/get_dsp.h"
 #include <filesystem>
 #include "Audio/CabRouting.h"
@@ -142,10 +153,17 @@ void namProfile(const juce::File& file)
     eq.setSettingsFile(config.getFile());
     eq.selectNamDevice("test", s);
     eq.setNamCalibration(0, 12.f, s);
+    s.stereoWidth = 1.35f;
+    eq.selectProfile(1, s);
+    check(s.stereoWidth == 1.f, "PA width isolated");
+    s.stereoWidth = .75f;
+    eq.selectProfile(0, s);
+    check(s.stereoWidth == 1.35f, "Phones width restored");
     eq.saveToDisk(s);
     GlobalOutputEq copy;
     copy.setSettingsFile(config.getFile());
     copy.loadFromDisk(s);
+    check(s.stereoWidth == 1.35f && copy.getProfileCopy(1).stereoWidth == .75f, "Width profile persistence");
     copy.selectNamDevice("other", s);
     check(s.namInputReference() == RigState::noCalibration, "Calibration leaked to another device");
     copy.selectNamDevice("test", s);
@@ -217,6 +235,66 @@ void namProfile(const juce::File& file)
 
 void cab()
 {
+    {
+        juce::TemporaryFile a(".wav"), b(".wav");
+        auto writeImpulse = [](const juce::File& path, int rate, int offset, float sign)
+        {
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> stream = path.createOutputStream();
+            auto writer = wav.createWriterFor(stream, juce::AudioFormatWriterOptions{}.withSampleRate(rate)
+                                              .withNumChannels(1).withBitsPerSample(24));
+            juce::AudioBuffer<float> impulse(1, rate / 10);
+            impulse.clear();
+            impulse.setSample(0, 0, .02f); // preserve attack when JUCE trims leading silence
+            for (int i = 0; i < rate/100; ++i)
+                impulse.setSample(0, offset + i, sign * .7f * float(std::exp(-4000.*i/rate)));
+            check(writer && writer->writeFromAudioSampleBuffer(impulse, 0, impulse.getNumSamples()), "IR test WAV");
+        };
+        writeImpulse(a.getFile(), 48000, 48, 1);
+        writeImpulse(b.getFile(), 96000, 192, -1);
+        for (bool full : {false, true})
+        {
+            const auto match = CabSection::analysePair(a.getFile(), b.getFile(), 48000, full);
+            check(match.reliable && match.flipB(false) && std::abs(match.delayMs+1) < .05f,
+                  "WAV polarity and delay after resampling");
+        }
+        const auto same = CabSection::analysePair(a.getFile(), a.getFile(), 48000, false);
+        check(same.reliable && same.delayMs == 0 && !same.flipB(false), "Aligned IR unchanged");
+    }
+    for (const int rate : {44100, 48000, 96000})
+    {
+        const int lag = rate / 1000;
+        std::vector<float> a(2048), b(2048);
+        check(!IrAlignment::estimate(a,b,rate).reliable, "Silent IR");
+        a[12] = 1; b[12+lag] = -.5f;
+        const auto result = IrAlignment::estimate(a,b,rate);
+        check(result.reliable && result.flipB(false) && !result.flipB(true)
+              && std::abs(result.delayMs * rate / 1000 + lag) < .001, "Delayed inverted B");
+        b[12+lag] = .5f;
+        const auto other = IrAlignment::estimate(b,a,rate);
+        check(other.reliable && !other.flipB(false) && std::abs(other.delayMs + result.delayMs) < .001, "Delayed A");
+        std::fill(b.begin(), b.end(), .1f);
+        check(!IrAlignment::estimate(a,b,rate).reliable, "Unrelated IR");
+        IrTapDelay tap;
+        tap.prepare(rate);
+        float left[137] {}, right[137] {};
+        for (int i = 0; i < 14; ++i) tap.process(left, right, 137, other.delayMs);
+        left[0] = 1.f; right[0] = -.25f;
+        tap.process(left, right, 137, other.delayMs);
+        check(std::abs(left[lag]-1.f) < .001f && std::abs(right[lag]+.25f) < .001f, "IR delay tap");
+    }
+    auto dual = ChainTopology::makeDualAmpStereo();
+    int stage = -1, lane = -1;
+    bool bottom = false;
+    check(dual.findNode(ChainNodeType::CabB, stage, bottom, lane)
+          && dual.stages[size_t(stage)].cabOrientation() == 1, "Parallel IR routing");
+    auto& m = dual.stages[size_t(stage)].merge;
+    m.irDelayMs = -1.5f; m.irFlipB = true; m.irPair = 321;
+    ChainTopology restoredGraph;
+    check(ChainTopology::fromJsonVar(juce::JSON::parse(juce::JSON::toString(dual.toJsonVar())), restoredGraph)
+          && restoredGraph.stages[size_t(stage)].merge.irPair == 321
+          && restoredGraph.stages[size_t(stage)].merge.irFlipB
+          && restoredGraph.stages[size_t(stage)].merge.irDelayMs == -1.5f, "IR preset recall");
     check(captureIncludesCab("amp_cab", "Match C30"), "NAM amp_cab");
     check(!captureIncludesCab("amp", "Full Rig"), "explicit amp tag wins");
     check(captureIncludesCab({}, "Clean FULL_RIG"), "untagged full rig");
@@ -423,6 +501,140 @@ void pog()
 void presets()
 {
     {
+        using N = ChainNodeType;
+        BlockLocks locks;
+        PresetData a,b;
+        a.delayEnabled=false;
+        a.delayFeedback=.72f;
+        a.delayTimeBMs=631.f;
+        a.delaySync=true;
+        a.blockTrimDb[int(N::Delay)]=-2.5f;
+        a.namFilePath="Models/held.nam";
+        a.cabIrPath="IR/held.wav";
+        b.bpm=128;
+        b.reverbMix=.19f;
+        for (auto n : {N::Delay,N::AmpA,N::CabA}) locks.toggle(n,a);
+        check(locks.overlay(b)==0 && !b.delayEnabled && b.delaySync && b.delayTimeBMs==631.f
+              && b.delayFeedback==.72f && b.blockTrimDb[int(N::Delay)]==-2.5f
+              && b.namFilePath==a.namFilePath && b.cabIrPath==a.cabIrPath
+              && b.bpm==128 && b.reverbMix==.19f,"lock patch and preserve tempo");
+        RigState live;
+        live.delayMix=.6f;
+        live.delayEnabled=true;
+        SceneSnapshot scene;
+        scene.delayMix=.1f;
+        scene.delayEnabled=false;
+        scene.reverbMix=.32f;
+        locks.applyScene(scene,live,a.chainTopology);
+        check(live.delayMix==.6f && live.delayEnabled && live.reverbMix==.32f && scene.delayMix==.1f,
+              "scene preserves locked block only");
+        locks.toggle(N::Delay,a);
+        locks.applyScene(scene,live,a.chainTopology);
+        check(live.delayMix==.1f && !live.delayEnabled,"unlock releases next recall");
+        locks.clear();
+        check(!locks.any(),"unlock all");
+        locks.toggle(N::Delay,a);
+        b.chainTopology.removeNode(N::Delay);
+        check(locks.overlay(b)==0 && b.chainTopology.contains(N::Delay),"insert missing locked block");
+        b.chainTopology={};
+        for (int i=0;i<16;++i)
+        {
+            auto n=b.chainTopology.available(N::Reverb);
+            if (isExtra(n)) b.chainTopology.kinds[extraIndex(n)]=N::Reverb;
+            b.chainTopology.insertSeriesAt(n,i);
+        }
+        check(locks.overlay(b)==1 && !b.chainTopology.contains(N::Delay)
+              && b.chainTopology.totalNodeCount()==16,"full graph does not evict");
+        locks.clear();
+        a.chainTopology.insertSeriesAt(N::Extra,1);
+        a.chainTopology.kinds[0]=N::Delay;
+        a.instances[0]=juce::var(123);
+        locks.toggle(N::Extra,a);
+        check(locks.overlay(b)==1 && b.chainTopology.kinds[0]==N::Reverb && b.instances[0].isVoid(),
+              "occupied instance of another type stays intact");
+        b.chainTopology.removeNode(N::Extra);
+        check(locks.overlay(b)==0 && b.chainTopology.kind(N::Extra)==N::Delay && int(b.instances[0])==123,
+              "suspended lock returns when space opens");
+        AssignManager manager;
+        PresetData boost;
+        boost.soloBoostDb=4.5f;
+        PresetManager::applyToState(boost,live,manager);
+        check(live.soloBoostDb==0.f,"ordinary preset disarms solo");
+        PresetManager::applyToState(boost,live,manager,nullptr,false,1ull<<int(N::SoloBoost));
+        check(live.soloBoostDb==4.5f,"locked solo survives assign reset");
+        live.soloBoostDb=0.f;
+        PresetManager::applyToState(boost,live,manager,nullptr,true);
+        check(live.soloBoostDb==4.5f,"history restores solo gain");
+    }
+    {
+        using H = PatchHistory;
+        H h;
+        PresetData p;
+        p.delayMix=.1f;
+        h.reset(p);
+        h.record(p);
+        check(!h.canUndo() && !h.dirty(),"ignore identical edit");
+        p.delayMix=.5f;
+        p.chainTopology.insertSeriesAt(ChainNodeType::Eq,0);
+        h.record(p);
+        check(h.perform(H::toggle)->delayMix==.1f && h.sideB() && !h.dirty(),"B starts on original");
+        check(h.perform(H::toggle)->chainTopology.contains(ChainNodeType::Eq),"A stores graph");
+        h.perform(H::copyOther);
+        check(h.perform(H::toggle)->delayMix==.5f && h.perform(H::undo)->delayMix==.1f,"copy undoable");
+        check(h.perform(H::redo)->delayMix==.5f && h.perform(H::restore)->delayMix==.1f,"redo and original");
+        h.markSaved(p);
+        check(!h.dirty() && h.perform(H::toggle)->delayMix==.5f,"saving retains opposite side");
+        for (int i=0;i<45;++i) { p.delayMix=.01f*i; h.record(p); }
+        int count=0;
+        while (h.perform(H::undo)) ++count;
+        check(count==32,"history bounded");
+        p.delayMix=.91f;
+        h.record(p);
+        check(!h.canRedo(),"new edit discards redo");
+        h.reset(p);
+        check(!h.canUndo() && !h.canRedo() && !h.sideB() && !h.dirty(),"preset boundary");
+    }
+    {
+        RigState s;
+        AssignManager assigns;
+        s.presetTrimDb = -4.25f;
+        ChainEqSettings eq;
+        eq.gain[2] = -4.5f;
+        eq.q[2] = 3;
+        eq.low = 75;
+        eq.graphic[1] = 6;
+        s.chainEq.store(eq);
+        const auto savedEq = juce::JSON::parse(juce::JSON::toString(blockSettings::capture(s, ChainNodeType::Eq)));
+        s.chainEq.store({});
+        check(blockSettings::apply(s, ChainNodeType::Eq, savedEq) && s.chainEq.load()==eq, "EQ block library");
+        constexpr int mod = int(ChainNodeType::Mod);
+        constexpr int delay = int(ChainNodeType::Delay);
+        s.blockTrimDb[mod] = 4.f;
+        s.blockTrimDb[delay] = 3.f;
+        s.modEnabled = false;
+        s.delayEnabled = true;
+        auto mask = s.activeMatchBlocks((1u << mod) | (1u << delay));
+        check(s.outputTrim(mask) == -1.25f, "bypass ignores compensation");
+        s.modEnabled = true;
+        mask = s.activeMatchBlocks((1u << mod) | (1u << delay));
+        check(s.outputTrim(mask) == 2.75f && s.outputTrim(mask, mod, -1.f) == -2.25f, "preview replaces block");
+        check(s.outputTrim(mask, 0, 5.f) == 6.f && s.outputTrim(0) == -4.25f, "cap stacked trims and ignore removed blocks");
+        s.previewTrimDb = 3.f;
+        auto data = PresetManager::toJsonVar(PresetManager::captureFromState("Level", s, assigns, {}, {}));
+        PresetData patch;
+        check(PresetManager::fromJsonVar(data, patch) && patch.presetTrimDb == -4.25f, "save committed trim only");
+        PresetManager::applyToState(patch, s, assigns);
+        check(s.previewTrimDb == -100.f, "clear preview on load");
+        check(patch.chainEq == eq, "EQ preset round trip");
+        data.getDynamicObject()->removeProperty("chainEq");
+        check(s.blockTrimDb[mod] == 4.f && s.blockTrimDb[delay] == 3.f, "block trims persisted");
+        data.getDynamicObject()->removeProperty("blockTrimDb");
+        data.getDynamicObject()->removeProperty("presetTrimDb");
+        check(PresetManager::fromJsonVar(data, patch) && patch.presetTrimDb == 0.f, "legacy unity trim");
+        check(patch.blockTrimDb[mod] == 0.f, "legacy block unity");
+        check(patch.chainEq == ChainEqSettings{}, "legacy EQ flat");
+    }
+    {
         RigState src, dst;
         src.shimmer.pitchB = 7;
         src.codex.width = 1.32f;
@@ -577,6 +789,67 @@ void presets()
 
 void topology()
 {
+    {
+        using N = ChainNodeType;
+        for (auto family : {N::Gate,N::Comp,N::Pog,N::Wah,N::Bb,N::AmpA,N::CabA,N::SoloBoost,
+                            N::Mod,N::Reverb,N::Delay,N::Eq})
+        {
+            ChainTopology t;
+            for (int i=0;i<16;++i)
+            {
+                auto id = t.available(family);
+                if (isExtra(id)) t.kinds[extraIndex(id)] = family;
+                check(i==0 ? t.insertSeriesAt(id,0) : t.insertIntoParallelLane(id,0,true,i), "16 repeated blocks");
+            }
+            check(t.totalNodeCount()==16 && t.available(N::Gate)==N::None
+                  && !t.insertSeriesAt(N::Whammy,1),"16 including parallel lanes");
+            ChainTopology parsed;
+            check(ChainTopology::fromJsonVar(t.toJsonVar(),parsed) && parsed.totalNodeCount()==16
+                  && parsed.kinds==t.kinds, "repeated block routing persists");
+        }
+        ChainTopology t;
+        RigState s;
+        AssignManager assigns;
+        for (int i=0;i<16;++i)
+        {
+            const auto family = i%2 ? N::Delay : N::Reverb;
+            auto id = t.available(family);
+            if (isExtra(id))
+            {
+                int k=extraIndex(id);
+                t.kinds[k]=family;
+                auto& slot = *(s.instances[k]=std::make_shared<RigState>());
+                slot.delayTimeAMs = 100+i;
+                slot.reverbMix = .01f*i;
+                slot.enableInstance(family,i!=6);
+            }
+            check(t.insertSeriesAt(id,i),"mixed chain");
+        }
+        auto saved = PresetManager::captureFromState("Multi",s,assigns,{},{},{},&t);
+        PresetData decoded;
+        check(PresetManager::fromJsonVar(juce::JSON::parse(juce::JSON::toString(PresetManager::toJsonVar(saved))),decoded),"multi JSON");
+        PresetManager::applyToState(decoded,s,assigns);
+        check(s.instances[1] && s.instances[11] && s.instances[1]->delayTimeAMs==105
+              && s.instances[11]->delayTimeAMs==115 && !s.instances[2]->instanceOn
+              && std::abs(s.instances[4]->reverbMix-.08f)<.0001f,"independent instance settings");
+        SignalChainGraph graph;
+        graph.publishTopology(decoded.chainTopology);
+        auto retained=s.instances[1];
+        retained->delayTimeAMs=355;
+        s.masterVolumeDb=-26;
+        PresetManager::applyToState(decoded,s,assigns,&graph,true);
+        check(s.masterVolumeDb==-26 && s.instances[1]==retained && retained->delayTimeAMs==105,
+              "revision preserves master and reuses matching slots");
+    }
+    {
+        auto t = ChainTopology::makeDefaultSeries();
+        t.insertSeriesAt(ChainNodeType::Eq, 2);
+        ChainTopology parsed;
+        check(ChainTopology::fromJsonVar(t.toJsonVar(), parsed)
+              && parsed.stages[2].contains(ChainNodeType::Eq), "EQ position round trip");
+        check(parsed.moveNodeToParallelWith(ChainNodeType::Eq, ChainNodeType::Delay, true)
+              && parsed.removeNode(ChainNodeType::Eq), "EQ split and remove");
+    }
     ChainTopology migrated;
     check(ChainTopology::fromJsonVar(juce::JSON::parse(R"({"preSplit":["pog","whammy"]})"), migrated)
           && migrated.totalNodeCount() == 1 && migrated.contains(ChainNodeType::Pog), "FX migration");
@@ -626,8 +899,214 @@ void topology()
     check(last == count, "dropped final update");
 }
 
+void testSpillover()
+{
+    using N=ChainNodeType;
+    constexpr int sr=48000,n=128;
+    RigState s;
+    s.delayEnabled=true;
+    s.delaySync=false;
+    s.delayMode=0;
+    s.delayTimeAMs=200;
+    s.delayTimeBMs=200;
+    s.delayMix=.45f;
+    s.delayFeedback=.35f;
+    s.delayMod=0;
+    s.delayDucking=0;
+    s.delayTrails=true;
+    ChainTopology t;
+    t.insertSeriesAt(N::Delay,0);
+    auto bank=std::make_unique<AmbienceBank>();
+    bank->prepare(sr,n);
+    for (int i=-120;i<4;++i)
+    {
+        float l[n]{},r[n]{};
+        if (i==0) l[0]=r[0]=.3f;
+        bank->delay->processStereo(l,r,n,s);
+    }
+    bank->seal(s,t,0,{});
+    s.delayTimeAMs=50;
+    s.delayMix=0;
+    Spillover player;
+    player.prepare(sr,n);
+    player.begin(bank.get(),75,false);
+    check(!player.active,"CPU prevents spillover");
+    player.begin(bank.get(),0,false);
+    float early=0,peak=0;
+    for (int i=0;i<120;++i)
+    {
+        float l[n]{},r[n]{};
+        player.mix(l,r,n,0,false);
+        for (float v:l)
+        {
+            check(std::isfinite(v),"tail finite");
+            if (i<40) early+=std::abs(v);
+            if (i>=65 && i<=80) peak=std::max(peak,std::abs(v));
+        }
+    }
+    check(early<.0001f && peak>.0001f,"old delay persists at original tempo");
+    for (int i=0;i<12;++i)
+    {
+        float l[n]{},r[n]{};
+        player.mix(l,r,n,90,false);
+    }
+    check(!player.active && !bank->inTail,"CPU fade releases bank");
+    AmbienceBank locked,off;
+    locked.seal(s,t,1ull<<int(N::Delay),{});
+    s.delayTrails=false;
+    off.seal(s,t,0,{});
+    check(!locked.cost && !off.cost,"locked and trails off excluded");
+
+    auto next=std::make_unique<AmbienceBank>();
+    next->prepare(sr,n);
+    s.reverbEnabled=true;
+    s.reverbTrails=true;
+    s.reverbMix=.6f;
+    s.reverbPreDelayMs=20;
+    for (int i=-120;i<=0;++i)
+    {
+        float l[n]{},r[n]{};
+        if (i==0) l[0]=r[0]=.5f;
+        next->reverb->processStereo(l,r,n,s);
+    }
+    t.splitStageWithParallel(0,N::Reverb,true);
+    next->seal(s,t,0,{});
+    player.begin(bank.get(),0,false);
+    player.begin(next.get(),0,false);
+    check(!bank->inTail && next->inTail && next->cost==1,"rapid switch retains only newest tail");
+    float energy=0;
+    for (int i=0;i<180;++i)
+    {
+        float l[n]{},r[n]{};
+        player.mix(l,r,n,0,false);
+        for (float v:r) energy+=v*v;
+    }
+    check(std::isfinite(energy) && energy>1.e-9f,"parallel reverb tail audible");
+    player.reset();
+    t.insertSeriesAt(N::Eq,t.stageCount);
+    AmbienceBank incompatible;
+    incompatible.seal(s,t,0,{});
+    check(!incompatible.cost,"terminal EQ prevents unfiltered spillover");
+}
+
 void transitions()
 {
+    {
+        AmbientHold pad;
+        constexpr int n=480;
+        pad.prepare(48000,n);
+        float di[n]{},l[n]{},r[n]{};
+        auto run=[&](float x,float mute=1.f)
+        {
+            std::fill_n(l,n,x);
+            std::fill_n(r,n,-x);
+            pad.detect(di,n);
+            pad.mix(l,r,n,mute,mute);
+        };
+        for (int i=0;i<65;++i) run(.25f);
+        check(l[0]==.25f && r[0]==-.25f,"freeze bypass");
+        pad.hold=true;
+        for (int i=0;i<150;++i) run(.05f);
+        check(std::abs(l[0]-.15f)<.0001f && std::abs(r[0]+.15f)<.0001f,"independent stereo freeze");
+        run(0,0);
+        check(l[0]==0 && r[0]==0,"tuner mutes held chord");
+        pad.depthDb=12;
+        std::fill_n(di,n,.2f);
+        for (int i=0;i<10;++i) run(.05f);
+        check(l[n-1]>.05f && l[n-1]<.09f,"duck pad without reducing dry guitar");
+        std::fill_n(di,n,0.f);
+        for (int i=0;i<120;++i) run(0);
+        check(std::abs(l[0]-.1f)<.0001f,"duck release");
+        for(int i=0;i<5;++i)
+        {
+            std::fill_n(l,n,.2f);
+            std::fill_n(r,n,.2f);
+            pad.detect(di,n,0);
+            pad.mix(l,r,n,1,1);
+        }
+        check(l[n-1]==.2f && pad.wet(n-1)==0,"ambient macro preserves dry");
+        pad.hold=false;
+        for (int i=0;i<20;++i) run(0);
+        check(l[0]==0 && r[0]==0,"freeze release");
+    }
+    testSpillover();
+    {
+        RigState live;
+        live.ampGain=.1f;
+        live.modRateHz=.5f;
+        live.reverbEnabled=false;
+        live.reverbMix=.7f;
+        live.delayEnabled=true;
+        live.delayMode=1;
+        live.delayMix=.35f;
+        live.codex.bloom=.2f;
+        const auto source=SceneSnapshot::captureFromState(live,"A",CtrlColor::Gold);
+        auto target=source;
+        target.ampGain=.9f;
+        target.modRateHz=8.f;
+        target.reverbEnabled=true;
+        target.reverbMix=.6f;
+        target.delayMode=2;
+        target.codex.bloom=.8f;
+        SceneMorph morph;
+        morph.start(live,target,0,1000,false);
+        morph.tick(live,500);
+        check(std::abs(live.ampGain-.5f)<.0001f && std::abs(live.modRateHz-2.f)<.001f
+              && live.reverbEnabled && live.reverbMix==.3f && live.delayMix==0
+              && std::abs(live.codex.bloom-.5f)<.001f,"halfway curve, wet fade and logarithmic rate");
+        morph.start(live,source,500,200,false);
+        check(std::abs(live.ampGain-.5f)<.0001f,"no jump on reversal");
+        morph.tick(live,600);
+        check(std::abs(live.ampGain-.3f)<.0001f,"return from current sound");
+        live.ampGain=.77f;
+        morph.tick(live,710);
+        check(!morph.active() && live.ampGain==.77f && !live.reverbEnabled,"manual takeover");
+        morph.start(live,source,800,0,false);
+        check(!morph.active() && live.ampGain==.1f,"instant legacy scene");
+        target.ambientLevel=.2f;
+        morph.start(live,target,900,0,true);
+        check(!morph.tick(live,1000) && live.ampGain==.1f,"pedal waits");
+        morph.tick(live,1010,1);
+        check(live.ampGain==.9f && live.delayMode==2,"pedal toe");
+        morph.tick(live,1020,.5f);
+        check(std::abs(live.ambientLevel-.6f)<.0001f,"ambient expression midpoint");
+        check(live.delayMode==2,"selector hysteresis");
+        morph.tick(live,1030,0);
+        check(live.ampGain==.1f && live.delayMode==1,"pedal heel");
+        BlockLocks locks;
+        PresetData patch;
+        locks.toggle(ChainNodeType::AmpA,patch);
+        morph.start(live,locks.resolveScene(target,live,patch.chainTopology),0,500,false);
+        morph.tick(live,600);
+        check(live.ampGain==.1f && live.modRateHz==8.f && !morph.active(),"morph keeps locked amp");
+        live.sceneMorph={1200,350,true};
+        live.ambientLevel=.4f;
+        SceneSnapshot restored;
+        check(SceneSnapshot::fromJsonVar(target.toJsonVar(),restored) && restored.ambientLevel==.2f,"ambient scene saved");
+        AssignManager manager;
+        const auto data=PresetManager::toJsonVar(PresetManager::captureFromState("Morph",live,manager,{},{}));
+        PresetData read;
+        check(PresetManager::fromJsonVar(data,read) && read.sceneMorph.forwardMs==1200
+              && read.sceneMorph.returnMs==350 && read.sceneMorph.pedal,"morph patch settings");
+        check(read.ambientLevel==.4f,"ambient patch saved");
+        for (auto key:{"sceneForwardMs","sceneReturnMs","scenePedal","ambientLevel"})
+            data.getDynamicObject()->removeProperty(key);
+        check(PresetManager::fromJsonVar(data,read) && !read.sceneMorph.forwardMs
+              && !read.sceneMorph.returnMs && !read.sceneMorph.pedal && read.ambientLevel==1.f,"old presets recall instantly");
+        MidiControllerManager midi;
+        midi.setMapping(74,MidiTarget::SceneMorph);
+        midi.setMapping(75,MidiTarget::Scene3);
+        midi.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(1,75,127),live,nullptr);
+        check(midi.consumePendingSceneRecall()==2 && midi.getCcForTarget(MidiTarget::SceneMorph)==74
+              && midi.getCcForTarget(MidiTarget::WhammyTreadle)==11,"scene footswitch and expression mapping");
+        morph.start(live,source,0,0,true);
+        for (int value : {0,32,64,127,91,0})
+        {
+            midi.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(1,74,value),live,nullptr);
+            morph.tick(live,0,live.morphPedal.exchange(-1.f));
+            check(std::abs(morph.progress()-value/127.f)<.0001f,"MIDI scene morph travel");
+        }
+    }
     for (double rate : { 44100.0, 48000.0, 96000.0 })
     {
         SignalChainGraph graph;
@@ -1031,8 +1510,104 @@ void basicReverbResponses()
     }
 }
 
+void shimmerExtremes()
+{
+    for (bool unison : {false, true})
+    {
+        RigState s;
+        s.reverb2Enabled = true;
+        s.reverb2Mode = int(ReverbMode::Shimmer);
+        s.reverb2PreDelayMs = 0;
+        s.reverb2Decay = s.reverb2Shimmer = s.reverb2Mix = s.reverb2Tone = 1.f;
+        s.reverb2Mod = unison ? 0.f : 1.f;
+        s.shimmer2.set({unison ? 0 : 12, unison ? 0 : 19, .5f, 1.f, 1.f});
+        StereoReverb verb(true);
+        verb.prepare(48000, 512);
+        double start = 0, finish = 0, pitched = 0, quadrature = 0;
+        float peak = 0;
+        for (int pos = 0, block = 0; pos < 48000*9; ++block)
+        {
+            float l[512] {}, r[512] {};
+            const int n = std::min(48000*9 - pos, block % 3 == 0 ? 512 : block % 3 == 1 ? 63 : 137);
+            for (int i = 0; i < n && pos+i < 48000; ++i)
+                l[i] = r[i] = .1f * std::sin(juce::MathConstants<double>::twoPi * 220 * (pos+i) / 48000);
+            verb.processStereo(l, r, n, s);
+            for (int i = 0; i < n; ++i)
+            {
+                const double energy = .5 * (l[i]*l[i] + r[i]*r[i]);
+                peak = std::max({peak, std::abs(l[i]), std::abs(r[i])});
+                if (pos+i >= 24000 && pos+i < 48000)
+                {
+                    const double phase = juce::MathConstants<double>::twoPi * 440 * (pos+i) / 48000;
+                    pitched += l[i] * std::sin(phase);
+                    quadrature += l[i] * std::cos(phase);
+                }
+                if (pos+i >= 48000 && pos+i < 96000) start += energy;
+                if (pos+i >= 48000*8) finish += energy;
+            }
+            pos += n;
+        }
+        std::cout << "Shimmer unison=" << unison << " peak=" << peak << " final/initial=" << finish/start
+                  << " octave=" << std::hypot(pitched, quadrature)/12000 << std::endl;
+        check(unison || std::hypot(pitched, quadrature)/12000 > .01, "Max regen loses octave");
+        check(peak < 1.5 && start > 0 && finish < start * .25, "Shimmer regeneration must decay");
+    }
+}
+
+void reverbTailLevels()
+{
+    for (int mode = 0; mode < int(ReverbMode::Count); ++mode)
+    {
+        RigState s;
+        s.reverbEnabled = true;
+        s.reverbMode = mode;
+        s.reverbDecay = .72f;
+        s.reverbMix = 1.f;
+        s.reverbShimmer = .65f;
+        s.reverbMod = .58f;
+        StereoReverb verb;
+        verb.prepare(48000, 240);
+        double power[4] {}, mono = 0;
+        float peak = 0;
+        for (int b = -40; b < 1000; ++b)
+        {
+            float l[240] {}, r[240] {};
+            if (b >= 0 && b < 200)
+                for (int i = 0; i < 240; ++i)
+                {
+                    const double t = (b*240 + i) / 48000.;
+                    double x = 0;
+                    for (double f : {110., 164.81, 220., 277.18, 329.63})
+                        for (int h = 1; h <= 5; ++h)
+                            x += .035 * std::sin(juce::MathConstants<double>::twoPi*f*h*t) / h;
+                    l[i] = r[i] = float(x * std::min(1., 100.*(1.-t)));
+                }
+            verb.processStereo(l, r, 240, s);
+            if (b < 0) continue;
+            for (int i = 0; i < 240; ++i)
+            {
+                peak = std::max({peak, std::abs(l[i]), std::abs(r[i])});
+                const double p = .5 * (l[i]*l[i] + r[i]*r[i]);
+                power[b < 200 ? 0 : b < 300 ? 1 : b < 600 ? 2 : 3] += p;
+                if (b >= 200 && b < 300) mono += .25 * (l[i]+r[i])*(l[i]+r[i]);
+            }
+        }
+        std::cout << "Mode " << mode << " peak " << peak << " body " << 10*std::log10(power[0]/48000)
+                  << " tail " << 10*std::log10(power[1]/24000) << " mono " << 10*std::log10(mono/24000)
+                  << " late " << 10*std::log10(power[2]/72000) << " end " << 10*std::log10(power[3]/96000) << std::endl;
+        check(std::isfinite(power[3]) && peak < 2.f, "Reverb tail headroom");
+        if (mode == int(ReverbMode::Cloud) || mode == int(ReverbMode::Shimmer))
+        {
+            check(power[1]/24000 > .0025 && power[2]/72000 > .0005, "Ambient tail recessed");
+            check(mono > .25 * power[1] && power[3] < power[2], "Ambient tail mono or decay");
+        }
+    }
+}
+
 void reverb()
 {
+    reverbTailLevels();
+    shimmerExtremes();
     basicReverbResponses();
     shimmerVoices();
     supernovaDryPath();
@@ -1178,8 +1753,255 @@ void verifyBpmResponse(int models)
     }
 }
 
+void testStereoMonitor()
+{
+    RigState s;
+    for (const int rate : {44100, 48000, 96000})
+    {
+        StereoMonitor m;
+        float l[137], r[137];
+        const auto run = [&](float a, float b)
+        {
+            for (int block = 0; block < 20; ++block)
+            {
+                std::fill_n(l, 137, a);
+                std::fill_n(r, 137, b);
+                m.processWidth(l, r, 137, s);
+                m.monitor(l, r, 137, s);
+            }
+        };
+        s.stereoWidth = 1; s.monoCheck = false; s.namReferenceActive = false;
+        m.prepare(rate);
+        run(.2f, .2f);
+        check(s.stereoCorrelation > .999f && s.monoLossDb[0] > -.001f && l[136] == .2f, "In-phase mono");
+        m.prepare(rate);
+        run(.2f, -.2f);
+        check(s.stereoCorrelation < -.999f && s.monoLossDb[0] <= -59 && r[136] == -.2f, "Opposite polarity");
+        s.monoCheck = true;
+        run(.2f, -.2f);
+        check(l[136] == 0 && r[136] == 0 && s.stereoCorrelation < -.999f, "Mono after metering");
+        s.monoCheck = false;
+        m.prepare(rate);
+        run(.5f, 0);
+        check(std::abs(s.monoLossDb[0] + 3.0103f) < .001f && s.stereoCorrelation < -1, "Single channel loss");
+        s.stereoWidth = 2;
+        run(.4f, .2f);
+        check(std::abs(l[136] - .5f) < .0001f && std::abs(r[136] - .1f) < .0001f, "Side gain preserves mid");
+        s.namReferenceActive = true;
+        run(.4f, .2f);
+        check(l[136] == .4f && r[136] == .2f, "NAM reference unity");
+        m.prepare(rate);
+        run(0, 0);
+        check(s.monoLossDb[0] > 0 && s.stereoCorrelation < -1, "Silent meter");
+        for (int start = 0; start < rate; start += 137)
+        {
+            const int n = std::min(137, rate - start);
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = juce::MathConstants<double>::twoPi * (start + i) / rate;
+                const float bass = float(.2 * std::sin(70*t)), high = float(.2 * std::sin(6000*t));
+                l[i] = high + bass;
+                r[i] = high - bass;
+            }
+            m.monitor(l, r, n, s);
+        }
+        check(s.monoLossDb[1] < -30 && s.monoLossDb[3] > -.1f && s.monoLossDb[3] <= 0,
+              "Detect low-band cancellation independently");
+    }
+}
+
+void modulationLevels()
+{
+    struct Setting { int mode; float mix, depth; };
+    const Setting settings[] = {
+        {0,.5f,.6f}, {1,.5f,.6f}, {2,.5f,.6f}, {3,.5f,.6f}, {4,.5f,.6f},
+        // Gospel Funk, Fusion Lead, Multi-Split, Bethel Swells and both Hillsong patches
+        {3,.38f,.30f}, {3,.34f,.34f}, {0,.55f,.55f}, {0,.38f,.42f}, {1,.72f,.62f}, {2,.78f,.68f}
+    };
+    for (const auto& setting : settings)
+    for (const int rate : { 44100, 48000, 96000 })
+    for (double tone : {0., 110., 800.})
+    {
+        if (rate != 48000 && tone != 0) continue;
+        const bool second = rate != 48000;
+        RigState s;
+        (second ? s.mod2Enabled : s.modEnabled) = true;
+        (second ? s.mod2Mode : s.modMode) = setting.mode;
+        auto& mix = second ? s.mod2Mix : s.modMix;
+        mix = setting.mix;
+        (second ? s.mod2Depth : s.modDepth) = setting.depth;
+        (second ? s.mod2RateHz : s.modRateHz) = 1;
+        (second ? s.mod2Sync : s.modSync) = false;
+        StereoModulation mod(second);
+        mod.prepare(rate, 137);
+        double dry = 0, stereo = 0, mono = 0;
+        float l[137], r[137], input[137];
+        for (int start = -rate / 2; start < 2*rate; start += 137)
+        {
+            const int n = std::min(137, 2*rate - start);
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = juce::MathConstants<double>::twoPi * (start + i) / rate;
+                double value = 0;
+                if (tone) value = .13 * std::sin(tone*t);
+                else for (double hz : {82.41, 123.47, 164.81, 207.65, 246.94, 329.63})
+                    for (int h = 1; h <= 8; ++h) value += .035 * std::sin(hz*h*t) / h;
+                input[i] = l[i] = r[i] = float(value);
+            }
+            mod.processStereo(l, r, n, s);
+            for (int i = 0; i < n; ++i)
+            {
+                if (start + i < 0) continue;
+                dry += input[i]*input[i];
+                stereo += .5*(l[i]*l[i] + r[i]*r[i]);
+                mono += .25*(l[i]+r[i])*(l[i]+r[i]);
+            }
+        }
+        const double db = 10*std::log10(stereo/dry), sumDb = 10*std::log10(mono/dry);
+        if (rate == 48000)
+            std::cout << setting.mode << " mix " << setting.mix << " tone " << tone << " stereo " << db << " mono " << sumDb << "\n";
+        check(std::abs(db) < 1.5 && std::abs(sumDb) < 2., "Modulation body and mono level");
+        mix = 0;
+        for (int block = 0; block < 15; ++block)
+        {
+            std::fill_n(l, 137, .13f);
+            std::fill_n(r, 137, -.09f);
+            mod.processStereo(l, r, 137, s);
+        }
+        check(l[136] == .13f && r[136] == -.09f, "Zero mix preserves stereo input");
+    }
+}
+
 void testDsp()
 {
+    {
+        using N = ChainNodeType;
+        RigState global;
+        global.bpm=130;
+        std::vector<std::unique_ptr<ExtraProcessor>> processors;
+        for (int i=0;i<16;++i)
+        {
+            const auto kind = i%2 ? N::Delay : N::Reverb;
+            auto slot = std::make_shared<RigState>();
+            slot->enableInstance(kind,true);
+            slot->delayMode = int(DelayMode::Digital);
+            slot->delaySync = false;
+            slot->delayTimeAMs = 45+i;
+            auto& p = processors.emplace_back(std::make_unique<ExtraProcessor>(kind,slot));
+            p->prepare(48000,128,128);
+        }
+        double wet[16] {};
+        for (int frame=0;frame<160;++frame)
+            for (int i=0;i<16;++i)
+            {
+                float l[128]{},r[128]{},di[128]{};
+                if (frame==20 && i<14) l[0]=.15f;
+                bool stereo=false;
+                CabRoute route;
+                processors[i]->process(l,r,stereo,route,di,128,global);
+                check(stereo && processors[i]->params->bpm==130,"instance stereo and tempo");
+                if (frame>25) for (float x : l) wet[i]+=double(x)*x;
+            }
+        for (int i=0;i<16;++i)
+            check(std::isfinite(wet[i]) && (i<14 ? wet[i]>1.e-10 : wet[i]<1.e-10), "isolated delay/reverb tails");
+    }
+    for (int sr : {44100, 48000, 96000})
+    {
+        auto eq = std::make_unique<ChainEq>();
+        ChainEqControl control;
+        for (int mode : {0,1,2})
+        {
+            ChainEqSettings s;
+            s.mode = mode;
+            s.low = 68;
+            s.high = 9000;
+            s.gain[2] = 6;
+            s.graphic[6] = -5;
+            control.store(s);
+            EqBank curve;
+            curve.configure(s, sr);
+            eq->prepare(sr);
+            std::vector<float> l(16384), r(l);
+            l[0] = 1;
+            eq->process(l.data(), r.data(), int(l.size()), control);
+            check(std::all_of(r.begin(), r.end(), [](float x){return x==0;}), "EQ stereo separation");
+            for (double hz : {40., 500., 2000., 12000.})
+            {
+                std::complex<double> response {};
+                for (int i=0; i<int(l.size()); ++i)
+                    response += double(l[i])*std::polar(1., -juce::MathConstants<double>::twoPi*hz*i/sr);
+                check(std::abs(20*std::log10(std::abs(response))-curve.response(hz)) < .01, "EQ impulse vs curve");
+            }
+            ChainEq::Frame sample;
+            check(eq->drain(&sample,1)==0, "analyser sleeps");
+            control.store({});
+            std::fill(l.begin(),l.end(),.125f);
+            eq->analyse = true;
+            eq->process(l.data(), nullptr, int(l.size()), control);
+            check(l.back()==.125f && eq->drain(&sample,1)==1 && sample[0]==sample[1], "flat EQ and mono FIFO");
+            eq->analyse = false;
+            while (eq->drain(&sample,1)) {}
+        }
+    }
+    for (int rate : {44100, 48000, 96000})
+    {
+        LevelMatch meter;
+        meter.prepare(rate);
+        float l[137], r[137], di[137];
+        auto render = [&](float scale, bool playing, bool muted, float trim)
+        {
+            for (int n = 0; n < rate * 3 + 137; n += 137)
+            {
+                for (int i = 0; i < 137; ++i)
+                {
+                    float x = .25f * std::sin(juce::MathConstants<double>::twoPi * 440 * (n+i) / rate);
+                    l[i] = r[i] = scale * x;
+                    di[i] = playing ? x : 0.f;
+                }
+                meter.process(l, r, di, 137, trim, muted);
+            }
+        };
+        auto id = meter.start();
+        render(1, false, false, 0);
+        render(1, true, true, 0);
+        check(meter.progress(id) == 0, "ignore tails and mute");
+        render(1, true, false, 0);
+        LevelMatch::Reading a, b;
+        check(meter.read(id, a) && l[40] == di[40], "reference at unity");
+        meter.cancel();
+        check(!meter.read(id, b), "discard cancelled result");
+        id = meter.start();
+        render(.5f, true, false, 0);
+        check(meter.read(id, b) && std::abs(a.level-b.level-6.0206f) < .01f, "relative power");
+        check(LevelMatch::suggest(a.level, b, 0, -18) == 6.f, "cap boost");
+        b.peak = -4.f;
+        check(LevelMatch::suggest(a.level, b, 0, 0) == 1.f, "peak margin");
+        render(1, true, false, -6.0206f);
+        check(std::abs(r[40] - di[40]*.5f) < .0001f, "trim settles");
+    }
+    {
+        BlockProfiler profiler;
+        BlockProfiler::Snapshot data;
+        profiler.record(ChainNodeType::AmpA, 40);
+        profiler.record(ChainNodeType::AmpA, 10);
+        profiler.finish(true, .25, 1000);
+        check(!profiler.read(data), "Partial profile published");
+        profiler.record(ChainNodeType::AmpA, 75);
+        profiler.record(ChainNodeType::None, 30);
+        profiler.finish(true, .75, 1000);
+        check(profiler.read(data), "Missing profile");
+        const auto amp = data.rows[size_t(ChainNodeType::AmpA)];
+        check(amp.average == 12.5f && amp.peak == 20.f && data.rows[0].average == 3.f
+              && data.rows[0].peak == 4.f && !profiler.read(data), "Weighted block profile");
+        profiler.record(ChainNodeType::Reverb2, 20);
+        profiler.finish(true, .25, 1000);
+        profiler.finish(false, .25, 0);
+        profiler.finish(true, 1., 1000);
+        check(profiler.read(data) && data.rows[size_t(ChainNodeType::Reverb2)].peak == 0.f,
+              "Stale CPU measurements after closing telemetry");
+    }
+    modulationLevels();
+    testStereoMonitor();
     delayTiming();
     verifyBpmResponse<StereoModulation>(5);
     verifyBpmResponse<StereoDelay>(int(DelayMode::Count));
@@ -1207,6 +2029,16 @@ void testDsp()
 
 int main(int argc, char** argv)
 {
+    if (argc == 4 && juce::String(argv[1]) == "ir-align")
+    {
+        for (const bool full : {false, true})
+        {
+            const auto result = CabSection::analysePair(juce::File(argv[2]), juce::File(argv[3]), 48000, full);
+            std::cout << "Full " << full << " original " << result.original << " peak " << result.correlation
+                      << " delay " << result.delayMs << " reliable " << result.reliable << std::endl;
+        }
+        return 0;
+    }
     try
     {
         if (argc == 3 && juce::String(argv[1]) == "nam-profile")

@@ -36,8 +36,14 @@ enum class ChainNodeType : uint8_t
     Mod2,      // Modulation Slot 2 (e.g., Phaser in parallel with Chorus!)
     Delay2,    // Stereo Delay Slot 2 (e.g., dual cascaded or parallel delays!)
     Reverb2,   // Stereo Reverb Slot 2
-    Count
+    Eq,
+    Extra,
+    Count = Extra + 16
 };
+inline constexpr int extraIndex(ChainNodeType n) { return int(n)-int(ChainNodeType::Extra); }
+inline constexpr bool isExtra(ChainNodeType n) { return extraIndex(n)>=0 && n<ChainNodeType::Count; }
+class ExtraProcessor;
+class AmbienceBank;
 
 /**
  * Per-Split Parallel Mixer Configuration (clickable directly on any Merge Junction!).
@@ -50,6 +56,9 @@ struct ParallelMergeConfig
     float levelTopDb        { 0.0f };  // -24.0 .. +12.0 dB
     float levelBottomDb     { 0.0f };  // -24.0 .. +12.0 dB
     bool  phaseInvertBottom { false };
+    float irDelayMs { 0 }; // positive delays B, negative delays A
+    bool irFlipB { false }; // additional to manual merge polarity
+    int irPair { 0 }; // no alignment for legacy graphs
 };
 
 /**
@@ -60,7 +69,7 @@ struct ParallelMergeConfig
  */
 struct ChainStage
 {
-    static constexpr int kMaxPerLane = 4;
+    static constexpr int kMaxPerLane = 16;
 
     bool                                        isParallel  { false };
     std::array<ChainNodeType, kMaxPerLane>      topNodes    {};
@@ -70,6 +79,15 @@ struct ChainStage
     ParallelMergeConfig                         merge       {};
 
     bool contains(ChainNodeType node) const noexcept;
+    int cabOrientation() const noexcept
+    {
+        if (!isParallel) return 0;
+        const auto has = [](const auto& lane, int n, ChainNodeType node)
+        { return std::find(lane.begin(), lane.begin() + n, node) != lane.begin() + n; };
+        if (has(topNodes, topCount, ChainNodeType::CabA) && has(bottomNodes, bottomCount, ChainNodeType::CabB)) return 1;
+        if (has(topNodes, topCount, ChainNodeType::CabB) && has(bottomNodes, bottomCount, ChainNodeType::CabA)) return -1;
+        return 0;
+    }
 };
 
 /**
@@ -80,6 +98,13 @@ struct ChainStage
 struct ChainTopology
 {
     static constexpr int kMaxStages = 16;
+    std::array<ChainNodeType,16> kinds {};
+    std::array<ExtraProcessor*,16> processors {};
+    AmbienceBank* ambience = nullptr;
+    uint64_t generation = 0;
+    ChainNodeType kind(ChainNodeType n) const noexcept { return isExtra(n) ? kinds[extraIndex(n)] : n; }
+    ChainNodeType available(ChainNodeType requested) const noexcept;
+    juce::String label(ChainNodeType n) const;
 
     std::array<ChainStage, kMaxStages> stages     {};
     int                                stageCount { 0 };
@@ -125,6 +150,7 @@ class SignalChainGraph
 public:
     void publishTopology(const ChainTopology& newTopology) noexcept;
     ChainTopology getCurrentTopology() const noexcept { return uiTopology; }
+    std::function<void(ChainTopology&)> bindInstances;
     bool fetchForAudioThread(ChainTopology& outTopology) noexcept;
 
 private:

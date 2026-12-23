@@ -1,12 +1,32 @@
 # LanternRig • Plano de implementação e retomada
 
-Abra este arquivo primeiro. O objetivo é implementar todas as recomendações abaixo em entregas utilizáveis, das mais simples às mais complexas. Atualize o estado e a próxima tarefa em cada commit. O plano não pressupõe que outro agente esteja em execução.
+Abra este arquivo primeiro. A divisão abaixo tem prioridade sobre a numeração das fases. Cada agente segue sua fila e registra a entrega, os testes e o próximo passo. O plano não inicia agentes automaticamente.
+
+## Antigravity • tarefas de interface e documentação
+
+1. Começar pela busca de efeitos no menu de inserção em Source/UI/ChainEditorView.h. Filtrar por nome, categoria e modelo. Reutilizar buildAddBlockMenu e os comandos de inserção. Manter os slots ocupados indisponíveis, preservar splits e testar Esc, seleção vazia e janela pequena.
+2. Adicionar Ctrl+C/V ao bloco selecionado reutilizando a validação de favoritos. Não capturar atalhos de campos de texto ou diálogos. Testar famílias incompatíveis e clipboard vazio.
+3. Revisar textos, dicas e tamanhos em LibraryManagerDialog, janelas de favoritos e editor numérico. Documentar favoritos, proteção de bancos e o painel de compatibilidade mono no manual. Testar em escala normal e ampliada.
+4. Conferir visualmente as telas e registrar falhas reproduzíveis de áudio para o Codex. Para trabalhar ao mesmo tempo, usar checkout separado e combinar a atualização do único EXE da raiz.
+
+## Codex • motor de áudio e arquitetura
+
+**Prioridade para uso pessoal e testes com amigos**
+
+- Primeiro medir os presets reais na janela CPU. A aba Block usage mostra os blocos por custo médio. AVG e PEAK são percentuais do prazo de processamento do buffer, medidos em janelas de um segundo. Um pico de 100% significa que aquele bloco sozinho consumiu o prazo inteiro. Não somar picos de momentos diferentes. Os dois drives adjacentes que compartilham processamento aparecem como OD 1 + 2.
+- Para comparar computadores, verificar AVX2 antes de testar o EXE Windows atual. Começar com 48 kHz e 256 amostras se a interface permitir. Tocar o mesmo trecho por 30 s em um preset simples e em outro pesado. Incluir trocas de cenas e deixar as caudas soarem. Usar Copy report durante a passagem mais pesada e anotar nome do preset, processador, interface, driver e se houve estalos. O relatório copia a janela recente e os contadores do motor. Não transmite dados. O contador XRun também inclui alertas próximos do prazo.
+- Se houver falhas, repetir com Balanced, mantendo o buffer. Otimizar primeiro o bloco que concentrar custo nas medições. Comparar a mesma DI antes e depois. Se um amigo depender de máquina sem AVX2, avaliar uma base x64 compatível com seleção de instruções em tempo de execução, mantendo o único EXE.
+- Com desempenho estável, retomar o alinhamento dos IRs e o roteiro musical abaixo. Adiar versão móvel, perfis adicionais de qualidade e mudanças amplas de arquitetura até haver necessidade concreta.
+
+1. Monitor estéreo, largura independente por perfil e análise de compatibilidade mono por bandas. Validar no PA e em fones.
+2. Validar a escuta de IR ALIGN em uma cadeia paralela e conferir Preview, Original, Cancel e Reset Align com guitarra. Validar também os dois modos de compensação de volume.
+3. Depois, spillover. Reservar mudanças de DSP, grafo, modelos NAM, persistência e migração para esta fila.
 
 ## Ponto de retomada
 
-- Base anterior em codex/lanternrig, commit 1aca6ea. Inclui os ajustes de BPM e janelas e o perfil NAM Reference. A main pode estar atrás. Confira git log e git status antes de trabalhar.
+- Última integração na main em c087dae. Conferir git log e git status antes de trabalhar.
 - Em validação nesta entrega: menu de bloco na CHAIN para favoritos, padrão, cópia, colagem e reset de Gate, Comp, Wah, Boost, Mod, Delay e Reverb. Arquivos locais em BlockFavorites/<família>. Os slots 1 e 2 compartilham a mesma família. O ajuste padrão é usado ao inserir um bloco e não ao carregar presets.
-- Próxima tarefa: validar o gerenciador e a entrada numérica no app. Validar os favoritos FX e o padrão por modelo. Testar em áudio real a troca de favoritos NAM e IR. Depois avançar para busca de efeitos e atalhos. Seguir a ordem abaixo.
+- Pendências de validação manual incluem favoritos FX e padrão por modelo, entrada numérica e troca de favoritos NAM e IR com áudio real. Para novas implementações, consultar as filas acima.
 - Os cinco presets Bethel e Hillsong em buildFactoryPresets foram aprovados para inclusão em commit separado.
 - Não criar variantes do executável. Atualizar o LanternRig.exe da raiz. Usar a branch codex/lanternrig para salvar o trabalho do GPT. Não fazer push ou merge por conta própria. Preservar presets e arquivos pessoais. Capo, Studio, player e looper foram retirados a pedido do usuário.
 
@@ -55,24 +75,24 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 
 ### 2 • Histórico e controle de edição
 
-- [ ] Um comando reversível por gesto, incluindo arrastar knobs, colar, resetar, carregar favoritos e editar o grafo. Undo/Redo com Ctrl+Z/Y. Limitar memória, separar histórico por preset e ignorar telemetria.
-- [ ] Compare A/B com duas versões, copiar A para B, retornar ao original e comparar volumes sem alterar o preset salvo.
-- [ ] Bloqueio por bloco na troca de presets e cenas. Definir precedência diante de MIDI, Assign, ativos ausentes e undo. Mostrar cadeado na cadeia.
+- [x] Histórico de edições sinalizadas pela interface, agrupadas ao soltar o mouse. Ctrl+Z/Y, 32 passos por versão, reinício ao carregar outro preset.
+- [x] Compare A/B com duas versões, cópia nos dois sentidos, retorno ao original e comparação de volumes via Smart Level Match.
+- [x] Bloqueio por bloco na troca de presets e cenas. Cadeado na cadeia, regras de prioridade e testes de conflitos.
 
 ### 3 • Utilitários de sinal e palco
 
 - [ ] Medidores por bloco, pico de entrada e saída, alerta de clipping e indicador de sinal entre blocos. Publicar valores atômicos e desenhar na UI.
-- [ ] Mono Check, correlação de fase e Stereo Width com centro preservado. Testar sinais idênticos, invertidos e desbalanceados.
+- [x] Mono Check, correlação e largura com centro preservado. Testes sintéticos de fase, desequilíbrio, silêncio, perfis e cancelamento seletivo. Pendente escuta em equipamento real.
 - [ ] Auto Swell independente com ataque, release, sensibilidade e curva. Verificar palhetadas, legato e reabertura sem estalos.
 - [ ] Macros configuráveis Ambience, Drive, Width e Presence sobre Assign. Permitir destinos múltiplos, limites, inversão e expressão.
 - [ ] Escala de 80 a 150%, tela cheia, bloqueio de edição no palco e interface consistente nos painéis flutuantes.
 
 ### 4 • EQ, biblioteca NAM e gabinete
 
-- [ ] EQ móvel na cadeia, modos Low/High Cut, gráfico de 10 bandas e paramétrico de 6 bandas com frequência, ganho e Q. Resposta plana no reset.
-- [ ] Curva interativa com pontos arrastáveis e espectro em tempo real por FIFO e FFT fora da thread de áudio. Confirmar curva teórica contra impulso.
+- [x] EQ móvel na cadeia, modos Low/High Cut, gráfico de 10 bandas e paramétrico de 6 bandas com frequência, ganho e Q. Resposta plana no reset.
+- [x] Curva interativa com pontos arrastáveis e espectro em tempo real por FIFO e FFT fora da thread de áudio. Curva verificada contra impulso.
 - [ ] Central NAM/IR com busca, favoritos, classificação Clean/Crunch/Drive/High Gain, fabricante, tipo, taxa e calibração. Ganhos por captura, IR preferido e A/B com compensação. Reutilizar detecção Full Rig, NAM SETUP, medidores e calibração existentes.
-- [ ] Alinhamento temporal e polaridade dos IRs com verificação mono. Conferir o que o mixer já aplica. Evitar alterar a fase de um preset sem opção de retorno.
+- [x] IR ALIGN em Cab A e Cab B, com prévia e restauração. Validar a soma no Mono Check da janela EQ.
 
 ### 5 • Expansão de efeitos
 
@@ -84,13 +104,120 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 ### 6 • Apresentação ao vivo e transições
 
 - [ ] Setlist com música, ordem, tom, BPM, referência estável ao preset, cenas, pad, observações e partes. Tela de apresentação com música atual/próxima, navegação MIDI e teclado. Tratar preset ausente e reordenação.
-- [ ] Morphing entre cenas com tempos de ida e volta, footswitch e expressão. Interpolar valores contínuos em escala musical. Transição segura de seletores discretos. Testar reversão no meio do percurso.
-- [ ] Auto Gain Match por bloco e Preset Level Match. Usar medição de loudness, limites de ganho, proteção de pico e confirmação antes de gravar. Não normalizar silêncio ou caudas.
-- [ ] Smart Ducking compartilhado de delay e reverb com envelope da DI. Freeze/Infinite independente com captura de acorde, sinal novo livre e rampas de entrada e saída.
-- [ ] True Spillover entre presets compatíveis. Preparar motores fora da thread de áudio, limitar caudas e CPU, testar trocas rápidas. Documentar fallback quando o roteamento muda.
-- [ ] Ambient Engine com macro de transição entre ambiências, integração com Morphing, Freeze e Ducking. Visualização de LFO, repetições e caudas, sem processamento gráfico no callback.
+- [x] Scene Morph com tempos de ida e volta, footswitch e expressão. Frequências e tempos positivos em escala logarítmica, seletores com histerese e teste de reversão no meio do percurso.
+- [x] Smart Level Match entre presets, com prévia e confirmação.
+- [x] Auto Gain Match por bloco. Comparar a saída da cadeia com o bloco desligado e ligado para preservar a saturação dos efeitos posteriores.
+- [x] Smart Ducking compartilhado de delay e reverb com envelope da DI. Freeze/Infinite independente com captura de acorde, sinal novo livre e rampas de entrada e saída.
+- [x] Spillover entre presets com ambiência no fim da cadeia. Validar em ensaio com interface de áudio e pedaleira.
+- [x] Ambient Engine com macro por cena, Scene Morph, Freeze e Ducking. Indicadores de LFO do delay, repetições, caudas e redução global.
+
+## HEX de Reverb • proposta futura do usuário
+
+Objetivo: permitir que o guitarrista construa, compare e salve um reverb próprio. HEX é o nome de trabalho. A quantidade de motores e o formato do editor ainda estão em aberto. Preservar o Codex atual como referência sonora.
+
+- [ ] Codex — criar uma estrutura de parâmetros versionada para os dois slots e um motor experimental independente. Começar com tamanho, densidade, difusão, reflexões iniciais, pré-delay, tempo de crescimento e volume da cauda separado do Mix. Medir ataque e cauda isolados.
+- [ ] Codex — expor decay por faixa, amortecimento, filtros, largura, profundidade e velocidade de modulação. Permitir ouvir a cauda sozinha e conferir a soma mono. Manter limites de realimentação e transições suaves.
+- [ ] Codex — vozes de pitch com intervalos, níveis, panorama, brilho e regeneração. Testar uníssono, oitavas, quintas, Freeze, troca de cena e blocos irregulares nos dois slots. Verificar CPU e estabilidade nos extremos antes de expandir.
+- [ ] Codex — salvar e restaurar a configuração completa em favoritos, presets e cenas. Incluir comparação A/B, cópia entre slots e leitura de versões antigas. Testar após reiniciar.
+- [ ] Antigravity — após definição dos controles, revisar nomes, unidades, dicas e tamanhos do editor. Escrever guia com exemplos de ajustes e conferir a navegação.
 
 ## Diário de continuidade
+
+### Ambient Engine
+
+Abrir MIDI / + → Ambient Engine. Ambience ajusta de 0 a 100% o sinal processado de cada delay e reverb e o volume do Infinite Freeze. O Mix local continua definindo a proporção de sinal direto. A macro em zero silencia os efeitos e mantém a memória das caudas. Em série, as repetições chegam ao reverb já ajustadas. A cauda de um preset anterior conserva o nível de saída dele.
+
+Salvar uma cena A com 30% e uma cena B com 100%, usando SAVE antes de trocar de cena. Em Scene Morph configurar três segundos ou o pedal de expressão. Testar a ida, a volta e a edição manual durante a transição. Presets antigos começam em 100%. Freeze e Smart Ducking continuam globais na sessão.
+
+O painel atualiza a 24 Hz. Repeats e Tail mostram o maior pico processado dos blocos ao vivo por categoria antes da mistura das vias. Delay LFO segue a fase do primeiro delay processado. Duck mostra a redução global. O áudio fornece valores numéricos e o desenho fica na interface.
+
+### Smart Ducking e Infinite Freeze
+
+Em MIDI / + → Smart Ducking, escolher Off ou redução máxima de 6, 12 ou 18 dB. A DI antes do gate controla a ambiência com ataque de 5 ms e recuperação de 220 ms. Em cada delay e reverb ao vivo prevalece a maior redução entre o ajuste local e o global. O controle global também atua no acorde sustentado e no spillover. Começa desligado e vale para a sessão.
+
+Tocar um acorde, esperar a palhetada passar e apertar G ou MIDI / + → Infinite Freeze. O botão passa a mostrar FREEZE [G]. A captura estéreo dos últimos 600 ms da cadeia usa sobreposição de 150 ms e continua durante mudanças de preset. G solta o acorde. Entrada de 60 ms e saída de 180 ms. F mantém a função anterior do reverb. Reiniciar o dispositivo limpa a captura. Testar acordes sustentados e transições no palco.
+
+### Spillover entre presets
+
+Ativar Trails nos delays e reverbs do preset de saída. Tocar um acorde e mudar para um preset seco com outro BPM. Conferir se as repetições mantêm o tempo original e se a guitarra nova fica seca. Repetir com uma divisão paralela e com três trocas rápidas.
+
+O motor prepara os processadores fora do callback. Só o último preset de saída continua, por até 12 segundos. O motor percorre a cadeia antiga do fim para o início e inclui até quatro efeitos de ambiência, preservando etapas paralelas inteiras. Para ao encontrar outra categoria de efeito ou uma etapa acima do orçamento. Um EQ no final impede o spillover. Blocos travados seguem ao vivo. O limite total do preset continua em 16 blocos.
+
+Com carga de áudio a partir de 70% a cauda não começa. A partir de 82% ou com a proteção acionada, a cauda em curso termina com uma rampa curta. Testar o consumo real em máquinas mais fracas. Cenas e histórico mantêm o comportamento anterior.
+
+### Scene Morph
+
+Na branch codex/lanternrig, abrir MIDI / + → Scene Morph ou clicar com o botão direito em uma cena. Os dois tempos de 0 a 15 segundos valem para todas as cenas do preset. A → H vale para um índice maior e H → A para um menor. Apply atualiza o patch em edição. SAVE grava a configuração. Os presets antigos usam zero nos dois sentidos.
+
+Mapear um CC contínuo para Scene Morph (Expression) e marcar Control with expression pedal. Selecionar a cena de destino e mover o pedal. O mínimo corresponde ao som de partida e o máximo ao destino. Repetir o acionamento da cena para concluir. Sem CC mapeado, o app usa os tempos definidos. A barra no footswitch indica o andamento. A troca de preset e o histórico cancelam o percurso.
+
+Source/Audio/SceneMorph.h atualiza os parâmetros das cenas a 50 Hz pelo relógio da interface, com suavização dos processadores de áudio. Os controles que recebem edição externa durante o percurso cedem ao usuário. Os cadeados são consultados ao iniciar cada troca. Não inclui instâncias extras ainda sem parâmetros de cena. Para Antigravity, validar a posição do painel, a leitura em telas menores e a escuta com pedal físico. Próxima etapa prevista para spillover.
+
+### Cadeado de blocos na sessão
+
+Na branch codex/lanternrig, o editor mostra LOCK e UNLOCK e oferece a mesma opção no botão direito. O cadeado dourado pode ser clicado para soltar o bloco. MIDI / + → Unlock all blocks também libera bloqueios suspensos. O estado dos cadeados termina ao fechar o app. SAVE grava os parâmetros efetivos no preset, sem gravar cadeados.
+
+BlockLocks.h conserva parâmetros, bypass, referências NAM/IR e ajuste de volume da vaga. O preset de destino define roteamento e BPM. Bloco ausente entra em série perto da posição anterior quando há vaga. Cadeia cheia ou instância com tipo incompatível suspende o bloqueio até a próxima troca compatível. Nenhum bloco é removido para abrir espaço. Arquivos já carregados continuam na memória nas trocas compatíveis. Se for necessário recarregar um arquivo ausente, vale o tratamento de arquivo ausente do preset.
+
+As edições manuais, MIDI, Assign, Undo/Redo e A/B continuam disponíveis. O próximo carregamento usa os valores atuais. O cadeado restringe a troca automática de parâmetros e não altera a cena gravada. Desbloquear mantém o som atual até nova troca. Tests/Regression.cpp cobre cenas, cópias, capacidade, trim e Solo Boost. Antigravity pode conferir a legibilidade do cadeado e testar com guitarra e controladora. Próxima etapa de DSP prevista para transições graduais entre cenas.
+
+### Histórico e comparação A/B
+
+Em MIDI / + → Edit / Compare, Ctrl+Z desfaz, Ctrl+Y refaz e Ctrl+B alterna os lados. A e B começam com o mesmo preset. Cada lado guarda 32 passos. Copy A to B e Copy B to A substituem o destino e aceitam Undo no destino. Restore original volta à última gravação e também aceita Undo.
+
+O SAVE normal grava o lado ativo e mantém o outro em memória. Carregar outro preset, reverter, salvar como ou fechar encerra a comparação. Para manter ambas as versões, salvar o primeiro lado com SAVE e o segundo com Salvar como. Smart Level Match identifica o lado de cada tomada. O Master não muda ao alternar revisões.
+
+Antigravity pode verificar com mouse e teclado os gestos no editor, restauração de favoritos, alterações no grafo, os dois sentidos de cópia e troca de preset. A captura depende da notificação de edição da interface. Não se destina a gravar automação contínua de MIDI.
+
+### Blocos repetidos
+
+O menu de inserção usa 16 vagas no total, incluindo os dois ramos de cada divisão. Cada família pode ocupar todas as vagas. As instâncias adicionais têm parâmetros, bypass, trim e processamento próprios, com preparação fora do callback. O formato de grafo 3 conserva as chaves anteriores e registra o tipo das vagas extras. Os presets antigos que já excediam 16 são preservados ao abrir.
+
+Validar com guitarra três ou mais delays e reverbs, favoritos, posições paralelas e consumo de CPU no computador de destino. As instâncias adicionais são salvas no preset. Atribuições MIDI e cenas específicas para as novas vagas continuam pendentes.
+
+### Studio EQ
+
+Adicionar pelo menu EQ → Studio EQ. O bloco acompanha o preset e pode ser movido para um ramo paralelo. O EQ global de fones e PA continua independente. Arrastar pontos para editar as bandas ou selecionar a banda e digitar valores. Os marcadores dourados controlam os cortes. Os extremos 20 Hz e 20 kHz desligam os respectivos filtros. Reset limpa as duas curvas e os cortes. SAVE mantém o ajuste.
+
+O espectro mede a saída do bloco com FFT de 4096 amostras por canal na interface. A escala à esquerda representa ganho em dB e a direita representa nível espectral em dBFS. Testes de impulso em 44,1, 48 e 96 kHz. Antigravity pode validar visualmente os três modos em janelas de tamanhos diferentes e conferir a escuta antes e depois do amp.
+
+### Auto Gain Match por bloco
+
+Em MIDI / + → Auto Gain Match by Block, escolher o bloco na lista inferior. Desligá-lo na cadeia, aguardar as caudas e tocar o riff com Measure OFF. Ligar apenas esse bloco e repetir com Measure ON. Comparar Preview e Original, confirmar com Apply e usar SAVE. Reset trim zera o ajuste selecionado.
+
+O ajuste acompanha o estado do bloco nas cenas do preset. Atua sobre a saída conjunta de guitarra, inclusive nos caminhos paralelos. A soma com o ajuste do preset fica entre −12 e +6 dB. Mudanças de cena ou preset descartam a referência do bloco. Repetir a medição após editar parâmetros ou roteamento. Antigravity pode conferir a escuta com modulação, drive antes do amp e FX em Whammy.
+
+### Smart Level Match
+
+Em MIDI / + → Smart Level Match, medir a referência, mudar de preset e repetir o riff na segunda medição. Alternar Preview e Original, confirmar com Apply e usar SAVE. Reset trim volta a 0 dB. Cancel descarta a prévia. A referência fica disponível para outros presets na sessão.
+
+Medição relativa estéreo ponderada por frequência, sem calibração LUFS. Conta 30 janelas de 100 ms com sinal de guitarra e saída. Diferenças de entrada acima de 6 dB exigem nova tomada. O ajuste por preset vai de −12 a +6 dB, com rampa de 25 ms. A sugestão considera 3 dB de margem nos picos medidos com o Master, antes do EQ global e sem pad ou clique. Presets antigos usam 0 dB.
+
+Antigravity pode validar a interface e a escuta com guitarra limpa e drive, trocar cenas durante Preview e conferir SAVE após reabrir.
+
+### IR ALIGN • codex/lanternrig
+
+- Em Cab A ou Cab B, abrir IR ALIGN com dois WAVs em ramos opostos do mesmo split. A análise usa os primeiros 45 ms após processamento do JUCE e busca até 5 ms em cada direção. O cálculo roda fora do callback. Recusa sinal fraco ou ambíguo e ignora deslocamentos menores que 0,25 amostra.
+- A correção atua nos ramos imediatamente antes do mixer. Considera a inversão manual existente. Preview e Original são temporários. Apply altera a cadeia, Reset Align remove a correção e salvar o preset grava o resultado. Presets antigos não recebem correção automática. A identificação do par usa nomes, tamanhos, datas dos arquivos e modo de corte. Reanalisar após trocar arquivos ou modo.
+- Source/DSP/IrAlignment.h e CabSection, AudioEngine, SignalChainGraph, ChainEditorView e Tests/Regression.cpp. Testes de atraso positivo e negativo, silêncio, sinais distintos, polaridade, WAVs com taxas diferentes e persistência no grafo. Os dez pares de IR locais a 48 kHz não exigiram correção. A análise cobre os IRs, sem estimar diferenças de fase dos amps ou demais efeitos.
+
+### 22/12/2026 • codex/lanternrig • presença das caudas
+
+- StereoReverb.cpp/.h e Tests/Regression.cpp. Cloud com difusão modulada na saída. Shimmer com excitação independente de REGEN, duas vozes, retorno estéreo e atraso de realimentação constante por preparação do dispositivo. Rebalanceados os retornos dos demais espaços, exceto Codex. Sem regravar presets.
+- reverbTailLevels mede um acorde sintético de 1 s a 48 kHz, Mix 100%, Decay 72%, Mod 58%, Shim 65%, Duck 0%. RMS dos primeiros 500 ms após o acorde em dBFS: Cloud -24,67 para -20,77, Shimmer -31,03 para -23,87 e Codex -23,12 nas duas execuções. Em shimmerExtremes, verificar oitava a 440 Hz e decaimento com regeneração máxima, incluindo uníssono.
+- Validar a escuta com guitarra real. Começar com DUCK em zero para avaliar a cauda e conferir picos ao usar os dois slots. O HEX permanece como projeto futuro.
+
+### 22/12/2026 • codex/lanternrig • corpo das modulações
+
+- StereoModulation.cpp/.h nos dois slots. Mistura de Chorus e MicroPitch com proteção das fundamentais e compensação do Phaser. Harmonic Trem usa bandas complementares e preserva o sinal central. Optical Trem tem compensação baseada na curva da fotocélula. Corrigido o retorno da fase nos tremolos e no MicroPitch.
+- Tests/Regression.cpp, modulationLevels. Comparação RMS com bypass em acorde sintético, 48 kHz, 1 Hz, Mix 50%, Depth 60%. Chorus estéreo passou de -2,66 para 0,00 dB e MicroPitch de -2,35 para -0,20 dB. No teste de 800 Hz o Harmonic Trem passou de -21,57 para 0,00 dB. O teste também cobre 44,1 e 96 kHz e seis combinações de Mix e Depth de fábrica.
+- Avaliar com guitarra real e conferir picos antes dos drives. Presets antigos mantêm seus parâmetros e usam o processamento novo. Não compensar alterando o volume geral dos presets.
+
+### 22/12/2026 • codex/lanternrig • monitor estéreo
+
+- Source/DSP/StereoMonitor.h integrado ao AudioEngine. Largura de 0 a 200% antes do limitador, transição de 20 ms e ganho unitário em NAM Reference. GlobalOutputEq salva por perfil. A largura é independente do botão de bypass das bandas de EQ.
+- GlobalEqDialog mostra correlação e perda na soma mono em relação à potência média dos canais. Medição após o limitador, antes do Mono Check. Bandas aproximadas de análise com cortes em 200 Hz e 3 kHz. A escuta mono altera a saída principal inclusive o PA, sem alterar a transmissão CALL. Fecha em estéreo e não persiste.
+- Release atualizado no mesmo LanternRig.exe. CTest 11/11. Testes de DSP em 44,1/48/96 kHz com blocos irregulares. Validar visualmente e em fones antes de usar ao vivo. Próximas tarefas nas filas do início.
 
 Acrescentar em cada entrega data, branch, escopo, arquivos, testes, bloqueios e próxima caixa. Ver o hash exato em git log. Não considerar uma etapa pronta só porque compila.
 

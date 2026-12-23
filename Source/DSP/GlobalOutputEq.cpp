@@ -185,6 +185,7 @@ void GlobalOutputEq::syncActiveProfileFromState(const RigState& state)
     p.lowMidDb    = state.globalEqLowMidDb.load(std::memory_order_relaxed);
     p.highMidDb   = state.globalEqHighMidDb.load(std::memory_order_relaxed);
     p.highShelfDb = state.globalEqHighShelfDb.load(std::memory_order_relaxed);
+    p.stereoWidth = state.stereoWidth.load(std::memory_order_relaxed);
     p.lpfHz       = state.globalEqLpfHz.load(std::memory_order_relaxed);
 }
 
@@ -200,6 +201,7 @@ void GlobalOutputEq::selectProfile(int profileIdx, RigState& state)
     state.globalEqLowMidDb.store(p.lowMidDb, std::memory_order_relaxed);
     state.globalEqHighMidDb.store(p.highMidDb, std::memory_order_relaxed);
     state.globalEqHighShelfDb.store(p.highShelfDb, std::memory_order_relaxed);
+    state.stereoWidth.store(p.stereoWidth, std::memory_order_relaxed);
     state.globalEqLpfHz.store(p.lpfHz, std::memory_order_relaxed);
     saveToDisk(state);
 }
@@ -216,6 +218,7 @@ void GlobalOutputEq::resetProfileToDefault(int profileIdx, RigState& state)
         state.globalEqLowMidDb.store(p.lowMidDb, std::memory_order_relaxed);
         state.globalEqHighMidDb.store(p.highMidDb, std::memory_order_relaxed);
         state.globalEqHighShelfDb.store(p.highShelfDb, std::memory_order_relaxed);
+        state.stereoWidth.store(p.stereoWidth, std::memory_order_relaxed);
         state.globalEqLpfHz.store(p.lpfHz, std::memory_order_relaxed);
     }
     saveToDisk(state);
@@ -306,6 +309,8 @@ void GlobalOutputEq::loadFromDisk(RigState& state)
                     if (o->hasProperty("highMidDb"))   dst.highMidDb   = std::clamp(static_cast<float>(o->getProperty("highMidDb")), -12.0f, 12.0f);
                     if (o->hasProperty("highShelfDb")) dst.highShelfDb = std::clamp(static_cast<float>(o->getProperty("highShelfDb")), -12.0f, 12.0f);
                     if (o->hasProperty("lpfHz"))       dst.lpfHz       = std::clamp(static_cast<float>(o->getProperty("lpfHz")), 5000.0f, 20000.0f);
+                    const auto width = o->getProperty("stereoWidth");
+                    dst.stereoWidth = width.isDouble() || width.isInt() ? std::clamp(float(width), 0.f, 2.f) : 1.f;
                 }
             };
             readProf("phones", profiles[0]);
@@ -324,6 +329,7 @@ void GlobalOutputEq::loadFromDisk(RigState& state)
     state.globalEqLowMidDb.store(p.lowMidDb, std::memory_order_relaxed);
     state.globalEqHighMidDb.store(p.highMidDb, std::memory_order_relaxed);
     state.globalEqHighShelfDb.store(p.highShelfDb, std::memory_order_relaxed);
+    state.stereoWidth.store(p.stereoWidth, std::memory_order_relaxed);
     state.globalEqLpfHz.store(p.lpfHz, std::memory_order_relaxed);
 
     if (settingsFile != juce::File() && !settingsFile.existsAsFile())
@@ -344,6 +350,7 @@ void GlobalOutputEq::saveToDisk(const RigState& state) const
         o->setProperty("highMidDb",   p.highMidDb);
         o->setProperty("highShelfDb", p.highShelfDb);
         o->setProperty("lpfHz",       p.lpfHz);
+        o->setProperty("stereoWidth", p.stereoWidth);
         return juce::var(o);
     };
 
@@ -356,6 +363,7 @@ void GlobalOutputEq::saveToDisk(const RigState& state) const
     activeRef.lowMidDb    = state.globalEqLowMidDb.load(std::memory_order_relaxed);
     activeRef.highMidDb   = state.globalEqHighMidDb.load(std::memory_order_relaxed);
     activeRef.highShelfDb = state.globalEqHighShelfDb.load(std::memory_order_relaxed);
+    activeRef.stereoWidth = state.stereoWidth.load(std::memory_order_relaxed);
     activeRef.lpfHz       = state.globalEqLpfHz.load(std::memory_order_relaxed);
 
     auto* root = new juce::DynamicObject();

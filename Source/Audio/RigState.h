@@ -1,6 +1,8 @@
 #pragma once
 
 #include <algorithm>
+#include "Audio/SignalChainGraph.h"
+#include "Audio/ChainEqSettings.h"
 #include <atomic>
 #include <cstdint>
 #include <string>
@@ -291,6 +293,7 @@ namespace ActiveModuleBit
 
 struct GlobalEqProfileData
 {
+    float stereoWidth { 1.0f };
     float hpfHz       { 40.0f };    // 20 .. 150 Hz
     float lowShelfDb  { 0.0f };     // -12 .. +12 dB @ 100 Hz
     float lowMidDb    { 0.0f };     // -12 .. +12 dB @ 350 Hz (Q=1.0)
@@ -306,6 +309,12 @@ struct GlobalEqProfileData
  * Audio thread reads parameters with std::memory_order_relaxed once per block
  * and feeds pre-allocated juce::SmoothedValue instances.
  */
+struct SceneMorphSettings
+{
+    int forwardMs=0, returnMs=0;
+    bool pedal=false;
+};
+
 struct RigState
 {
     // -------------------------------------------------------------------------
@@ -553,6 +562,7 @@ struct RigState
     std::atomic<float> delayTimeBMs       { 500.0f };  // 20 .. 2000 ms (when SUBDIV B == FREE)
     std::atomic<float> bpm                { 74.0f };   // 40 .. 240 BPM (shared with Tap Tempo)
     std::atomic<float> delayFeedback      { 0.42f };   // 0.0 .. 0.95
+    std::atomic<float> ambientLevel { 1.f };
     std::atomic<float> delayMix           { 0.30f };   // 0.0 .. 1.0
     std::atomic<float> delayMod           { 0.28f };   // 0.0 .. 1.0 stereo chorus / tape modulation (0% = pitch-locked)
     std::atomic<float> delaySpread        { 0.85f };   // 0.0 .. 1.0 stereo width (default 85%)
@@ -625,6 +635,10 @@ struct RigState
     // Section 6D: Global Output EQ (PHONES vs PA/FOH — Preset-Independent!)
     // -------------------------------------------------------------------------
     std::atomic<bool>  globalEqBypass      { false };
+    std::atomic<float> stereoWidth { 1.0f };
+    std::atomic<bool> monoCheck { false }; // local audition only, never saved
+    std::atomic<float> stereoCorrelation { -2.0f }; // -2 = insufficient signal
+    std::atomic<float> monoLossDb[4] { 1.f, 1.f, 1.f, 1.f }; // full, low, mid, high. +1 = silence
     std::atomic<int>   globalEqProfile     { 0 };       // 0 = PHONES, 1 = PA / FOH
     std::atomic<float> globalEqHpfHz       { 40.0f };   // 20 .. 150 Hz
     std::atomic<float> globalEqLowShelfDb  { 0.0f };    // -12 .. +12 dB
@@ -669,6 +683,84 @@ struct RigState
     // -------------------------------------------------------------------------
     // Section 7: Output Stage & Programmable CTRL Macros / Expression
     // -------------------------------------------------------------------------
+    std::atomic<float> presetTrimDb { 0.f };
+    ChainEqControl chainEq;
+    SceneMorphSettings sceneMorph; // message thread only
+    std::atomic<float> morphPedal {-1.f};
+    static constexpr int trimCount = static_cast<int>(ChainNodeType::Count);
+    std::array<std::atomic<float>, trimCount> blockTrimDb {};
+    std::atomic<int> previewBlock { 0 };
+    // Only the message thread owns these handles. DSP retains each instance across routing fades.
+    std::array<std::shared_ptr<RigState>,16> instances {};
+    juce::String instanceAsset;
+    std::atomic<bool> instanceOn {true};
+
+    void enableInstance(ChainNodeType n, bool on)
+    {
+        using N = ChainNodeType;
+        instanceOn = on;
+        switch (n)
+        {
+            case N::Gate: gateEnabled = on; break;
+            case N::Comp: compEnabled = on; break;
+            case N::Pog:
+                pogEnabled = on && fxMode==0;
+                whammyEnabled = on && fxMode==1;
+                octaveEnabled = on && fxMode==2;
+                break;
+            case N::Wah: wahEnabled = on; break;
+            case N::Bb: bbEnabled = on; break;
+            case N::AmpA: ampEnabled = on; break;
+            case N::CabA: cabEnabled = on; break;
+            case N::Mod: modEnabled = on; break;
+            case N::Delay: delayEnabled = on; break;
+            case N::Reverb: reverbEnabled = on; break;
+            case N::Eq: chainEq.enabled = on; break;
+            default: break;
+        }
+    }
+    std::atomic<uint64_t> matchActiveMask { 0 };
+
+    uint64_t activeMatchBlocks(uint64_t placed) const noexcept
+    {
+        using N = ChainNodeType;
+        uint64_t mask = 0;
+        auto add = [&](N n, bool on) { if (on) mask |= 1u << unsigned(n); };
+        add(N::Gate, gateEnabled);
+        add(N::Comp, compEnabled);
+        add(N::Eq, chainEq.enabled);
+        add(N::Pog, pogEnabled || octaveEnabled);
+        add(N::Whammy, whammyEnabled);
+        add(N::Wah, wahEnabled);
+        add(N::Ts8, ts8Enabled);
+        add(N::Bb, bbEnabled);
+        add(N::AmpA, ampEnabled);
+        add(N::AmpB, ampBEnabled);
+        add(N::CabA, cabEnabled && !cabAutoBypassed);
+        add(N::CabB, cabBEnabled && !cabBAutoBypassed);
+        add(N::SoloBoost, soloBoostDb.load() > 0.f);
+        add(N::Mod, modEnabled);
+        add(N::Mod2, mod2Enabled);
+        add(N::Delay, delayEnabled);
+        add(N::Delay2, delay2Enabled);
+        add(N::Reverb, reverbEnabled);
+        add(N::Reverb2, reverb2Enabled);
+        return mask & placed;
+    }
+
+    float sumTrim(uint64_t active, int replace = -1, float proposed = 0.f) const noexcept
+    {
+        float total = replace == 0 ? proposed : presetTrimDb.load();
+        for (int i = 1; i < trimCount; ++i)
+            if (active & (1ull << i))
+                total += replace == i ? proposed : blockTrimDb[i].load(std::memory_order_relaxed);
+        return total;
+    }
+    float outputTrim(uint64_t active, int replace = -1, float proposed = 0.f) const noexcept
+    {
+        return std::clamp(sumTrim(active, replace, proposed), -12.f, 6.f);
+    }
+    std::atomic<float> previewTrimDb { -100.f }; // sentinel, never saved
     std::atomic<float> masterVolumeDb   { -18.0f };  // -60.0 .. +12.0 dB (locked to -18 dB on all patches)
     std::atomic<bool>  ctrlActive[4]    { false, false, false, false }; // CTRL 1..4 live states
     std::atomic<float> expPedalValue    { 0.0f };    // 0.0 .. 1.0 global Expression Pedal source
