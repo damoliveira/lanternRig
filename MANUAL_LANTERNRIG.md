@@ -1,441 +1,360 @@
-# Manual Completo do LanternRig
-
-Guia técnico e prático de **todos os módulos, parâmetros, modos, roteamentos, automações e recursos** do **LanternRig** — rig standalone de guitarra em C++20 / JUCE 8 para Windows 11, otimizado para latência ultrabaixa (ASIO / WASAPI Exclusive @ 48 kHz), Modern Worship, Gospel Groove e Fusion.
-
----
-
-## 1. Visão Geral e Arquitetura de Áudio
-
-### Fluxo de Sinal Completo (Padrão e Modular)
-
-```mermaid
-flowchart LR
-    IN["Entrada Mono (IN 1 / IN 2)"] --> TRIM["Input Trim + DC Block"]
-    TRIM --> TUN["Afinador YIN (Pre-Gate)"]
-    TRIM --> HPF["HPF 80 Hz + Sidechain Limpo"]
-    HPF --> CHAIN["Cadeia Modular Livre (ate 16 Estagios + Multi-Splits Paralelos)"]
-    CHAIN --> MUTE["Tuner Mute Fade (12 ms)"]
-    MUTE --> PAD["+ 12-Key Worship Pad Synth"]
-    PAD --> GEQ["Global Output EQ (Phones / PA-FOH)"]
-    GEQ --> REF["+ Metronomo"]
-    REF --> MASTER["Master Volume -> Sanitizer NaN -> Brickwall Limiter -1.0 dBFS"]
-    MASTER --> OUT["Saida Estereo (ASIO / WASAPI)"]
-    MASTER --> CALL["Call Mode Stream (VB-Cable + Mic IN 1)"]
-```
-
-### Garantias de Tempo Real (Zero Cliques / Zero Travamentos)
-- **Zero alocação de memória, zero mutexes e zero acesso a disco** na thread de áudio (`processBlock`).
-- **True Smart-Sleep (0% CPU):** qualquer módulo em bypass ou removido da cadeia entra em repouso completo (`0% CPU`).
-- **Auto-Sleep de Trails:** em `Delay` e `Reverb`, quando desligados com `Trails ON`, assim que a cauda cai abaixo de `-90 dBFS` por `500 ms`, o tank entra em sleep (`0% CPU`).
-- **Proteção de Saída:** sanitizador bit-exato IEEE-754 de NaN/Inf + **Brickwall Safety Limiter fixo em `-1.0 dBFS`** no final da cadeia.
-- **Prioridade MMCSS `"Pro Audio"` + `THREAD_PRIORITY_TIME_CRITICAL`** + build MSVC **Release AVX2 + LTCG**.
-
----
-
-## 2. Interface Principal (Layout Unificado)
-
-O LanternRig oferece **duas visões sincronizadas** (atalho **`V`** ou botões **`CHAIN` | `BOARD`** no topo):
-
-| Visão | Para que serve |
-| :--- | :--- |
-| **`CHAIN` (Editor Modular + Amp Realista)** | Topo com cadeia visual de pedais e cabos curvos (séries + splits paralelos + drag-and-drop); centro com **cabeçote de estúdio realista** (AC30 / Fender / Marshall / Fusion / NAM) ou gabinete/pedal em destaque com knobs 3D. |
-| **`BOARD` (Pedalboard All-In-One)** | Todos os 13 blocos simultâneos na tela em estilo **High-Bit Pixel Art (Lanterna Verde / HD-2D)** com válvulas animadas, medidores HP e acesso imediato a todos os knobs. |
-
-### Barra Superior (Command Header + Stage Strip)
-- **Esquerda:** Escudo Pixel Art + `LanternRig` + troca `CHAIN` / `BOARD`.
-- **Centro:** Seletor de **Banco** (`01 - Worship`, `02 - Gospel Groove`, etc.), setas `<` / `>`, seletor de **Patch**, **`SAVE`** (`SAVE*` indica alterações não salvas) e **`LIB`** (Gerenciador de Bancos e Patches).
-- **Direita:** Medidores `IN` / `OUT`, LED **`CLIP!`** (clique para limpar), LED **`LIM`** (acende quando o limiter de `-1.0 dBFS` atua), botão **`CPU`** (abre a Telemetria/Qualidade), badge **`LAT`** (latência total = Driver + DSP; passe o mouse para ver o detalhamento) e **`Audio`** (configuração ASIO / WASAPI + botão `Open ASIO Control Panel`).
-- **Segunda Barra (Stage Strip):**
-  - Badge do driver (`ASIO | 64 smp | 48.0 kHz`)
-  - **`PAD: OFF`** (Sintetizador de Worship Pad em 12 tons)
-  - **`Metronome`** (Configurações do metrônomo)
-  - **`PA/FOH` + `EQ`** (Perfil e Console de EQ Global de saída)
-  - **`ASSIGN`** (Matriz de Assign estilo Boss GT-1000)
-  - **`MIDI / +`** (Menu unificado: `MIDI Learn`, `Mapa MIDI CC`, `Phone Wi-Fi Remote :8080`, `Salvar Como`, `Reverter`, `Biblioteca`)
-  - **`CALL`** (Modo Chamada para Discord / Google Meet via VB-Cable)
-  - **`SOLO 0.0 dB`** (indicador do Clean Solo Boost) e **`A` / `A+` / `A++`** (Zoom de fonte para leitura a 1 metro).
-
-### Dock Inferior Unificado (Fixo em `CHAIN` e `BOARD`)
-- **Abas à esquerda (`CENAS` | `CTRL`):**
-  - **`CENAS`:** 8 footswitches quadrados **`A`..`H`** (`F1`–`F8`) com troca sem corte (`0 ms`, preserva caudas de Delay e Reverb). **Clique direito** em qualquer cena abre menu: *Salvar estado atual na cena*, *Renomear/Cor*, *Copiar cena*, *Colar cena*.
-  - **`CTRL`:** mostra **`Q` (CTRL 1)**, **`W` (CTRL 2)**, **`E` (CTRL 3)**, **`R` (CTRL 4)**, **`M` (CLICK)** e **`ASSIGN`**.
-- **Tempo manual** — Clique no número abaixo de `TAP` ou no BPM do metrônomo. Digite de 40 a 240 BPM. `Enter` confirma e `Esc` cancela.
-- **`TAP`** — Clique no círculo para marcar o tempo. Segure por 450 ms para alternar o afinador ou clique com o botão direito para abrir o menu de BPM.
-- **Tile `AFINADOR`:** Clique na nota/agulha = liga/desliga o afinador cromático YIN; mini-pill **`MUTE`** silencia a guitarra ao afinar (mantendo Pads e metrônomo tocando!); mini-pill **`440`** alterna a referência (`440` / `432` / `442 Hz`).
-
----
-
-## 3. Cadeia Modular Livre (`CHAIN` View) e Pool de Efeitos
-
-Na visão **`CHAIN`**, a cadeia não é fixa — você pode **reordenar, adicionar, remover e criar múltiplos splits paralelos** (até **16 estágios**, com crossfade sem clique de 15 ms ao alterar a topologia):
-
-- **Pool pré-alocado (0% CPU quando fora da cadeia):**
-  - `Gate`, `Parallel Comp`, `POG`, `Whammy`, `Wah / Env`
-  - `TS8 / TS9`, `BB Preamp`, `Solo Boost`
-  - **`Amp A` + `Amp B`** (Dual Amp independente!)
-  - **`Cab A` e `Cab B`** (um IR por bloco)
-  - **`Mod 1` + `Mod 2`** (ex.: Chorus em paralelo com Phaser!)
-  - **`Delay 1` + `Delay 2`** (dois delays independentes!)
-  - **`Reverb 1` + `Reverb 2`** (dois reverbs independentes!)
-- **Interações no Canvas Visual:**
-  - **Arrastar bloco** sobre a linha: reordena em série.
-  - **Arrastar bloco acima/abaixo de outro bloco** (`DROP FOR PARALLEL`): cria um split paralelo instantâneo.
-  - **Passar o mouse nos cabos (`+`)**: insere qualquer módulo disponível exatamente naquele ponto.
-  - **Clicar no ponto de junção (Merge Dot)**: abre o **Mixer Paralelo** daquele split específico.
-  - Use **+ Add Block** e **Split** para montar dois caminhos manualmente. **Multi-Split** e **Series** aplicam configurações predefinidas à cadeia.
-
-### Parâmetros do Mixer Paralelo (Merge Junction — por Split)
-| Parâmetro | Faixa | O que faz |
-| :--- | :--- | :--- |
-| **`A/B BLEND`** | `0%` a `100%` | Balanço equal-power entre o trilho superior (A) e o inferior (B). `50%` = mistura igual. |
-| **`TOP PAN`** | `-100%` (L) a `+100%` (R) | Posicionamento estéreo do trilho superior. |
-| **`BOT PAN`** | `-100%` (L) a `+100%` (R) | Posicionamento estéreo do trilho inferior. |
-| **`TOP LVL`** | `-24.0` a `+12.0 dB` | Ganho independente do trilho superior. |
-| **`BOT LVL`** | `-24.0` a `+12.0 dB` | Ganho independente do trilho inferior. |
-| **`Phase Invert Bottom (Ø)`** | `ON / OFF` | Inverte a fase em 180° do trilho inferior para corrigir cancelamento de fase entre amps/efeitos paralelos. |
-
----
-
-## 4. Todos os Módulos DSP e Parâmetros (Detalhado)
-
-### 4.1 Input & Smart Noise Gate (Otimizado para Teyun Q12)
-O detector do Gate (e do Ducking de Delay/Reverb) lê o sinal **limpo da guitarra (Clean DI) logo após o HPF**, antes de drives e amps — assim o gate fecha com precisão mesmo com alto ganho.
-
-| Parâmetro | Opções / Faixa | Padrão | Significado |
-| :--- | :--- | :--- | :--- |
-| **`IN 1` / `IN 2`** | Canal `1` ou `2` | `IN 1` | Seleciona qual entrada mono da interface recebe a guitarra (na Teyun Q12, normalmente `IN 2` Hi-Z). |
-| **`TRIM` (Input Gain)** | `-12.0` a `+24.0 dB` | `0.0 dB` | Compensa nível de captadores fracos (single-coils) ou quentes (humbuckers) antes de toda a cadeia. |
-| **`80HZ` (HPF)** | `ON / OFF` | `ON` | Filtro passa-altas Butterworth de 2ª ordem em 80 Hz; remove graves embolados, ruído de rede e vibração de palco. |
-| **`GATE`** | `ON / OFF` | `ON` | Liga/desliga o Smart Noise Gate (crossfade sem clique). |
-| **`THRESH`** | `-80.0` a `-10.0 dB` | `-52.0 dB` | Limiar abaixo do qual o gate fecha. Mais alto = corta mais ruído (cuidado para não matar o sustain). |
-| **`HOLD`** | `0` a `500 ms` | `60 ms` | Tempo que o gate permanece aberto após o sinal cair abaixo do threshold antes de começar a fechar. |
-| **`RELEASE`** | `10` a `1000 ms` | `160 ms` | Velocidade com que o gate fecha (curto para funk/staccato; mais longo para cleans/worship). |
-| **`GATE GR`** | Medidor `0` a `-80 dB` | — | Mostra em tempo real quantos dB de redução de ruído o gate está aplicando. |
-
----
-
-### 4.2 Multi-Topology Studio & Stompbox Compressor (4 Topologias)
-Compressor paralelo calibrado especificamente para sinal de guitarra (`-36 dBFS` a `-6 dBFS`), com **Sidechain HPF interno em 90 Hz** (evita que a corda Mi grave embole ou bombee o detector), **Auto-Makeup inteligente**, **Soft-Clipper transparente em `-1.0 dBFS`** e **4 topologias analógicas distintas**:
-
-| Topologia (`TYPE`) | Circuito Inspirado | Característica |
-| :--- | :--- | :--- |
-| **`DYNA / OTA`** | Ross / MXR Dyna Comp | Detector OTA rápido (`0.2–28 ms`), release não-linear com bloom de sustain, saturação sutil de harmônicos pares e *snap/squish* clássico. |
-| **`OPTICAL`** | Diamond / LA-2A | Release program-dependent de 2 estágios (recuperação inicial rápida + memória lenta para acordes), soft-knee amplo (`10 dB`) e agudos sedosos. |
-| **`1176 FET`** | Origin Cali76 / Urei 1176 | Ataque ultrarrápido (`0.05–12 ms`), ratio progressivo `4:1 → 8:1 → 12:1 → 20:1 (All-Button)`, presença nos médios (`1.6 kHz`) e saturação Classe-A. |
-| **`VCA STUDIO`** | Keeley Plus / DBX 160 | Detector híbrido RMS + Peak de alta precisão, transparência linear e controle firme de graves. |
-
-| Parâmetro | Faixa | Padrão | Significado |
-| :--- | :--- | :--- | :--- |
-| **`ON`** | `ON / OFF` | `OFF` | Liga/desliga com crossfade sem clique (`0% CPU` em bypass). |
-| **`TYPE`** | `DYNA/OTA` \| `OPTICAL` \| `1176 FET` \| `VCA STUDIO` | `DYNA / OTA` | Seleciona o circuito detector, curva de knee, release e saturação. |
-| **`SUST / COMP`** | `0%` a `100%` | `45%` | Threshold agressivo para guitarra (`-12 dB` a `-44 dB`) + ratio dinâmico por topologia. |
-| **`ATK` (Attack)** | `0.1` a `80.0 ms` | `15.0 ms` | Escalado por topologia: de clamp instantâneo (funk/lead) até estalo percussivo (country). |
-| **`REL` & `AUTO`** | `30` a `800 ms` + `AUTO` | `140 ms` / `ON` | Release manual ou adaptativo dependente do programa (memória LA-2A / bloom OTA). |
-| **`TONE`** | `-6.0` a `+6.0 dB` | `0.0 dB` | EQ Tilt de estúdio (`420 Hz / 1.8 kHz`). |
-| **`BLEND`** | `0%` a `100%` | `65%` | Compressão paralela New York (mantém ataque natural da palheta + sustain pesado por baixo). |
-| **`LVL` (Level)** | `-12.0` a `+18.0 dB` | `0.0 dB` | Volume de saída combinado com Auto-Makeup e soft-clipper em `-1.0 dBFS`. |
-| **`COMP GR`** | Medidor `0` a `-20 dB` | — | Redução de ganho em tempo real (visível na barra do `BOARD` e no cabeçalho do `CHAIN`). |
-
----
-
-### 4.3 POG (Polyphonic Octave Generator — Worship Edition)
-O **Dry** permanece direto. O POG acompanha os harmônicos da guitarra, com janelas maiores para os graves e menores para os agudos. Em 48 kHz, a latência nominal das vozes geradas é de 36 ms nos graves e 20 ms nos agudos. Balanced reduz a quantidade de harmônicos simultâneos.
-
-| Controle | Uso |
-| --- | --- |
-| DRY | Nível da guitarra original. |
-| −2 e −1 | Duas e uma oitavas abaixo. Comece com −2 entre 5 e 10% para reforçar o grave. |
-| +1 e +2 | Uma e duas oitavas acima. |
-| TONE | Ajusta o brilho das oitavas entre 800 e 14000 Hz. |
-| DETUNE | De 0 a 15 cents. Sobe +1 e desce +2 na mesma medida. Use zero para oitavas justas. |
-| SWELL | Ataque de 0 a 800 ms. WET mantém a palhetada do Dry. ALL aplica o envelope também à guitarra original. |
-
-Na Chain, selecione o POG e escolha **12 Strings**, **Oct Bass**, **Organ** ou **Cathedral**. Os botões alteram somente os parâmetros do POG e preservam o bypass. Salve a cena ou o patch para guardar seu ajuste.
-
----
-
-### 4.4 Whammy (Pitch Bend Polifônico + MIDI Expression)
-Com **Smart Heel-Bypass**: mesmo ligado (`ON`), quando o `Treadle` está em **`0%` (`+0.0 ST`)**, o áudio passa direto em **`0.0 ms` / `0% CPU`**. Ao mover o pedal, entra sem clique em `13.3 ms` (Ultra) ou `10.7 ms` (Balanced).
-
-| Parâmetro | Opções / Faixa | Padrão | Significado |
-| :--- | :--- | :--- | :--- |
-| **`ON`** | `ON / OFF` | `OFF` | Liga/desliga com bypass de latência zero. |
-| **Modo** | `+1 Oct` (`+12 st`) \| `+2 Oct` (`+24 st`) \| `-1 Oct` (`-12 st`) \| `+5th` (`+7 st`) \| `Dive Bomb` (`-24 st`) | `+1 Oct` | Intervalo máximo atingido quando o Treadle chega a `100%`. |
-| **`Treadle`** | `0%` a `100%` | `0%` | Posição contínua do pedal (controlável por slider, scroll do mouse, MIDI CC ou Assign Matrix). |
-| **`MIX`** | `0%` a `100%` | `100%` | `100%` = Whammy clássico; `30–50%` = Harmonizer paralelo (ex.: com modo `+5th` ou `+1 Oct`). |
-| **`LEARN` / `CLR`** | CC `0–127` / `NONE` | `CC 11` | Aprendizado direto de pedal de expressão MIDI dedicado ao Whammy. |
-
----
-
-### 4.5 Wah / Auto-Wah Envelope Filter (Pré-Drive)
-Filtro SVF ressonante com saturação analógica de indutor. No modo `Auto-Wah`, o detector lê o **sinal limpo pré-compressor**, preservando a sensibilidade da palhetada mesmo com compressor ligado!
-
-| Parâmetro | Opções / Faixa | Padrão | Significado |
-| :--- | :--- | :--- | :--- |
-| **`ON`** | `ON / OFF` | `OFF` | Liga/desliga o Wah. |
-| **Modo** | `Auto-Wah` \| `Manual Wah` | `Auto-Wah` | `Auto-Wah` abre pela dinâmica da palhetada; `Manual Wah` segue o knob/pedal `Position`. |
-| **`Voice`** | `Cry Classic` \| `Vox Vocal` \| `Funk Envelope` | `Cry Classic` | Curva de ressonância e faixa vocal do indutor. |
-| **`UP` / `DOWN`** *(Auto-Wah)* | `UP` ou `DOWN` | `UP` | `UP` = quack funk clássico (abre para agudos); `DOWN` = varredura synth/vocal invertida. |
-| **`AUTO-ENG`** *(Manual Wah)* | `ON / OFF` | `OFF` | Estilo Helix/Fractal: mover o pedal de expressão acima de `5%` liga o Wah sozinho; estacionar no calcanhar (`< 4%` por `400 ms`) desliga sem clique. |
-| **`POS` (Position)** | `0%` (~320 Hz) a `100%` (~2.2 kHz) | `50%` | Varredura manual calcanhar -> ponta (também animada ao vivo no modo Auto-Wah). |
-| **`SENS`** | `0%` a `100%` | `55%` | Sensibilidade do disparo do Auto-Wah (para captadores baixos ou quentes). |
-| **`Q` (Resonance)** | `0%` a `100%` | `55%` | Largura/pico do filtro (baixo = vocal suave; alto = quack funk agressivo). |
-| **`RNG` (Range)** | `0%` a `100%` | `65%` | Teto máximo de frequência da abertura do filtro. |
-| **`MIX`** | `0%` a `100%` | `85%` | Mistura paralela com o sinal limpo para manter peso nos graves. |
-
----
-
-### 4.6 Pool Unificado `OD` (Overdrive) — `OD 1` e `OD 2` (Oversampling 4x IIR)
-Unifica **`BB Preamp`** e **`TS8`** em uma única categoria **`OD (Overdrive)`** com **2 instâncias independentes (`OD 1` e `OD 2`)** pré-alocadas (`0% CPU` em sleep quando desligadas/fora da cadeia). Cada slot permite escolher o circuito (`TS8` ou `BB`) diretamente no Inspector, e quando adjacentes compartilham um único estágio de oversampling 4x/2x IIR (zero aliasing entre pedais).
-
-- **Cadeia padrão de fábrica:** **`OD 1 (BB)` → `OD 2 (TS8)` → `AMP`** (BB de estágio 1–2 empurrando o TS8 limpo para saturar o amp com foco de médios!).
-
-#### `OD 1` — Modelo Padrão: `BB` (Xotic BB Preamp Voiced)
-| Parâmetro | Faixa | Padrão | Significado |
-| :--- | :--- | :--- | :--- |
-| **`GAIN`** | `0%` a `100%` | `50%` | `0%` = clean boost transparente; `50%` = breakup quente estágio 1–2 sensível ao toque (limpa no volume da guitarra); compensação interna de ganho para não disparar o volume. |
-| **`VOL`** | `0%` a `100%` | `55%` | `50%` = unity real (`0 dB`), `55%` = `+1.2 dB` empurrando suavemente o próximo estágio (`TS8`), até `+12 dB` em `100%`. |
-| **`BASS`** | `-15.0` a `+15.0 dB` | `+0.5 dB` | Shelf ativo Baxandall em ~110 Hz (corpo cheio sem embolar). |
-| **`TREB`** | `-15.0` a `+15.0 dB` | `+1.5 dB` | Shelf ativo Baxandall em ~2.8 kHz (ataque articulado e definição de notas). |
-
-#### `OD 2` — Modelo Padrão: `TS8` (Ibanez TS808 Clean Amp Pusher)
-| Parâmetro | Faixa | Padrão | Significado |
-| :--- | :--- | :--- | :--- |
-| **`DRIVE`** | `0%` a `100%` | `0%` | Em `0%` opera limpo (sem saturação artificial) com HPF suave em `110 Hz` e foco de médios em `720 Hz` (mid-boost autêntico). |
-| **`TONE`** | `0%` a `100%` | `50%` | Varredura autêntica `900 Hz` (`0%`) → `~2225 Hz` (`50%` neutro/definido) → `5500 Hz` (`100%`) + tilt suave `±3 dB`. |
-| **`LEVEL`** | `0%` a `100%` | `100%` | `50%` = unity (`0 dB`), `100%` = `+8.5 dB` de boost musical real de TS808 para empurrar o amplificador/NAM sem estourar o headroom. |
-
----
-
-### 4.7 Seção de Amplificadores — `Amp A` e `Amp B` (Dual Amp Independente)
-Tanto `Amp A` quanto `Amp B` (que dorme em `0% CPU` quando não usado) oferecem **5 modos** com troca sem clique:
-
-| Modo | Descrição / Característica Sonora |
-| :--- | :--- |
-| **`NAM` (Neural Amp Modeler)** | Carrega arquivos reais `.nam` (WaveNet / LSTM / ConvNet / Feather / Standard) da pasta `Models/` ou de qualquer pasta, com carregamento assíncrono em background (zero travamento de áudio) e reamostragem automática caso o `.nam` não seja 48 kHz. |
-| **`AC30` (Vox AC30 Top Boost)** | DSP 4x oversampled com múltiplos estágios valvulados, chime britânico brilhante, edge-of-breakup clássico worship e controle **Tone Cut** (corta agudos no power amp). |
-| **`Fender` (Blackface Deluxe/Twin)** | Clean cristalino com headroom largo, médios levemente cavados, chave **`Bright`** e breakup quente de válvulas 6L6/6V6. |
-| **`Marshall` (Plexi / JTM)** | Crunch britânico encorpado, médios agressivos, power-stage punchy com controle **`Presence`**. |
-| **`Fusion` (Boutique Dumble / ODS)** | Timbre líquido e cantado para gospel fusion e solos; possui chave **`Jazz / Rock`** (voicing do tone stack) e **`PAB` (Preamp Boost, +4.5 dB vocal lift)**. |
-
-#### Controles no Modo `NAM`
-| Parâmetro | Faixa / Opções | Padrão | Significado |
-| :--- | :--- | :--- | :--- |
-| **Seletor `.nam` / `LOAD` / `REF`** | Arquivos `.nam` em `Models/` | — | Escolhe ou carrega qualquer captura `.nam` em background. |
-| **`REFERENCE`** | Ligado ou desligado | Desligado | Compara o preset com uma configuração de referência comum aos dois amps NAM. |
-| **`NAM SETUP`** | Raw, Normalized, Calibrated | Conforme o preset | Mostra a taxa, o tipo de captura, os picos de entrada e saída e a calibração. |
-| **`IN`** | `-18.0` a `+18.0 dB` | `0.0 dB` | Ganho de entrada antes da rede neural (aumentar = mais saturação no `.nam`). |
-| **`OUT`** | `-24.0` a `+24.0 dB` | `0.0 dB` | Volume de saída pós-rede neural. |
-| **`EQ` (Post-NAM 3-Band)** | `ON / OFF` + `BASS`, `MID`, `TREBLE` (`-12` a `+12 dB`) | `OFF` / `0 dB` | Equalizador rápido de 3 bandas pós-NAM para ajustes de palco sem trocar captura. |
-
-#### Comparar o som da captura
-
-Na tela **CHAIN**, selecione um amplificador NAM com uma captura carregada. Comece com o volume de monitoração baixo. Toque a mesma frase alternando **REFERENCE** e compare em volumes percebidos semelhantes.
-
-Com pelo menos um amp NAM ativo, **REFERENCE** suspende o filtro de entrada de 80 Hz e o EQ global, usa cortes de 45 Hz e 12 kHz nos gabinetes ativos e coloca os amps NAM em **Raw** com o pós-EQ desligado. O bloqueador de DC continua ativo. A escolha afeta o preset inteiro, inclusive os caminhos paralelos. Os ganhos manuais, a calibração de entrada, os IRs e os demais efeitos continuam valendo. Desligue **REFERENCE** para recuperar as regulagens anteriores. Salve o preset para lembrar a escolha.
-
-Em **NAM SETUP**, com **REFERENCE** desligado, escolha a saída de cada amp.
-
-- **Raw** mantém o nível da captura antes do ganho manual de saída.
-- **Normalized** usa o loudness informado pelo autor, com alvo de -18 dB e ajuste limitado a ±18 dB.
-- **Calibrated** usa o nível de retorno da captura e a referência da interface. Sem dados suficientes, a saída permanece em **Raw**.
-
-#### Calibrar a entrada
-
-Em **NAM SETUP**, informe em dBu o nível máximo da entrada de instrumento que corresponde a 0 dBFS no ajuste de ganho utilizado. Clique em **APPLY**. Se desconhecer esse valor, mantenha **CAL OFF**. A leitura em dBFS do medidor enquanto você toca é diferente dessa especificação.
-
-A calibração fica salva por driver, dispositivo e canal de entrada, fora dos presets. Confira o valor se mudar o ganho físico, o pad ou o hardware associado ao mesmo driver. **OFF** remove a calibração dessa entrada. A compensação de entrada depende do nível de envio gravado no modelo. Nos pedais NAM com nível de retorno disponível, o sinal volta à referência da interface antes de seguir para o próximo bloco. Cada compensação é limitada a ±36 dB.
-
-#### Controles nos Modos DSP (`AC30` / `Fender` / `Marshall` / `Fusion`)
-| Parâmetro | Faixa | Padrão | Significado |
-| :--- | :--- | :--- | :--- |
-| **`GAIN`** | `0%` a `100%` | `42%` | Drive do pré-amplificador valvulado. |
-| **`BASS` / `MID` / `TREBLE`** | `0%` a `100%` | `52 / 55 / 58%` | Tone stack modelado por circuito específico de cada amplificador (`MID` oculto no AC30 Top Boost, onde o circuito real só tem Bass/Treble/Cut). |
-| **`CUT` / `PRES`** | `0%` a `100%` | `35%` | No `AC30`: **Tone Cut** (mais alto = mais doce/escuro). No `Marshall` e `Fusion`: **Presence** (mais alto = mais ataque/presença no power amp). |
-| **`MASTER`** | `0%` a `100%` | `65%` | Volume e compressão/sag do estágio de potência. |
-| **Chaves especiais** | `Bright` (Fender), `Jazz/Rock` e `PAB` (Fusion) | `ON / Rock / ON` | Voicings autênticos do hardware original. |
-
----
-
-### 4.8 Gabinetes na Chain
-
-Cada bloco usa **um IR** ou a caixa interna 2x12. Na Board você edita o Cab A. Na Chain clique no próprio Cab A ou Cab B para escolher o WAV, ajustar o volume e os cortes. Um arquivo selecionado para B só toca se o bloco B estiver na Chain.
-
-Para combinar dois amps ou dois IRs, use **Split** e coloque os blocos em caminhos separados. Ajuste o balanço, o panorama, o nível e a fase em Merge. Excluir um amp mantém os demais blocos. Patches antigos que misturavam dois IRs dentro de um Cab passam a usar apenas o IR do bloco. Para ouvir o segundo, adicione o Cab B.
-
-**Full Rig** — Quando o NAM ativo declara `gear_type: amp_cab`, o Cab seguinte no mesmo caminho entra em bypass automático. O botão indica FULL RIG ou AUTO. Ao voltar para um modelo só de amp, o ajuste manual de bypass volta a valer. Sem identificação de tipo, nomes com “Full Rig” também são reconhecidos. Para outras capturas sem identificação, desligue o Cab manualmente.
-
-Em uma combinação de Full Rig e amp sem caixa, coloque o Cab **antes do Merge**, no caminho do amp sem caixa. Um Cab comum depois do Merge processa a soma quando apenas uma das duas vias é Full Rig.
-
-| Parâmetro | Faixa | Padrão | Uso |
-| --- | --- | --- | --- |
-| **CAB ON** | ON / OFF | ON | Ativa o bloco selecionado. |
-| **LO CUT** | 20 a 250 Hz | 80 Hz | Corte de graves. |
-| **HI CUT** | 3000 a 18000 Hz | 8500 Hz | Corte de agudos. |
-| **CAB LVL** | −12 a +12 dB | +12 dB | Nível independente por bloco. |
-| **`Full IR`** | `45ms Trim` / `Full` | `45ms Trim` | `45ms Trim` mantém 99,9% do timbre com CPU mínima; `Full` carrega caudas longas de sala do arquivo `.wav`. |
-
----
-
-### 4.9 Clean Solo Boost (Pós-Cab / Pré-Ambiência)
-| Parâmetro | Faixa | Padrão | Significado |
-| :--- | :--- | :--- | :--- |
-| **`SOLO BOOST`** | `0.0` a `+6.0 dB` | `0.0 dB` | Levanta o volume do solo limpo **após o amp/cab** (não altera a distorção, apenas destaca na mix e alimenta Delay/Reverb). Ideal para acionar via **`CTRL 1 (SOLO)`** ou cena de Solo! |
-
----
-
-### 4.10 Stereo Modulation (`Mod 1` e `Mod 2`)
-True Stereo com 5 algoritmos clássicos. Com `Mod 2` na cadeia (`CHAIN`), você pode combinar dois ao mesmo tempo (ex.: Chorus em paralelo com Phaser!).
-
-| Modo | Característica Sonora |
-| :--- | :--- |
-| **`Chorus`** | Chorus estéreo estilo Boss CE-2/Dimension, quente e espaçoso. |
-| **`Harm Trem`** | Tremolo Harmônico com crossover Linkwitz-Riley em 800 Hz (graves e agudos modulam 180° fora de fase — movimento tridimensional estilo Fender Brownface/Strymon Flint). |
-| **`Opt Trem`** | Tremolo Óptico clássico de fotocélula com curva assimétrica suave. |
-| **`MicroPitch`** | Detune estéreo estilo **Eventide H3000** (Esquerda levemente abaixo em cents, Direita levemente acima + micro-spread — engorda solos fusion e cleans sem parecer chorus!). |
-| **`Phaser`** | Phaser estéreo analógico de 4 estágios all-pass com feedback ressonante. |
-
-| Parâmetro | Faixa / Opções | Padrão | Significado |
-| :--- | :--- | :--- | :--- |
-| **`FREE` / `SYNC`** | `Hz` livre ou sincronizado ao `BPM` | `FREE` | No modo `SYNC`, escolhe subdivisão: `1/2`, `1/4`, `1/8`, `.1/8`, `1/16`. |
-| **`RATE`** | `0.15` a `8.00 Hz` | `0.65 Hz` | Velocidade da modulação (no `MicroPitch`, controla o spread estéreo). |
-| **`DEPTH`** | `0%` a `100%` | `55%` | Profundidade da modulação (no `MicroPitch`, controla o detune de `±2` a `±25 cents`). |
-| **`TONE / RES`** | `0%` a `100%` | `60%` | Brilho do sinal wet (ou ressonância/feedback no modo `Phaser`). |
-| **`MIX`** | `0%` a `100%` | `50%` | Mistura entre sinal limpo e modulado. |
-
----
-
-### 4.11 Stereo Delay (`Delay 1` e `Delay 2` — 8 Modelos + Modulação Estéreo `0–100%`)
-Delay estéreo verdadeiro com linhas fracionárias Lagrange de 3ª ordem (até 5 s por canal), LFO estéreo em quadratura ajustável (`MOD 0%` = 100% pitch-locked; `>0%` = movimento estéreo/chorus/tape orgânico), curva de mix estilo Strymon, **Dynamic Ducking** no DI limpo e **8 modelos clássicos**:
-
-| Modo (`TYPE`) | Característica |
-| :--- | :--- |
-| **`Dual Stereo`** *(Padrão)* | Duas linhas estéreo independentes (`A` na Esquerda + `B` na Direita) com padrão assinatura **`1/8` + `2/3`** e largura ajustável via `SPREAD`. |
-| **`Digital`** | Estúdio 2290 transparente e cristalino, com `LO CUT`/`HI CUT` cirúrgicos e chorus estéreo opcional via `MOD`. |
-| **`Analog BBD`** | Estilo BOSS DM-2: escurecimento progressivo (~2.85 kHz), saturação suave e modulação quente BBD via `MOD`. |
-| **`Tape Echo`** | Estilo EP-3 / RE-201: saturação de pré de fita, corte firme em 120 Hz, calor nos médio-agudos e wow+flutter orgânico ajustável via `MOD`. |
-| **`Multi-Head`** | Estilo Binson Echorec: 4 cabeças rítmicas (`0.25x`, `0.50x`, `0.75x`, `1.00x`) panoramizadas em estéreo. |
-| **`Ping-Pong`** | As repetições alternam entre esquerda e direita com um tempo comum. |
-| **`Ducking`** | Delay dinâmico de estúdio com ducking extra-responsivo: sai da frente durante frases rápidas e abre nas pausas. |
-| **`Reverse`** | Eco reverso com janelas Hann em crossfade duplo, sincronizado ao tempo. |
-
-| Parâmetro | Faixa / Opções | Padrão | Significado |
-| :--- | :--- | :--- | :--- |
-| **`TAP SYNC`** | Ligado ou desligado | Por preset | Cada delay pode seguir o BPM global ou usar milissegundos livres. |
-| **`TIME`** | 20–2000 ms | Por preset | Com TAP SYNC desligado, ajuste o tempo livre. Dual Stereo oferece TIME A e TIME B. |
-| **`SUBDIV`** | 16 opções | Por preset | Com TAP SYNC ligado, escolha uma figura rítmica. Dual Stereo oferece SUBDIV A e SUBDIV B. |
-| **`FDBK`** | `0%` a `95%` | `42%` | Quantidade de repetições com proteção anti-runaway. |
-| **`MIX`** | `0%` a `100%` | `30%` | Nível das repetições (`0–50%` = Dry unity; `50–100%` = até Kill-Dry). |
-| **`MOD`** | `0%` a `100%` | `28%` | Modulação estéreo em quadratura (`0%` = 100% pitch-locked; `>0%` = chorus/BBD/wow+flutter musical). |
-| **`SPREAD`** | `0%` a `100%` | `85%` | Largura estéreo entre Linha A (L) e Linha B (R) (`0%` mono centralizado → `100%` estéreo amplo). |
-| **`LO CUT` / `HI CUT`** | `40–600 Hz` / `1500–16000 Hz` | `140 Hz` / `5500 Hz` | Filtros dentro do loop de feedback. |
-| **`DUCK` & `REL`** | `0%–100%` / `50–400 ms` | `0%` / `180 ms` | Dynamic Ducking no DI limpo disponível em todos os 8 modelos. |
-| **`TRAILS`** | `ON / OFF` | `ON` | Preserva o decaimento das caudas ao desligar (`0% CPU` Auto-Sleep após 500 ms abaixo de -90 dBFS). |
-
----
-
-### 4.12 Worship Stereo Reverb (`Reverb 1` e `Reverb 2` — 6 Espaços + Modulação FDN `0–100%`)
-Motor de reverb worship combinando **Tank Mecânico Dual-Spring**, matriz **FDN 8-Canais Walsh-Hadamard** com **8 LFOs independentes em fases espalhadas** (`MOD 0%` = tank estático; `>0%` = profundidade viva estilo BigSky/Lexicon), difusores em cascata, curva Strymon, Dynamic Ducking, Trails Auto-Sleep e **Freeze / Infinite Pad**!
-
-| Modo (`TYPE`) | Característica |
-| :--- | :--- |
-| **`Spring`** | **Tank Mecânico Dual-Spring:** HPF de entrada em `150 Hz` (zero lama na corda Mi), 6 estágios de dispersão allpass por mola para *chirp/boing* autêntico, damping progressivo e controle **`DRIP`** sem ressonância metálica áspera. |
-| **`Cloud`** | Colchão ambiente worship ultra-denso (difusão alta, controle de médio-graves em 135 Hz e agudos sedosos até 20 s). |
-| **`Shimmer`** | Oitava superior (`+12 st`) filtrada em `250 Hz – 5.2 kHz` com saturação suave e controle independente **`SHIM`**. |
-| **`Plate`** | Estilo Lexicon/EMT: difusão metálica rápida e densa, brilho limpo nos transientes e graves controlados (`150 Hz`) para solos e bases definidas. |
-| **`Hall`** | Catedral/sala de concerto ampla (`0.55–10.5 s`) com ótima separação de pre-delay. |
-| **`Room`** | Sala natural e curta de estúdio (`0.22–1.8 s`, HPF `180 Hz`), zero sonoridade encaixotada. |
-
-| Parâmetro | Faixa / Opções | Padrão | Significado |
-| :--- | :--- | :--- | :--- |
-| **`PRE` (Pre-Delay)** | `0` a `250 ms` | `28 ms` | Separa a palhetada seca do início da cauda de ambiência. |
-| **`DECAY`** | `0%` a `100%` | `58%` | Duração da cauda (`0.22 s` até `20 s` em Cloud/Shimmer). |
-| **`TONE`** | `0%` a `100%` | `55%` | Amortecimento de agudos / brilho na cauda. |
-| **`MOD`** | `0%` a `100%` | `35%` | Modulação de 8 fases no FDN tank (vida, largura e movimento orgânico; `0%` = tank estático). |
-| **`DRIP`** *(Spring)* | `0%` a `100%` | `48%` | Intensidade de dispersão e *splash* mecânico do tank de molas. |
-| **`SHIM`** *(Shimmer)* | `0%` a `100%` | `35%` | Quantidade de oitava superior no modo `Shimmer` (`0% CPU` nos demais modos). |
-| **`MIX`** | `0%` a `100%` | `34%` | Curva Strymon (`0–50%` Dry unity; `50–100%` até Kill-Dry). |
-| **`DUCK` & `REL`** | `0%–100%` / `50–400 ms` | `0%` / `180 ms` | Dynamic Ducking das caudas enquanto você toca. |
-| **`FREEZE/PAD`** | `LATCH` ou `HOLD` (`F`) | `OFF` | Congela o acorde em pad infinito com servo RMS estável. |
-| **`TRAILS`** | `ON / OFF` | `ON` | Preserva o decaimento da cauda ao desligar (`0% CPU` Auto-Sleep). |
-
----
-
-## 5. Módulos Globais de Palco & Estúdio (Independentes de Patch)
-
-Estes recursos **não são interrompidos** quando você muda de patch ou liga o Afinador com Mute!
-
-### 5.1 12-Key Worship Pad Synth (`PAD`)
-Sintetizador drone analógico-quente em 12 tonalidades (`C`, `C#`, `D`, `Eb`, `E`, `F`, `F#`, `G`, `Ab`, `A`, `Bb`, `B`) com 8 osciladores por voz (Sub, Raiz L/R detuned, Quinta, Oitava L/R, Shimmer +2 Oct e +1 Oct+5ª) e crossfade suave de `2.5 s` ao trocar de tom.
-- **Parâmetros:** `ON/OFF`, **Tom (`C..B`)**, **`Level`** (`-36` a `0 dB`), **`Tone`** (`250` a `2800 Hz`), **`Shimmer`** (`0%` a `100%`).
-
-### 5.2 Global Output EQ (`PA/FOH` vs. `PHONES`)
-Equalizador de console 5 bandas + HPF + LPF salvo em `global_settings.json` para compensar instantaneamente entre tocar de **Fones** e ligar direto na **Mesa / PA (FOH)** sem mexer em nenhum preset!
-- **Parâmetros (por perfil):** `Bypass`, `HPF` (`20–150 Hz`), `Low Shelf 100 Hz`, `Low Mid 350 Hz`, `High Mid 2.8 kHz`, `High Shelf 7.5 kHz` (todos `±12 dB`), `LPF` (`5–20 kHz`) + curva de resposta desenhada ao vivo.
-
-### 5.3 Metrônomo sincronizado ao BPM (`CLICK` — tecla `M`)
-- **Compassos:** `4/4`, `3/4`, `6/8`, `2/4`.
-- **Subdivisões:** `1/4`, `1/8`, `.1/8`, `1/8T` (tercinas), `1/16`.
-- **Swing %:** `50%` (reto) até `67%` (shuffle/groove gospel-funk).
-- **Timbres:** `Woodblock`, `Digital`, `ShakerHat` + `Accent Beat 1` + `Volume` (`-36` a `0 dB`).
-
-### 5.4 CALL MODE (`CALL` — Discord / Google Meet / Zoom)
-Transmite sua guitarra processada em tempo real para um cabo virtual (ex.: **`CABLE Input (VB-Audio Virtual Cable)`**) via ring-buffer lock-free (`AbstractFifo`) sem travar seu fone:
-- **Troca Inteligente 1-Clique:** ao ligar o `CALL`, salva sua config ASIO/Exclusive e muda a saída principal para `WASAPI Shared` para você ouvir seus amigos no Discord/Meet junto da guitarra; ao desligar o `CALL`, restaura automaticamente seu ASIO de baixíssima latência!
-- **Parâmetros:** `Target Device` (detecta VB-Cable automaticamente), `Auto-Switch Shared`, `Send Level` (`-24` a `+6 dB`), `Call Mute`, **`+ Mic (IN 1)`** (mistura um microfone limpo da Entrada 1 **apenas para a chamada**, sem eco no seu fone!) + `Mic Level` (`-24` a `+12 dB`).
-
-### 5.5 Output Master & Telemetria (`CPU` HUD)
-- **`Master Volume`:** `-60.0` a `+12.0 dB` (travado em **`-18.0 dB`** por padrão em todos os patches para segurança dos ouvidos e headroom na Teyun Q12).
-- **Janela de Telemetria (clique no botão `CPU`):**
-  - **`ULTRA` (4x OS)** vs. **`BALANCED` (2x OS + pitch mais curto e leve)**
-  - **`IR: 45ms Trim`** vs. **`IR: Full Length`**
-  - **`Auto-Protect` (Watchdog Anti-Freeze):** se a CPU passar de `92%` por mais de `1.5 s`, reduz automaticamente oversampling/shimmer para o Windows nunca travar.
-  - **Profiler de pico por estágio** (`Input/Gate`, `Pitch/Mod`, `Drives`, `Amps`, `Cab IR`, `Delay/Reverb`), contagem de `XRuns`, `Worst Block ms / Budget ms`, RAM em MB e matriz de 16 módulos mostrando `ACTIVE` vs `SLEEP (0%)`.
-
----
-
-## 6. Automação Profissional: Bancos, Cenas, Boss Assign Matrix, MIDI e Celular
-
-### 6.1 Hierarquia `Bancos -> Patches -> 8 Cenas`
-- **4 Bancos de Fábrica** (`01 - Worship`, `02 - Gospel Groove`, `03 - Live Setlist`, `04 - User`) + **9 Patches de Fábrica** (incluindo `01 - AC30 Edge of Breakup`, `06 - Gospel Funk Groove`, `07 - Fusion Liquid Lead`, `08 - Stereo Dual Amp Worship`, `09 - Multi-Split Visual Studio`).
-- Cada Patch guarda sua própria topologia modular, seus 4 macros `CTRL`, até 16 regras de `Assign` e **8 Cenas independentes** com troca instantânea `0 ms`.
-
-### 6.2 Boss-Style Assign Matrix (`ASSIGN` — até 16 slots por Patch)
-Permite que **1 único acionamento** altere vários parâmetros ao mesmo tempo (inclusive com faixas invertidas — ex.: ligar `SOLO` aumenta `Solo Boost` para `+3 dB`, liga o `TS8` e **diminui** o `Reverb Mix` de `48%` para `24%`):
-- **Fontes (`Source`):** `CTRL 1..4`, `MIDI CC` direto, `EXP Pedal` (contínuo — 1 pedal de expressão controla múltiplos knobs!), ou **Gatilhos Internos** (`TS8`, `BB`, `POG`, `Whammy`, `Freeze`, `Comp`, `Mod`, `Wah` — ex.: só de ligar o TS8, o Delay muda sozinho para Warm Tape!).
-- **Modos de Disparo:** `Toggle`, `Momentary` (só enquanto segura) ou `Continuous` (mapeia 0–127 entre `Min` e `Max`).
-- **Alvos (`Target`):** praticamente todos os parâmetros booleanos, discretos e contínuos do rig (mais de 70 alvos!).
-
-### 6.3 Protocolo MIDI Completo (`MIDI / +`)
-- **Bank Select (`CC 0` / `CC 32`) + Program Change (`PC 0–127`):** troca instantânea de Banco e Patch por pedaleira MIDI.
-- **Multi-Ação por Footswitch (por CC):** cada botão da sua pedaleira MIDI suporta **Single Tap** (`0 ms` imediato), **Double-Tap** (`200–450 ms`) e **Long-Press** (`400–1200 ms`), além de modo `Toggle` vs. `Switch` e filtro de canal (`Omni` ou `Ch 1–16`).
-- **Global MIDI Learn:** ative em `MIDI / + -> Ativar MIDI Learn`, clique em qualquer knob/pedal destacado na tela e mexa no pedal/botão MIDI.
-
-### 6.4 Controle Remoto Wi-Fi no Celular (`PHONE :8080`)
-- Servidor HTTP embutido na porta `8080` acessível por qualquer celular/tablet na mesma rede Wi-Fi (com QR Code em `MIDI / + -> Phone Wi-Fi Remote`).
-- Controla Bancos, Patches, 8 Cenas, CTRL 1–4, Bypass dos pedais, Metrônomo, Worship Pads, Tap Tempo e sliders de Mix/Treadle/Wah em tempo real.
-
----
-
-## 7. Atalhos de Teclado e Pastas de Arquivos
-
-### Atalhos Globais de Teclado
-| Tecla | Ação |
-| :--- | :--- |
-| **`V`** | Alterna entre visão **`CHAIN`** e visão **`BOARD`** |
-| **`F1` a `F8`** | Troca instantânea das **Cenas A..H** (`0 ms`, com trails) |
-| **`1` a `8`** | Carrega os **Patches 1..8** do banco ativo |
-| **`Q`, `W`, `E`, `R`** | Aciona os macros **`CTRL 1`..`CTRL 4`** |
-| **`Espaço`** | **Tap Tempo** |
-| **`T`** | Liga / desliga o **Afinador** |
-| **`F`** | Liga / desliga **Reverb Freeze / Pad** |
-| **`M`** | Liga / desliga **Metrônomo** |
-| **`Esc`** | Sai do modo **Global MIDI Learn** |
-| **Duplo clique em qualquer knob** | Restaura o valor padrão do parâmetro |
-
-### Pastas de Dados (ao lado do `LanternRig.exe`)
-- `Models/` — Coloque seus arquivos **`.nam`** aqui.
-- `IRs/` — Coloque seus arquivos **`.wav`** de Impulse Response de gabinete aqui.
-- `Library/` e `Presets/` — Bancos e patches `.json`.
-- `assets/amps/` — *(Opcional)* Coloque imagens PNG customizadas (`ac30_head.png`, `fender_head.png`, `marshall_head.png`, `fusion_head.png`, `nam_head.png`) para substituir o visual procedural dos cabeçotes no `CHAIN`.
-- `global_settings.json`, `midi_map.json`, `worshiprig_audio.xml` — Configurações globais salvas automaticamente.
+# LanternRig • Guia do usuário
+
+## Primeiro som
+Leve a guitarra da entrada da interface até os fones. Comece com um som simples para ouvir o que cada ajuste faz.
+
+### Prepare a pasta
+No Windows x64, coloque LanternRig.exe em uma pasta local com permissão de escrita. A compilação Release usa AVX2. Mantenha a estrutura de pastas ao lado do programa. Para atualizar, feche o app, faça um backup e substitua o executável.
+
+### Escolha o dispositivo
+Conecte a guitarra na entrada de instrumento ou Hi-Z. Ligue os fones à interface e reduza o Master. Abra Audio, escolha o driver e selecione o canal em que a guitarra está ligada e o par de saídas que alimenta seus fones.
+
+### Ajuste o ganho
+Toque o acorde mais forte do repertório. Se o medidor de entrada indicar clipping, reduza o ganho físico. Abra o Master aos poucos. Se ouvir o som limpo junto do processado, confira o monitoramento direto da interface.
+
+### Monte uma referência
+Em CHAIN, use um amp AC30 ou Fender com ganho baixo e um gabinete com IR válido. Deixe os efeitos desligados por enquanto. Toque notas graves e acordes abertos, depois salve o timbre com outro nome em MIDI / +.
+
+> Para o primeiro teste, use 48 kHz e 128 amostras se a interface permitir. Se houver estalos, tente 256 amostras antes de acrescentar efeitos.
+
+## Mapa do aplicativo
+Use CHAIN para montar o som e BOARD para tocar. A tecla V alterna as duas visualizações sem carregar outro preset.
+
+### Barra superior
+Escolha banco e preset, confira entrada e saída e encontre os controles globais. LIB abre a biblioteca. SAVE grava a edição. Em MIDI / + ficam a comparação A/B, as ferramentas de volume, as cenas, a ambiência e o controle remoto.
+
+### Editor em CHAIN
+Clique em um bloco para abrir seus parâmetros. A lista MODE troca o modelo dentro da família. Os controles disponíveis mudam com a seleção. Em controles compatíveis, use o botão direito para digitar um valor e o duplo clique para restaurar o padrão.
+
+### Pedaleira e atalhos
+Em BOARD, confira quais efeitos estão ligados antes de começar. Use A, A+ ou A++ para ampliar o texto de palco. Selecione uma cena com F1 a F8 ou dispare um dos quatro controles CTRL com Q, W, E e R.
+
+### O que fica salvo
+O preset guarda a cadeia, os ajustes e as cenas. O perfil de saída e a calibração de entrada têm vida própria. Os cadeados e a captura de Infinite Freeze duram apenas na sessão. Antes de trocar de música, use SAVE para guardar as edições.
+
+> Se uma tecla estiver escrevendo em um campo, confirme ou encerre a edição e clique na área da cadeia antes de usar os atalhos.
+
+## Cadeia e caminhos paralelos
+Em uma ligação em série, cada bloco recebe o resultado do anterior. Em paralelo, duas vias recebem o sinal e se reencontram no mixer.
+
+### Adicione e mova
+Em CHAIN, abra + Add Block, escolha a família e selecione o modelo no editor. Arraste o bloco até a posição desejada. Use o bypass para ouvir a diferença antes de remover qualquer efeito.
+
+### Conte os blocos
+Uma cadeia nova aceita até 16 blocos no total, incluindo as duas vias de cada divisão. Você pode repetir uma família até ocupar as vagas. Cada instância tem parâmetros e bypass próprios. O custo depende dos modelos ligados.
+
+### Ajuste a divisão
+Crie uma divisão na cadeia e coloque um efeito em cada ramo. No ponto de união, ajuste o equilíbrio e o panorama. Comece com as duas vias no centro. Teste a inversão de polaridade do ramo inferior se os graves desaparecerem na soma.
+
+### Escolha a ordem
+Para ouvir ecos que entram na mesma sala, ligue Delay e Reverb em série. Para manter as repetições nítidas, coloque um em cada via. Compare com o mesmo volume e observe se os dois caminhos estão somando sinal direto demais.
+
+> As instâncias adicionais ficam no preset. Ainda há limitações de edição individual dessas vagas por cena e MIDI. Confira os alvos disponíveis antes de programar o show.
+
+## Dinâmica, FX e Wah
+O começo da cadeia define como a palhetada chega ao drive. Acerte essa resposta antes de tentar compensar o timbre com EQ.
+
+### Gate
+Com as cordas abafadas, suba o limiar até conter o ruído. Toque uma nota longa e ouça o final. Se a nota sumir de repente, reduza o limiar ou aumente o tempo de liberação. Refine com o captador mais silencioso.
+
+### Compressor
+Dyna OTA dá ataque de pedal. Optical suaviza a resposta. FET 1176 controla transientes rápidos e VCA Studio ajuda a nivelar a execução. Ajuste a compressão, recupere parte da palhetada com a mistura e compare o volume com o bypass.
+
+### FX • POG, Whammy e Octave
+Escolha POG para empilhar oitavas em acordes, Octave para reforçar uma linha e Whammy para deslocar a afinação com o pedal. No Whammy, selecione oitava acima ou abaixo, duas acima, quinta ou Dive Bomb. Varra Treadle do mínimo ao máximo.
+
+### Wah
+Manual Wah acompanha a posição do controle. Auto-Wah responde à intensidade da guitarra. Experimente as vozes Cry Classic, Vox Vocal e Funk Envelope. Toque fraco e forte para regular a sensibilidade antes de ligar o compressor.
+
+> Para engrossar uma introdução, experimente uma oitava grave discreta antes do drive. Toque também acordes nas cordas graves para conferir a definição.
+
+## Drives e amplificadores
+Separe a quantidade de saturação do volume percebido. Aumentar o sinal antes do amp e elevar o volume depois dele têm efeitos diferentes.
+
+### OD • BB, TS8 e NAM
+Use BB para regular ganho, graves e agudos. Experimente TS8 com pouco drive e mais saída para empurrar o amplificador. Em NAM, carregue uma captura de pedal e confira INPUT, OUTPUT e POST EQ antes de avaliar o som.
+
+### Amp • AC30, Fender, Marshall e Fusion
+Comece com o equalizador centralizado. Compare AC30 e Fender no limite do som limpo. Passe para Marshall ou Fusion ao procurar mais saturação. Ajuste Gain com a força da mão direita e iguale o volume de saída antes de escolher.
+
+### Dois amplificadores
+Em ramos paralelos, teste um amp limpo no caminho superior e outro com drive no inferior. Ouça cada via isolada e depois misture. Com dois gabinetes, confira a soma em mono e use IR ALIGN se necessário.
+
+### Solo Boost
+Depois do gabinete, o boost eleva o nível que chega às ambiências. Antes do amp, pode gerar mais distorção. Para destacar uma frase sem aumentar demais o sinal, comece com um ajuste pequeno e confira a margem de saída.
+
+> Se a guitarra perder definição ao ligar um segundo drive, diminua o ganho do primeiro. Compare uma frase com acordes e outra com notas isoladas.
+
+## Capturas NAM
+Compare capturas com a mesma guitarra e a mesma frase. Se ambas exigirem um gabinete, use o mesmo IR.
+
+### Carregue o arquivo
+Selecione NAM no amp ou OD. Use LOAD para escolher o arquivo .nam ou procure na lista de Models. Confira se o modelo carregou. Uma captura só de amplificador costuma pedir um IR. Se a captura já inclui caixa e microfone, ouça primeiro sem outro gabinete.
+
+### Isole a referência
+Com um amp NAM ativo, alterne REFERENCE. Ele coloca os amps NAM em Raw, desliga o pós-EQ deles, suspende o filtro de entrada de 80 Hz e o EQ global e usa cortes de 45 Hz e 12 kHz nos gabinetes ativos. A mudança alcança as duas vias.
+
+### Escolha a saída em NAM SETUP
+Raw preserva o nível da captura antes do ganho manual. Normalized usa a informação de loudness do modelo. Calibrated depende dos dados de nível fornecidos com a captura. Confira a disponibilidade no painel e compare em volumes próximos.
+
+### Calibre a interface
+Informe o nível máximo em dBu que corresponde a 0 dBFS na entrada e no ganho físico em uso. Clique em APPLY. Se desconhecer essa especificação, mantenha CAL OFF. O pico indicado enquanto você toca não fornece esse valor.
+
+> REFERENCE mantém os ganhos manuais, os IRs e outros efeitos. Desligue esses blocos se quiser avaliar apenas o amp. Revise a calibração ao trocar de canal, ganho ou pad físico.
+
+## Gabinetes e IR ALIGN
+O IR registra o som de uma caixa e a posição do microfone. Dois IRs podem soar bem separados e perder corpo na soma.
+
+### Escolha um IR
+Em Cab, carregue um WAV de resposta de impulso. Toque uma base com o EQ neutro. Ajuste o corte grave para controlar o excesso de peso e o agudo para reduzir aspereza. Salve o arquivo junto da pasta IRs ao transportar o preset.
+
+### Prepare o par
+Coloque Cab A e Cab B em vias opostas da mesma divisão, com um WAV em cada um. Centralize os panoramas, aproxime os níveis e abra IR ALIGN. A análise considera a polaridade manual já selecionada.
+
+### Compare a correção
+Alterne Preview e Original enquanto toca. A análise procura diferenças de até 5 ms em cada direção e pode recusar um par com sinal fraco ou ambíguo. Se a proposta tirar definição, mantenha o original.
+
+### Confirme em mono
+Abra o EQ global e escute com Mono Check. Volte ao estéreo antes de tocar ao vivo. Use Apply para aceitar o alinhamento e SAVE para gravar. Reset Align remove a correção. Reanalise depois de trocar um WAV ou o modo de corte.
+
+> O alinhamento atua nos ramos antes da mistura. Se a via também tem modulação, faça uma segunda comparação com a modulação desligada.
+
+## Equalização e estéreo
+O Studio EQ acompanha o timbre. O equalizador global adapta o conjunto ao sistema de escuta, como fones ou PA.
+
+### Studio EQ
+Em + Add Block, escolha EQ e Studio EQ. Antes do drive, o bloco muda quais frequências saturam primeiro. Depois do gabinete, corrige o timbre pronto. Arraste os pontos ou selecione uma banda e digite o valor.
+
+### Três maneiras de editar
+Low/High Cut limita os extremos. O gráfico oferece dez bandas. O paramétrico permite escolher frequência, ganho e largura Q em seis bandas. Marcadores dourados controlam os cortes. Reset limpa as curvas e os cortes.
+
+### Leia o espectro
+A escala de ganho da curva fica à esquerda, em dB. A leitura do espectro de saída fica à direita, em dBFS. Faça cortes pequenos e confira por ouvido. Um pico no gráfico pode ser apenas a nota que você está tocando.
+
+### Perfil de saída
+Escolha PHONES ou PA/FOH. A largura vai de 0 a 200%, com 100% como referência. O controle continua ativo ao desligar as bandas. Se a correlação cair abaixo de zero e a soma perder corpo, reduza a largura e revise as vias paralelas.
+
+> Mono Check muda a saída principal, inclusive o PA. Use na passagem de som. A transmissão CALL permanece independente e a escuta volta a estéreo ao fechar o painel.
+
+
+## BPM e modulação
+O andamento global pode vir da sua mão ou de um valor digitado. Cada delay e modulação decide se acompanha esse relógio.
+
+### Defina o andamento
+Clique no campo BPM, digite um valor entre 40 e 240 e confirme com Enter. Esc cancela. Para seguir a banda, pressione TAP ou a barra de espaço algumas vezes em pulsos regulares. Ative o metrônomo com M para conferir.
+
+### Escolha entre livre e sincronizado
+Marque a caixa BPM GLOBAL no bloco para usar figuras rítmicas. Desmarque para voltar aos milissegundos no delay ou à velocidade livre na modulação. Se o TAP não alterar um efeito, confira primeiro essa caixa.
+
+### Movimento e largura
+Stereo Chorus cria movimento por pequenas diferenças de afinação. MicroPitch abre o estéreo com desvios discretos. No Phaser, o deslocamento dos filtros produz uma varredura. Comece com Mix baixo e confira o corpo em mono.
+
+### Dois tipos de tremolo
+Optical Trem varia o volume. Harmonic Trem alterna regiões do espectro. Ajuste a profundidade com acordes sustentados. Em modo sincronizado, alterne semínima e colcheia para sentir como o pulso muda sem alterar o BPM.
+
+> Em 120 BPM, uma semínima dura 500 ms. Uma colcheia dura 250 ms e uma colcheia pontuada, 375 ms. Use esses valores para comparar os modos livre e sincronizado.
+
+## Oito delays
+Escolha primeiro o desenho rítmico, depois a textura das repetições. Feedback controla a persistência e Mix define quanto eco entra na mistura.
+
+### Digital e Analog BBD
+Digital mantém o ataque evidente. Use em frases rápidas com poucos retornos. Analog BBD deixa as repetições mais escuras. Para abrir espaço para a nota nova, reduza os agudos dos ecos antes de baixar todo o Mix.
+
+### Tape Echo e Multi Head
+Tape Echo acrescenta a cor da fita. Multi Head cria um padrão de ecos em posições diferentes. Toque notas curtas com pausas, ajuste o tempo e só então aumente o Feedback. Ouça como o desenho ocupa os intervalos.
+
+### Dual Stereo e Ping Pong
+Dual Stereo aceita dois tempos livres ou duas figuras independentes. Teste colcheia pontuada em A e semínima em B. Ping Pong alterna as repetições entre canais. Verifique a largura com os dois lados ligados e depois em mono.
+
+### Ducking e Reverse
+Ducking reduz as repetições durante a execução e as revela nas pausas. Ajuste Release para controlar o retorno. Reverse inverte trechos de áudio e funciona bem com notas espaçadas. Nos modelos diferentes de Dual, a sincronia usa uma figura.
+
+> Para uma base pontuada, comece com Digital, BPM global ligado, colcheia pontuada, Mix em 20% e Feedback em 30%. Toque colcheias retas e deixe os ecos completar a frase.
+
+## Oito reverbs
+Pré-delay separa a palhetada do começo da ambiência. Decay regula a duração. Mix e Ducking determinam o espaço que a cauda ocupa enquanto você toca.
+
+### Tight Room e Spring
+Tight Room aproxima a sensação de uma sala pequena. Use em bases secas. Spring traz o caráter de mola, evidente nas notas curtas. Teste com a guitarra limpa e deixe espaço entre os acordes para ouvir a resposta.
+
+### Plate e Hall
+Plate cria uma cauda densa que ajuda o solo a permanecer presente. Hall sugere um espaço maior. Se o ataque desaparecer, aumente o pré-delay antes de reduzir a duração. Se os acordes se misturarem, diminua o Decay.
+
+### Cloud e Supernova
+Cloud funciona como uma camada contínua atrás da guitarra. Suba a modulação aos poucos e corte o excesso de graves. Supernova produz uma ambiência ampla. Comece com Mix baixo e aumente até a cauda preencher a pausa entre duas frases.
+
+### Shimmer e Codex
+Em Shimmer, combine Pitch A e B, equilibre as vozes com Balance e regule Regen e Colour. Experimente +12 e +19 semitons. Em Codex, trabalhe Bloom, Width e Drift para ajustar crescimento, largura e movimento. Fifth e Sub reforçam intervalos e Low Cut limpa os graves.
+
+> Para comparar Cloud e Codex, use uma cena por modelo com o mesmo acorde e volumes próximos. Julgue tanto o ataque quanto os segundos de silêncio depois da última nota.
+
+## Ambient Engine
+Abra MIDI / + e escolha Ambient Engine. O painel reúne o nível de ambiência da cena, o controle dinâmico e a sustentação de um acorde.
+
+### Ambience • por cena
+Em 100%, os ajustes dos blocos passam integralmente. Desça a macro para reduzir a parte processada dos delays, reverbs e Infinite Freeze. Em zero, o efeito fica inaudível, mas a memória continua. O sinal direto depende do Mix de cada bloco.
+
+### Smart Ducking • por sessão
+Escolha Off ou redução máxima de 6, 12 ou 18 dB. O detector acompanha a guitarra limpa antes do gate, com ataque de 5 ms e recuperação de 220 ms. Em cada efeito ao vivo, prevalece a maior redução entre o controle local e o global.
+
+### Leia os indicadores
+Repeats mostra o maior pico dos ecos e Tail, o das caudas dos reverbs ao vivo, antes da soma das vias. Duck acompanha a redução global. Delay LFO indica a fase do primeiro delay processado. O movimento pode existir mesmo com pouca modulação audível.
+
+### Faça uma transição
+Salve a cena A com Ambience em 30% e a cena B em 100%. Em Scene Morph, ajuste a ida para três segundos. Toque um acorde em A e selecione B. Use o pedal de expressão se quiser controlar o percurso com o pé.
+
+> Em série, o reverb recebe as repetições já ajustadas pela macro. Para uma mudança mais independente entre eco e sala, experimente caminhos paralelos.
+
+## Freeze, PAD e spillover
+O Freeze do reverb sustenta a cauda, o Infinite Freeze captura o áudio da cadeia e o PAD gera uma nota própria.
+
+### F • Freeze do reverb
+Deixe o reverb ativo e toque um acorde. Pressione F para sustentar a cauda do primeiro reverb. No controle do bloco, LATCH alterna o estado a cada clique e HOLD mantém o efeito durante a pressão. Solte antes de mudar a harmonia.
+
+### G • Infinite Freeze
+Espere a palhetada passar e pressione G. O motor repete os últimos 600 ms estéreo com 150 ms de sobreposição. Toque por cima ou mude de preset. O aviso FREEZE [G] indica que a captura continua. Pressione G de novo para liberar.
+
+### PAD • base independente
+Abra PAD e escolha uma das 12 tonalidades. Ajuste Level, Tone e Shimmer. Use para apoiar a introdução ou preencher uma troca de instrumento. Confira o tom da próxima música antes de deixar o PAD ligado.
+
+### Trails • troca de preset
+Ative Trails nos delays e reverbs no fim da cadeia de saída. Até quatro efeitos do último preset podem continuar por até 12 segundos, mantendo o tempo anterior. Um EQ no final interrompe essa seleção. Etapas paralelas entram inteiras ou ficam de fora.
+
+> Com carga de áudio a partir de 70%, o spillover não começa. A partir de 82% ou com a proteção acionada, a cauda em curso termina com uma rampa curta.
+
+## Bancos, presets e cenas
+Organize o repertório por banco. Use um preset para definir a cadeia de uma música e oito cenas para variar o som entre as partes.
+
+### Organize a biblioteca
+Abra LIB e selecione o banco de trabalho. Para editar uma cópia, abra MIDI / + e escolha Salvar Patch Como. Use nomes que indiquem a música e a função. As teclas de 1 a 8 chamam os primeiros presets da lista atual.
+
+### Grave uma cena
+Ajuste os blocos e clique com o botão direito na cena de destino. Escolha Save Current Tone into Scene. Em Rename Scene & Pick Color, dê um nome curto e escolha uma cor. Finalize com SAVE no preset.
+
+### Reaproveite uma parte
+No mesmo menu, use Copy Scene na origem e Paste Copied Scene here no destino. Edite apenas o que muda, como o nível do delay no refrão. Use F1 a F8 para verificar cada parte antes de salvar.
+
+### Recupere conteúdo de fábrica
+Em LIB, Restore missing presets repõe arquivos ausentes sem sobrescrever os que já existem. Os bancos 01 - Worship e 02 - Gospel Groove têm proteção de exclusão por nome. Mantenha cópias externas dos bancos de autoria própria.
+
+> SAVE atualiza a cena ativa. Para preparar outra cena sem perder a anterior, grave a primeira antes de mudar. Reverter o patch descarta as edições ainda não gravadas.
+
+## Scene Morph e cadeados
+O Morph liga duas cenas do mesmo preset. O cadeado permite manter um bloco específico enquanto o restante da configuração muda.
+
+### Transição por tempo
+Abra MIDI / + e escolha Scene Morph. A para H define o tempo ao subir o índice da cena. H para A controla a volta. Ajuste de 0 a 15 segundos por direção. Zero faz a troca imediata. Confirme com Apply e grave com SAVE.
+
+### Transição por expressão
+No mapa MIDI, atribua um CC contínuo a Scene Morph (Expression). Marque Control with expression pedal. Selecione o destino e mova o pedal do calcanhar à ponta. Para concluir, acione de novo a cena de destino. Sem CC mapeado valem os tempos.
+
+### Durante o percurso
+A barra no acionador da cena mostra o progresso. Se você mover um controle manualmente durante a passagem, ele assume o valor editado. Trocar de preset ou acessar o histórico encerra a transição.
+
+### Mantenha um bloco
+Use LOCK no editor ou o menu do botão direito. O bloco conserva os parâmetros e o bypass nas trocas compatíveis. O destino decide o roteamento e o BPM. Se faltar vaga ou houver conflito, o bloqueio fica suspenso. Use UNLOCK ou Unlock all blocks para liberar.
+
+> SAVE grava os parâmetros que você está ouvindo. Os cadeados terminam ao fechar o aplicativo. Ao desbloquear, o som atual permanece até a próxima troca.
+
+## Favoritos e comparação A/B
+Um favorito reaproveita um ajuste de bloco. A comparação A/B mantém duas versões do preset inteiro enquanto você decide qual prefere.
+
+### Copie um ajuste
+Clique com o botão direito no bloco e escolha Copy settings. No destino compatível, use Paste settings. Para guardar o timbre, escolha Save favorite. O menu Favorites aparece quando há itens na família. Use Manage favorites para organizá-los.
+
+### Escolha o padrão
+Set default for new blocks aplica o ajuste ao inserir novos blocos. Load my default recupera o padrão manualmente. Current model default, quando disponível, guarda o ajuste do modelo selecionado. Reset settings restaura os controles do bloco.
+
+### Compare versões
+Abra MIDI / + e procure Edit / Compare. A e B partem do mesmo som. Pressione Ctrl+B para alternar e altere apenas um lado. Copy A to B ou Copy B to A substitui o destino. Restore original recupera a última gravação.
+
+### Volte atrás
+Ctrl+Z desfaz e Ctrl+Y refaz. Cada lado mantém até 32 passos das edições registradas. Para guardar ambos, use SAVE no primeiro, mude de lado e use Salvar Patch Como no segundo. Fechar ou carregar outro preset encerra a comparação.
+
+> Favoritos de amp, OD e gabinete podem depender de arquivos externos. Se o app avisar que um arquivo mudou, confira se a captura ou o IR é realmente o mesmo antes de aplicar.
+
+
+## Volume entre timbres
+Compare usando a mesma guitarra, captador, posição de volume e frase. Evite mudar o Master entre as tomadas.
+
+### Smart Level Match
+Em MIDI / +, abra Smart Level Match. Meça a referência, carregue o preset de destino e repita o mesmo riff na segunda medição. Alterne Preview e Original. Se o ajuste funcionar com a banda, escolha Apply e depois SAVE.
+
+### Interprete a medição
+A estimativa compara energia estéreo ponderada durante três segundos de sinal útil. Variações de entrada acima de 6 dB pedem uma nova tomada. A referência pode ser usada em outros presets da sessão. O resultado é relativo e não equivale a uma medição LUFS.
+
+### Auto Gain Match by Block
+No mesmo menu, escolha o bloco na lista inferior. Desligue-o, espere as caudas terminarem e toque com Measure OFF. Ligue apenas esse bloco e repita com Measure ON. Ouça a prévia, aplique e grave. Reset trim zera o ajuste escolhido.
+
+### Onde o ajuste atua
+O ganho acompanha o estado do bloco e atua na saída conjunta da guitarra, inclusive nas vias paralelas. A soma das compensações com o ajuste do preset fica entre -12 e +6 dB. Depois de trocar a ordem dos efeitos, repita a medição.
+
+> Se o objetivo do Solo Boost é ganhar destaque, nivele a base com ele desligado. Depois ligue o boost e confira a diferença com a banda tocando.
+
+## MIDI e Assign Matrix
+Use MIDI Learn para associar um controle físico a um alvo. A matriz permite que uma única ação mova vários parâmetros do preset.
+
+### Aprenda um comando
+Conecte a controladora, abra MIDI / + e ative MIDI Learn. Clique em um controle destacado e mova o pedal ou pressione o botão MIDI. Saia com Esc. Em Editor de Mapa MIDI CC, confira o número do CC e o canal.
+
+### Programe o acionamento
+Use um toque, toque duplo ou pressão longa quando a função permitir. Para escolher bancos e presets, confira Bank Select por CC 0 e CC 32 e a mensagem Program Change. Teste a primeira posição, pois controladoras podem exibir a numeração começando em 1.
+
+### Crie uma regra
+Abra ASSIGN. Selecione uma fonte como CTRL, MIDI CC, expressão ou um acionamento interno. Escolha Target e os valores mínimo e máximo. Toggle alterna, Momentary acompanha a pressão e Continuous percorre a faixa. Há até 16 regras por preset.
+
+### Monte um botão de solo
+Use CTRL 1 como fonte de duas regras. Na primeira, ligue o Solo Boost. Na segunda, diminua o Mix do reverb com a faixa invertida. Teste a ida e a volta com Q. Grave com SAVE e confira novamente depois de recarregar o preset.
+
+> Se um parâmetro mudar duas vezes por toque, verifique se o mesmo CC está no mapa global e na matriz. Teste uma atribuição por vez.
+
+## Palco, celular e chamada
+Prepare primeiro a monitoração da guitarra. Depois acrescente o metrônomo, o controle remoto ou a transmissão para uma chamada.
+
+### Afinação e clique
+Use T para abrir o afinador e confira o mute antes de afinar no palco. Pressione M para ligar ou desligar o clique. Em Metronome, escolha 4/4, 3/4, 6/8 ou 2/4 e ajuste subdivisão, som e volume. Confira o destino do clique antes de abrir o PA.
+
+### Controle pelo celular
+Conecte computador e celular à mesma rede local de confiança. Em MIDI / +, abra Phone Wi-Fi Remote e leia o QR Code ou digite o endereço exibido no navegador. O computador executa o áudio. Use a tela do celular para controlar a sessão.
+
+### Envie a guitarra com CALL
+Com um cabo virtual instalado, escolha em Target Device o lado de reprodução, como CABLE Input. Na chamada, selecione o lado de gravação, como CABLE Output, como microfone. Mantenha a saída da reunião nos fones para evitar realimentação.
+
+### Ajuste o retorno
+Use Send Level para regular o envio e Call Mute para silenciá-lo. A opção + Mic acrescenta a entrada 1 à chamada. Auto-Switch Shared permite compartilhar o áudio com outros programas. Ao encerrar CALL, confira se o driver e o buffer voltaram ao ajuste esperado.
+
+> Se o telefone não conectar, confira a rede, a porta exibida e a permissão do aplicativo na rede privada. Redes de convidados podem impedir a comunicação entre dispositivos.
+
+## Desempenho e backup
+Teste a música mais pesada do repertório antes da apresentação. Inclua mudanças rápidas de cena e preset durante uma cauda longa.
+
+### Estalos ou atraso
+Observe CPU e o estado da proteção. Experimente Balanced em vez de Ultra e aumente o buffer um passo. Se o atraso ficar grande, teste o driver ASIO da interface e reduza o buffer gradualmente. Verifique a taxa de amostragem após usar CALL.
+
+### Sem áudio ou com som fino
+Confira o canal de entrada, a saída, Master, mute do afinador e os medidores. Se houver sinal, teste um único amp e gabinete. Desligue o monitoramento direto. Se o problema surgir em paralelo, centralize as vias, compare em mono e revise a polaridade.
+
+### Copie a pasta completa
+Feche o aplicativo. Guarde Library, Presets, BlockFavorites, Models e IRs junto dos arquivos de configuração. Inclua global_settings.json, midi_map.json, last_session.json e worshiprig_audio.xml quando existirem. Copie também capturas e IRs usados fora dessas pastas.
+
+### Restaure com conferência
+Abra a cópia em uma pasta gravável. Selecione a interface do computador de destino, confira o canal e teste um preset com NAM e IR. Se faltar um arquivo, carregue o original e salve a referência atualizada. Verifique também os favoritos que usam esse arquivo.
+
+> Antes de atualizar o EXE, guarde uma cópia da pasta que você já testou. O repositório do programa não substitui o backup da sua biblioteca pessoal.
+
+## Atalhos e passagem de som
+Use esta página como referência rápida. Os atalhos funcionam com o foco na janela principal e fora dos campos de texto.
+
+### Navegação e edição
+V alterna CHAIN e BOARD. Ctrl+Z desfaz, Ctrl+Y refaz e Ctrl+B alterna as versões de comparação. Esc encerra MIDI Learn ou cancela a digitação do BPM. Enter confirma o andamento digitado.
+
+### Repertório e macros
+1 a 8 escolhem os oito primeiros presets da lista atual. F1 a F8 chamam as cenas A a H dentro do preset. Q, W, E e R acionam CTRL 1, 2, 3 e 4, respectivamente. Confira o banco atual antes de usar as teclas numéricas.
+
+### Tempo e sustentação
+Espaço marca o TAP. M alterna o metrônomo e T chama o afinador. F sustenta o reverb. G captura ou solta o acorde do Infinite Freeze. Se uma nota continuar após a troca de preset, confira também o estado do PAD.
+
+### Antes da primeira música
+Confira a saída PA ou PHONES, desligue o Mono Check, teste o volume do solo e toque a transição mais exigente. Confirme o andamento, o estado dos cadeados e a cena inicial. Salve as alterações e volte ao primeiro preset do repertório.
+
+> Para ensaiar a troca, sustente um acorde com G, selecione a próxima cena com F2 e solte com G. Ouça o que permanece durante a passagem e ajuste a macro Ambience.

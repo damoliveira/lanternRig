@@ -1,218 +1,107 @@
-<p align="center">
-  <img src="Assets/readme_banner.svg" alt="LanternRig — OA Command Deck Hero Banner" width="100%" />
-</p>
+![LanternRig • Guitarra para Windows. Do primeiro som ao palco](Assets/readme_banner.svg)
 
-<p align="center">
-  <img src="https://img.shields.io/badge/C%2B%2B-20-22C55E?style=for-the-badge&logo=cplusplus&logoColor=06100C" alt="C++20"/>
-  <img src="https://img.shields.io/badge/JUCE-8-34D399?style=for-the-badge&logoColor=06100C" alt="JUCE 8"/>
-  <img src="https://img.shields.io/badge/ASIO%20%2B%20WASAPI-48%20kHz%20%C2%B7%2064%20smp-38BDF8?style=for-the-badge&logoColor=06100C" alt="ASIO + WASAPI"/>
-  <img src="https://img.shields.io/badge/SIMD-AVX2%20%2B%20LTCG-FACC15?style=for-the-badge&logoColor=06100C" alt="AVX2 + LTCG"/>
-  <img src="https://img.shields.io/badge/NAM-Neural%20Amp%20Core-A855F7?style=for-the-badge&logoColor=FFFFFF" alt="NAM Core"/>
-  <img src="https://img.shields.io/badge/DSP%20RT-0%20Alloc%20%C2%B7%200%20XRuns-F97316?style=for-the-badge&logoColor=06100C" alt="Zero Alloc RT"/>
-</p>
+# LanternRig
 
-<p align="center">
-  <a href="LanternRig.exe"><b>⬇ Baixar LanternRig.exe</b></a> &nbsp;·&nbsp;
-  <a href="#-instalação-e-compilação-windows-11"><b>Instalação &amp; Build</b></a> &nbsp;·&nbsp;
-  <a href="#-arquitetura-de-áudio-em-tempo-real"><b>Arquitetura DSP</b></a> &nbsp;·&nbsp;
-  <a href="#-todos-os-módulos-e-efeitos"><b>Módulos &amp; Efeitos</b></a> &nbsp;·&nbsp;
-  <a href="#-palco-estúdio-e-call-mode"><b>Palco &amp; Call Mode</b></a> &nbsp;·&nbsp;
-  <a href="#-automação-boss-assign-matrix-midi-e-celular"><b>MIDI &amp; Celular</b></a> &nbsp;·&nbsp;
-  <a href="#-guia-de-baixa-latência-teyun-q12--asio4all"><b>Guia ASIO4ALL</b></a> &nbsp;·&nbsp;
-  <a href="LanternRig_Manual_Oficial.pdf"><b>Manual PDF (15 págs.)</b></a>
-</p>
+Monte sua pedaleira no Windows, carregue capturas NAM e prepare até **oito cenas por música**. Com o LanternRig aberto, você pode trocar de timbre pelo teclado, por uma controladora MIDI ou pelo navegador do celular.
 
----
+**[Abrir o guia em PDF](LanternRig_Manual_Oficial.pdf)** · [Ler o manual online](MANUAL_LANTERNRIG.md) · [Atalhos](#atalhos) · [Compilar](#compilar-no-windows)
 
-> [!TIP]
-> **Documentação Oficial de Luxo Inclusa no Repositório:**
-> Baixe ou abra o [**Manual Técnico Oficial em PDF (15 páginas em High-Bit Pixel Art)**](LanternRig_Manual_Oficial.pdf) ou consulte a versão Markdown completa em [**MANUAL_LANTERNRIG.md**](MANUAL_LANTERNRIG.md).
+## Comece por aqui
 
----
+1. **Baixe o [LanternRig.exe](https://github.com/damoliveira/lanternRig/raw/refs/heads/main/LanternRig.exe)** e coloque-o em uma pasta com permissão de escrita. A versão Release é para Windows x64 com AVX2. Para atualizar, feche o app e guarde uma cópia da pasta inteira.
+2. **Conecte a guitarra** à entrada de instrumento da interface. Abaixe o Master, abra **Audio** e escolha o driver, a entrada da guitarra e o par de saídas dos fones. Comece com 48 kHz e 128 amostras se a interface permitir.
+3. **Abra LIB** e escolha um preset. Se preferir começar do zero, use **CHAIN → + Add Block** para montar um amp e gabinete. Confira o ganho de entrada tocando forte e suba o Master aos poucos.
+4. **Salve uma cópia** em **MIDI / + → Salvar Patch Como** antes de editar. Use **V** para alternar entre a cadeia e a pedaleira.
 
-## ⚡ O que é o LanternRig?
+> Os arquivos de guitarra, como capturas `.nam` e respostas de impulso `.wav`, são independentes do executável. Para testar sem uma captura NAM, escolha um amp AC30, Fender, Marshall ou Fusion.
 
-O **LanternRig** é um aplicativo **Windows Standalone (x64)** de guitarra escrito do zero em **C++20 / JUCE 8**, projetado para **latência ultrabaixa (`64–128 samples @ 48 kHz`)**, qualidade de estúdio e máxima estabilidade ao vivo — focado em **Modern Worship**, **Gospel Groove** e **Liquid Fusion**.
+## Monte o caminho do som
 
-Ele combina o melhor de dois mundos em uma interface unificada inspirada na estética **Lanterna Verde High-Bit Pixel Art (HD-2D)** com tipografia **astigmatism-safe** (`Atkinson Hyperlegible` + `JetBrains Mono`) legível a 1 metro de distância:
+![Exemplo de cadeia com compressor, amplificador e gabinete em série, delay e reverb em paralelo e mixer na saída](Assets/readme_signal_flow.svg)
 
-- **`CHAIN` (Editor Modular + Amp de Estúdio):** cadeia visual livre com cabos curvos, drag-and-drop para **múltiplos splits paralelos**, **Amp A e B montados manualmente** e **cabeçote de estúdio realista** (AC30 / Fender / Marshall / Fusion / NAM) com knobs 3D.
-- **`BOARD` (Pedalboard All-In-One):** todos os 13 blocos simultâneos na tela com sprites pixel art 16x16, válvulas animadas e medidores estilo RPG.
-- **Dock Inferior Unificado (fixo em `CHAIN` e `BOARD`):** 8 footswitches quadrados (**`CENAS A..H`** `0 ms` com trails ou aba **`CTRL` `Q/W/E/R + CLICK + ASSIGN`**), **`TAP XX BPM`** e **`AFINADOR`** cromático inline com **`MUTE`** e **`440/432/442 Hz`**.
+Cada cadeia nova tem **16 vagas no total**, contando os dois ramos de cada divisão. Repita os efeitos que quiser dentro desse limite. Para ouvir as repetições passando pelo reverb, mova o delay para antes dele na mesma via.
 
----
+| Se você quer… | Experimente | Guia |
+|---|---|---|
+| Controlar ruído, ataque e sustentação | Gate e compressores Dyna OTA, Optical, FET 1176 e VCA Studio | [Dinâmica](MANUAL_LANTERNRIG.md#dinâmica-fx-e-wah) |
+| Criar oitavas e movimentos com o pé | FX com POG, Whammy ou Octave, Wah manual e Auto-Wah | [FX e Wah](MANUAL_LANTERNRIG.md#dinâmica-fx-e-wah) |
+| Montar uma base ou solo | OD com BB, TS8 ou NAM, dois amps em paralelo e Solo Boost | [Drives e amps](MANUAL_LANTERNRIG.md#drives-e-amplificadores) |
+| Comparar uma captura | NAM SETUP, REFERENCE, pós-EQ, IRs e IR ALIGN | [NAM](MANUAL_LANTERNRIG.md#capturas-nam) · [Gabinetes](MANUAL_LANTERNRIG.md#gabinetes-e-ir-align) |
+| Ajustar o som da sala | Studio EQ móvel, espectro, perfis PHONES e PA/FOH, largura, correlação e Mono Check | [EQ e estéreo](MANUAL_LANTERNRIG.md#equalização-e-estéreo) |
+| Dar movimento ao timbre | Stereo Chorus, Harmonic Trem, Optical Trem, MicroPitch e Phaser | [Modulação](MANUAL_LANTERNRIG.md#bpm-e-modulação) |
+| Escolher o padrão de ecos | Dual Stereo, Digital, Analog BBD, Tape Echo, Multi Head, Ping Pong, Ducking e Reverse | [Delays](MANUAL_LANTERNRIG.md#oito-delays) |
+| Desenhar o espaço da guitarra | Tight Room, Spring, Plate, Hall, Cloud, Supernova, Shimmer e Codex | [Reverbs](MANUAL_LANTERNRIG.md#oito-reverbs) |
 
-## 🎛️ Arquitetura de Áudio em Tempo Real
+**Para sincronizar**, digite de 40 a 240 no campo BPM ou marque o tempo com a barra de espaço. Ative **BPM GLOBAL** nos delays e modulações que devem seguir o andamento. Desmarque para voltar ao tempo livre. O Dual Stereo aceita duas figuras independentes.
 
-<p align="center">
-  <img src="Assets/readme_signal_flow.svg" alt="LanternRig — Fluxo de Sinal Completo" width="100%" />
-</p>
+## Experimente uma transição de palco
 
-| Garantia Real-Time | Implementação Técnica |
-| :--- | :--- |
-| **Zero Alocações &amp; Zero Locks** | Nenhum `new`, `malloc`, mutex ou acesso a disco dentro do `processBlock`. Modelos `.nam`, IRs `.wav` e músicas carregam em threads separadas com swap atômico lock-free. |
-| **True Smart-Sleep (`0% CPU`)** | Todo bloco em bypass ou fora da cadeia entra em repouso total. `Delay` e `Reverb` com `Trails ON` dormem automaticamente após `500 ms` abaixo de `-90 dBFS`. |
-| **Zero-Latency Pitch Bypass** | `POG Dry` e `Whammy` estacionado em `0%` (`+0.0 ST`) operam em passagem direta **`0.0 ms` / `0% CPU`**. |
-| **Convolução** | Um IR por bloco de Cab, com corte em 45 ms ou arquivo completo. |
-| **Escudo de Segurança de Ouvidos** | Sanitizador bit-exato IEEE-754 (NaN/Inf/denormais) + **Brickwall Safety Limiter em `-1.0 dBFS`** + Master padrão travado em `-18.0 dB`. |
-| **Prioridade Máxima Windows** | MMCSS `"Pro Audio"` (`avrt.lib`) + `THREAD_PRIORITY_TIME_CRITICAL` + build MSVC **Release `/O2 /arch:AVX2 /GL /LTCG`**. |
+Use um preset com delay e reverb e abra **MIDI / + → Ambient Engine**.
 
----
+| Parte da música | Como preparar |
+|---|---|
+| **A · Verso** | Ajuste Ambience em 30%. Salve a cena com o botão direito e grave o preset com SAVE. |
+| **B · Refrão** | Copie A para B, selecione B e suba Ambience para 100%. Grave com SAVE. |
+| **Passagem** | Em Scene Morph, ajuste a ida para 3 s. Confirme com Apply e use SAVE. Volte para A, toque um acorde e pressione F2. |
+| **Final** | Espere a palhetada passar, pressione G e improvise sobre o acorde sustentado. Pressione G de novo para soltar. |
 
-## 🚀 Instalação e Compilação (Windows 11)
+- **[Ambient Engine](MANUAL_LANTERNRIG.md#ambient-engine)** reúne a macro de ambiência por cena, Smart Ducking, Infinite Freeze e os indicadores de repetições, cauda, redução e LFO.
+- **[Scene Morph](MANUAL_LANTERNRIG.md#scene-morph-e-cadeados)** permite tempos diferentes de ida e volta ou controle por pedal de expressão. Use LOCK para manter um bloco nas trocas compatíveis.
+- **[Spillover](MANUAL_LANTERNRIG.md#freeze-pad-e-spillover)** conserva até quatro efeitos de ambiência no fim da cadeia anterior, por até 12 segundos, com Trails ligado e carga de áudio disponível. Um EQ no fim da cadeia impede o spillover.
 
-### ⚡ Opção A — Instalação Rápida (Baixar `.exe` Pronto, Sem Compilar)
+> Os blocos adicionais são salvos no preset. Confira quais parâmetros aparecem nas cenas e no mapa MIDI antes de programar uma apresentação. O suporte individual às vagas extras ainda é parcial.
 
-O **`LanternRig.exe`** já está disponível diretamente na raiz deste repositório (**100% portátil — não precisa de Visual Studio nem CMake**):
+## Edite, compare e leve para o palco
 
-1. Clique em [**`LanternRig.exe`**](LanternRig.exe) na raiz do repositório e depois em **Download raw file**.
-2. Coloque o `LanternRig.exe` na pasta de sua preferência (ex.: `C:\LanternRig\`) e dê **duplo clique** para abrir!
-3. *(Opcional, recomendado)* Instale [**ASIO4ALL v2**](https://asio4all.org/) para latência mínima (`64–128 smp`) e [**VB-Cable**](https://vb-audio.com/Cable/) se for usar o **Modo Chamada** no Discord/Meet.
-4. *(Se um PC recém-formatado pedir `VCRUNTIME140.dll`)* Instale o [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+| Onde encontrar | O que fazer |
+|---|---|
+| **[LIB e cenas](MANUAL_LANTERNRIG.md#bancos-presets-e-cenas)** | Organize bancos, nomeie e copie cenas ou recupere presets de fábrica ausentes com Restore missing presets. |
+| **[Botão direito no bloco](MANUAL_LANTERNRIG.md#favoritos-e-comparação-ab)** | Copie ajustes, crie favoritos e defina padrões para novos blocos ou modelos compatíveis. |
+| **MIDI / + → Edit / Compare** | Compare A e B com até 32 passos de histórico por lado. SAVE grava o lado ativo. |
+| **[Smart Level Match e Auto Gain Match](MANUAL_LANTERNRIG.md#volume-entre-timbres)** | Compare o volume entre presets ou com um bloco ligado e desligado. Ouça a prévia antes de aplicar. |
+| **[ASSIGN e MIDI / +](MANUAL_LANTERNRIG.md#midi-e-assign-matrix)** | Configure MIDI Learn, trocas de banco e preset, quatro controles CTRL e até 16 regras por preset. |
+| **[PAD, Metronome e afinador](MANUAL_LANTERNRIG.md#freeze-pad-e-spillover)** | Sustente uma base em uma das 12 tonalidades, ensaie com o clique e confira a afinação. |
+| **[Phone Wi-Fi Remote e CALL](MANUAL_LANTERNRIG.md#palco-celular-e-chamada)** | Controle o computador pelo celular na rede local ou envie guitarra e microfone para uma chamada com cabo virtual. |
 
----
+## Atalhos
 
-### 🛠️ Opção B — Compilar do Código-Fonte (C++20 / CMake)
+| Teclas | Ação |
+|---|---|
+| **V** · **T** · **M** | Alternar CHAIN/BOARD · Afinador · Metrônomo |
+| **Espaço** · **F** · **G** | TAP · Freeze do reverb · Infinite Freeze |
+| **1–8** · **F1–F8** | Primeiros oito presets da lista · Cenas A–H do preset atual |
+| **Q / W / E / R** | Acionar CTRL 1 a 4 |
+| **Ctrl+Z** · **Ctrl+Y** · **Ctrl+B** | Desfazer · Refazer · Alternar A/B |
+| **Esc** | Sair de MIDI Learn ou cancelar a edição do BPM |
 
-O projeto usa **CMake `FetchContent`** para baixar e configurar automaticamente **todas as dependências** (JUCE 8, Eigen 3.4, NeuralAmpModelerCore, Signalsmith Stretch e os headers oficiais do Steinberg ASIO SDK — sem precisar baixar nada manualmente!).
+## Cuide da biblioteca
 
-### 1. Pré-requisitos
+Antes de mudar de computador, feche o LanternRig e copie a pasta inteira. Inclua `Library/`, `Presets/`, `BlockFavorites/`, `Models/`, `IRs/`, os arquivos de configuração e os modelos ou IRs que estiverem em outros locais.
 
-| Ferramenta | Versão Mínima | Instalação Rápida (`PowerShell`) |
-| :--- | :--- | :--- |
-| **Windows 11 / 10 (x64)** | CPU com AVX2 | — |
-| **Git** | `2.30+` | `winget install Git.Git` |
-| **CMake** | `3.22+` | `winget install Kitware.CMake` |
-| **Visual Studio 2022** *(Community ou Build Tools)* | Workload **Desenvolvimento para Desktop com C++** | `winget install Microsoft.VisualStudio.2022.BuildTools` |
-| **ASIO4ALL v2** *(opcional, recomendado p/ Teyun Q12)* | `v2.15+` | [asio4all.org](https://asio4all.org/) |
-| **VB-Cable** *(opcional, para Modo Chamada Discord/Meet)* | Virtual Audio Cable | [vb-audio.com/Cable](https://vb-audio.com/Cable/) |
+Se houver **estalos**, experimente Balanced e um buffer maior. Se o som perder corpo em paralelo, confira a polaridade, o alinhamento dos IRs e a soma mono. **Mono Check também afeta o PA**. [Consulte o diagnóstico e o backup](MANUAL_LANTERNRIG.md#desempenho-e-backup).
 
-### 2. Clonar e Compilar em Release (AVX2 + LTCG)
+## Compilar no Windows
 
-Abra o **PowerShell** e execute os comandos abaixo (o primeiro configure baixa JUCE 8 + NAM + Eigen + Signalsmith + ASIO SDK automaticamente):
+Use Git, CMake 3.22 ou mais recente e Visual Studio 2022 com desenvolvimento para desktop em C++ e Windows SDK. A primeira configuração baixa as dependências. Feche o LanternRig para liberar o EXE da raiz.
 
 ```powershell
-# 1. Clone seu repositório privado
 git clone https://github.com/damoliveira/lanternRig.git
 cd lanternRig
-
-# 2. Configure com CMake (Visual Studio 2022 x64)
-cmake -B build -G "Visual Studio 17 2022" -A x64
-
-# 3. Compile em modo Release otimizado (AVX2 + LTCG)
-cmake --build build --config Release --parallel
-```
-
-> [!NOTE]
-> Caso o `cmake` não esteja no seu `PATH` global, você pode usar o CMake que já vem dentro do Visual Studio 2022:
-> `& "C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" --build build --config Release --parallel`
-
-### 3. Executar o LanternRig
-
-No Windows, a compilação Release gera o executável diretamente na raiz do projeto. Feche o LanternRig antes de recompilar. Para abrir a partir da raiz, execute
-
-```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DBUILD_TESTING=ON
+cmake --build build --config Release --target WorshipRig LanternRigTests
+ctest --test-dir build -C Release --output-on-failure
 .\LanternRig.exe
 ```
 
-Na primeira execução, o `LanternRig` cria automaticamente suas pastas de trabalho ao lado do `.exe` (com **importação gerenciada automática**: qualquer `.wav`, `.nam`, música ou preset carregado de fora é copiado com segurança para a pasta correspondente, aparece imediatamente nos dropdowns e é restaurado na reabertura via `last_session.json`, mesmo sem clicar em `SAVE`):
+O alvo interno `WorshipRig` gera `LanternRig.exe`. O projeto usa C++20, JUCE, NeuralAmpModelerCore, Eigen e Signalsmith Stretch. Consulte [CMakeLists.txt](CMakeLists.txt) para as versões e a configuração do ASIO.
 
-| Pasta / Arquivo *(ao lado do `.exe`)* | O que colocar aqui |
-| :--- | :--- |
-| `Models/` | Suas capturas neurais **`.nam`** (importadas automaticamente via `LOAD` ou Drag & Drop; scan recursivo de subpastas). |
-| `IRs/` | Seus Impulse Responses **`.wav`** de gabinete (padrão de fábrica: `TJ 69MARSH412 GRN 121-545.wav`; cópia automática + caminhos relativos portáteis). |
-| `Library/` e `Presets/` | Seus Bancos e Patches `.json` (4 Bancos + 9 Patches de fábrica gerados automaticamente). |
-| `last_session.json` | Restaura automaticamente seu último preset, IRs e NAMs ao reabrir o app. |
-| `assets/amps/` *(opcional)* | PNGs customizados (`ac30_head.png`, `fender_head.png`, `marshall_head.png`, `fusion_head.png`, `nam_head.png`) para personalizar os cabeçotes no `CHAIN`. |
+### Atualizar a documentação
 
----
+Edite [MANUAL_LANTERNRIG.md](MANUAL_LANTERNRIG.md). O [gerador do PDF](tools/gerar_guia.py) usa Python 3, ReportLab e as fontes de `Assets/Fonts/`. Para mudar a ordem ou a quantidade de capítulos, ajuste também o índice e os diagramas no gerador.
 
-## 🎸 Todos os Módulos e Efeitos
+```powershell
+py -m pip install reportlab
+py tools/gerar_guia.py
+```
 
-A cadeia modular suporta até **16 estágios**, reordenação livre, **múltiplos splits paralelos** (cada um com seu próprio Mixer `A/B Blend`, `Top/Bot Pan`, `Top/Bot Level` e `Phase Invert Ø`) e **duas instâncias independentes** de Amp, Cab, Mod, Delay e Reverb:
-
-| Categoria | Módulos Disponíveis | Destaques Técnicos |
-| :--- | :--- | :--- |
-| **Entrada &amp; Dinâmica** | **Input/Gate**, **4-Topology Comp** | Entrada `IN 1/2`, Trim `-12..+24 dB`, HPF `80 Hz`, Gate no DI limpo; **Compressor 4 Topologias** (`DYNA / OTA`, `OPTICAL`, `1176 FET`, `VCA STUDIO`) com `SC HPF 90 Hz`, `REL` + `AUTO`, `Tone`, `Blend` paralelo, soft-clipper `-1.0 dBFS` e medidor `COMP GR` até `-20 dB`. |
-| **Pitch Polifônico** | **POG**, **Whammy** | **POG** com quatro oitavas, Detune ajustável, Dry direto e Swell; Whammy 5 modos com **Smart Heel-Bypass `0.0 ms`** em `0%`. |
-| **Expressão &amp; Overdrive** | **Wah / Auto-Wah**, **`OD 1` &amp; `OD 2`** | Auto-Wah (pré-Comp) + Manual Wah (`Auto-Engage` Helix); **Pool unificado `OD` (Overdrive)** com 2 instâncias independentes (`TS8` ou `BB` em cada slot), cadeia padrão **`OD 1 (BB: 50%/55%/+0.5/+1.5 dB)` → `OD 2 (TS8: 0%/50%/100%)` → `AMP`** em oversampling 4x IIR. |
-| **Dual Amp Engine** | **`Amp A`** &amp; **`Amp B`** (Independentes) | **`NAM`** (WaveNet/LSTM/Feather com auto-resample, `Normalize` e EQ 3 bandas) + 4 amps DSP 4x: **`AC30 Top Boost`**, **`Fender Blackface`**, **`Marshall Plexi`** e **`Boutique Fusion ODS`** (`Jazz/Rock` + `PAB`). |
-| **Gabinetes e Boost** | **Cab A**, **Cab B**, **Solo Boost** | Cada Cab tem um IR, bypass, filtros e nível independentes. A Chain controla o paralelo. |
-| **Modulação Estéreo** | **`Mod 1`** &amp; **`Mod 2`** | 5 modos True Stereo: **`Chorus`**, **`Harmonic Trem`** (Linkwitz-Riley 800 Hz), **`Optical Trem`**, **`H3000 MicroPitch Detune`** e **`Phaser 4-Stage`** + `BPM Sync`. |
-| **Ambiência Estéreo** | **`Delay 1/2`** &amp; **`Reverb 1/2`** | **Stereo Delay (8 Modelos + Modulação `0–100%`):** `Dual Stereo` (padrão **`1/8 + 2/3`**), `Digital`, `Analog BBD`, `Tape Echo`, `Multi-Head`, `Ping-Pong`, `Ducking`, `Reverse` + `TAP SYNC` ou tempo livre em ms (A/B no Dual Stereo) + LFO estéreo em quadratura (`0%` = 100% pitch-locked). **Worship Reverb (6 Espaços + Modulação `0–100%`):** `Spring` (tank mecânico com `DRIP`), `Cloud`, `Shimmer`, `Plate`, `Hall`, `Room`, FDN 8 fases, `Pre-Delay 0–250 ms`, `Ducking`, `Freeze/Pad` e `Trails Auto-Sleep`. |
-
-<details>
-<summary><b>📖 Expandir Resumo Rápido de Parâmetros por Módulo</b></summary>
-
-- **Input / Gate:** `IN 1/2`, `TRIM (-12..+24 dB)`, `80HZ HPF`, `THRESH (-80..-10 dB)`, `HOLD (0..500 ms)`, `RELEASE (10..1000 ms)`.
-- **4-Topology Comp:** `TYPE (DYNA/OTA, OPTICAL, 1176 FET, VCA STUDIO)`, `SUST (0..100%)`, `ATK (0.1..80 ms)`, `REL (30..800 ms)`, `AUTO REL`, `TONE (-6..+6 dB)`, `BLEND (0..100%)`, `LVL (-12..+18 dB)`, `COMP GR (0..-20 dB)`.
-- **POG** — DRY, −2, −1, +1, +2, TONE, DETUNE (0–15 cents), SWELL (0–800 ms) e WET / ALL. A Chain oferece 12 Strings, Oct Bass, Organ e Cathedral.
-- **Whammy:** Modos `+1 Oct`, `+2 Oct`, `-1 Oct`, `+5th`, `Dive Bomb`; `Treadle (0..100%)`, `MIX (0..100%)`, `MIDI Learn`.
-- **Wah / Env:** `Auto-Wah` / `Manual Wah`; Voices `Cry Classic`, `Vox Vocal`, `Funk Envelope`; `UP/DOWN`, `AUTO-ENG`, `POS`, `SENS`, `Q`, `RNG`, `MIX`.
-- **OD Pool (`OD 1` &amp; `OD 2`):** Cada slot escolhe **`BB`** (padrão `OD 1`: `GAIN 50%`, `VOL 55%`, `BASS +0.5 dB`, `TREB +1.5 dB`) ou **`TS8`** (padrão `OD 2`: `DRIVE 0%`, `TONE 50%`, `LEVEL 100%`), padrão `OD 1 (BB) -> OD 2 (TS8) -> AMP`.
-- **Amps (`A` &amp; `B`):** Modo `NAM` (`IN ±18 dB`, `OUT ±24 dB`, `NORM`, `EQ 3-Band ±12 dB`) ou DSP (`GAIN`, `BASS`, `MID`, `TREBLE`, `CUT/PRES`, `MASTER`, `Bright`, `Jazz/Rock`, `PAB`).
-- **Cab A / Cab B** — Um IR por bloco na Chain. Para duas caixas, monte dois caminhos com Split. NAM marcado como `amp_cab` coloca o Cab seguinte em bypass automático no mesmo caminho.
-- **Mod (`1` &amp; `2`):** `FREE / SYNC (1/2..1/16)`, `RATE (0.15..8 Hz)`, `DEPTH`, `TONE/RES`, `MIX`.
-- **Delay (`1` &amp; `2`):** 8 modos (`Dual Stereo`, `Digital`, `Analog BBD`, `Tape Echo`, `Multi-Head`, `Ping-Pong`, `Ducking`, `Reverse`), `TAP SYNC` com 16 opções de subdivisão ou tempo livre de 20 a 2000 ms (A/B no Dual Stereo), `BPM (40..240)`, `FDBK (0..95%)`, `MIX`, `MOD (0..100%, 0% = pitch-locked)`, `SPREAD (0..100%)`, `LO CUT (40..600 Hz)`, `HI CUT (1.5..16 kHz)`, `DUCK`, `REL (50..400 ms)`, `TRAILS`.
-- **Reverb (`1` &amp; `2`):** 6 modos (`Spring`, `Cloud`, `Shimmer`, `Plate`, `Hall`, `Room`), `PRE (0..250 ms)`, `DECAY`, `TONE`, `MOD (0..100%, 0% = tank estático)`, `DRIP (Spring)`, `SHIM (Shimmer)`, `MIX`, `DUCK`, `REL`, `FREEZE (LATCH/MOM)`, `TRAILS`.
-
-Para todas as tabelas detalhadas e receitas de timbres, consulte o [**Manual PDF Oficial**](LanternRig_Manual_Oficial.pdf).
-
-</details>
-
----
-
-## 🎤 Palco, Estúdio e Call Mode
-
-Todos os recursos globais abaixo são **independentes de Patch** e sobrevivem à troca de presets e ao **Tuner Mute**:
-
-- **🎹 12-Key Worship Pad Synth (`PAD`):** Drone analógico quente em 12 tons (`C` a `B`), 8 osciladores Chebyshev por voz e crossfade suave de `2.5 s` ao mudar de tonalidade.
-- **🎚️ Global Output EQ (`PA/FOH` vs. `PHONES`):** Console paramétrico 5 bandas + HPF/LPF salvo em `global_settings.json` para alternar em 1 clique entre fones e PA de igreja.
-- **Metrônomo sincronizado (`M`):** `4/4`, `3/4`, `6/8`, `2/4`, subdivisões até `1/16`, **`Swing 50–67%`** (gospel-funk) e 3 timbres (`Woodblock`, `Digital`, `ShakerHat`).
-- **🎧 CALL MODE (`CALL` — Discord / Google Meet / Zoom):**
-  - Envia cópia estéreo lock-free (`AbstractFifo` + limiter `-1.0 dBFS`) para **`CABLE Input (VB-Cable)`**.
-  - **Auto-Switch Inteligente:** salva seu ASIO e muda temporariamente para `WASAPI Shared` para você ouvir seus amigos + guitarra no fone da Teyun Q12; ao desligar `CALL`, restaura seu ASIO automaticamente!
-  - **`+ Mic (IN 1)` opcional:** soma voz limpa da Entrada 1 **somente para a chamada** (zero eco no seu fone!).
-
----
-
-## 🎛️ Automação: Boss Assign Matrix, MIDI e Celular
-
-- **4 Bancos → Patches → 8 Cenas Gapless (`0 ms`):** 9 patches de fábrica prontos (`AC30 Edge`, `Cloud Swells`, `Shimmer Pad`, `Fender + POG`, `Marshall Arena`, `Gospel Funk`, `Fusion Liquid Lead`, `Stereo Dual Amp`, `Multi-Split Studio`).
-- **Boss-Style Assign Matrix (`16 Slots/Patch`):** 1 clique em **`CTRL 1..4`**, `MIDI CC`, `EXP Pedal` ou gatilho interno (ex.: ligar o `TS8`) altera vários parâmetros simultaneamente — inclusive com **faixas invertidas** (ex.: subir `Solo Boost +3 dB` enquanto baixa `Reverb Mix 48% -> 24%`).
-- **MIDI Multi-Ação (`midi_map.json`):** `Bank Select (CC 0/32) + PC`, **Single Tap (`0 ms`) + Double-Tap + Long-Press** no mesmo botão MIDI e **Global MIDI Learn** visual.
-- **📱 Phone Wi-Fi Remote (`:8080`):** servidor web embutido com QR Code em `MIDI / + -> Phone Wi-Fi Remote` para controlar todo o rig pelo navegador do celular no pedestal!
-
----
-
-## ⚙️ Guia de Baixa Latência (Teyun Q12 + ASIO4ALL)
-
-Nos testes ao vivo em **Windows 11 + Ryzen 7 + Teyun Q12 (`64 samples @ 48 kHz`)**:
-- **Cena padrão (`AC30 + BB + Cab + Delay + Reverb`):** `CPU 3.1%` · pior bloco `0.38 ms / 1.33 ms` · **`0 XRuns`** · `DSP = 0.0 ms` · `RAM ~154 MB`.
-- **Todos os pedais ligados juntos:** `CPU 7.7%` · pior bloco `0.28 ms / 1.33 ms` · **`0 XRuns`** · `DSP = 0.0 ms`.
-
-> [!IMPORTANT]
-> **Para derrubar a latência do driver ASIO4ALL de `~16 ms` para `~6–8 ms`:**
-> 1. Clique em **`Audio`** → selecione **`ASIO`** → **`ASIO4ALL v2`** → **`48000 Hz`** → **`64`** ou **`128 samples`**.
-> 2. Clique em **`Open ASIO Control Panel`** → clique na **Chave Inglesa (Advanced)** no canto inferior direito do ASIO4ALL.
-> 3. Reduza **`Buffer Offset`** de `10 ms` (padrão oculto do ASIO4ALL) para **`2–4 ms`** e mantenha **`Kernel Buffers = 2`**.
-> 4. Em **`CPU` (Telemetria)**, mantenha **`IR: 45ms Trim`** ativado (e use **`BALANCED`** se quiser pitch ativo ainda mais rápido: Whammy `10.7 ms`, POG com menos harmônicos simultâneos e mesma janela de análise).
-
----
-
-## ⌨️ Atalhos de Teclado
-
-| Tecla | Ação | Tecla | Ação |
-| :---: | :--- | :---: | :--- |
-| **`V`** | Alternar **`CHAIN` ↔ `BOARD`** | **`F`** | **Reverb Freeze / Pad** |
-| **`F1`–`F8`** | **8 Cenas Gapless (`A`..`H`, `0 ms`)** |  |  |
-| **`1`–`8`** | Carregar **Patches 1..8** do banco | **`M`** | **Metrônomo** |
-| **`Q` `W` `E` `R`** | Macros **`CTRL 1`..`CTRL 4`** | **`Esc`** | Sair do **MIDI Learn** |
-| **`Espaço`** | **Tap Tempo** global | **`2x Clique`** | Resetar qualquer knob ao padrão |
-| **`T`** | Liga / desliga **Afinador** | **Clique Direito** | Menu de Cena / Menu rápido de BPM |
-
----
-
-<p align="center">
-  <img src="Assets/readme_footer.svg" alt="LanternRig — OA Sector 2814 Footer" width="100%" />
-</p>
+[![LanternRig • Voltar ao guia do usuário](Assets/readme_footer.svg)](LanternRig_Manual_Oficial.pdf)
