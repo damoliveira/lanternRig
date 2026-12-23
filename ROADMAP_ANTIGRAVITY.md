@@ -20,7 +20,7 @@ Abra este arquivo primeiro. A divisão abaixo tem prioridade sobre a numeração
 
 1. Monitor estéreo, largura independente por perfil e análise de compatibilidade mono por bandas. Validar no PA e em fones.
 2. Validar a escuta de IR ALIGN em uma cadeia paralela e conferir Preview, Original, Cancel e Reset Align com guitarra. Validar também os dois modos de compensação de volume.
-3. Depois, morphing de cenas e spillover. Reservar mudanças de DSP, grafo, modelos NAM, persistência e migração para esta fila.
+3. Depois, spillover. Reservar mudanças de DSP, grafo, modelos NAM, persistência e migração para esta fila.
 
 ## Ponto de retomada
 
@@ -104,7 +104,7 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 ### 6 • Apresentação ao vivo e transições
 
 - [ ] Setlist com música, ordem, tom, BPM, referência estável ao preset, cenas, pad, observações e partes. Tela de apresentação com música atual/próxima, navegação MIDI e teclado. Tratar preset ausente e reordenação.
-- [ ] Morphing entre cenas com tempos de ida e volta, footswitch e expressão. Interpolar valores contínuos em escala musical. Transição segura de seletores discretos. Testar reversão no meio do percurso.
+- [x] Scene Morph com tempos de ida e volta, footswitch e expressão. Frequências e tempos positivos em escala logarítmica, seletores com histerese e teste de reversão no meio do percurso.
 - [x] Smart Level Match entre presets, com prévia e confirmação.
 - [x] Auto Gain Match por bloco. Comparar a saída da cadeia com o bloco desligado e ligado para preservar a saturação dos efeitos posteriores.
 - [ ] Smart Ducking compartilhado de delay e reverb com envelope da DI. Freeze/Infinite independente com captura de acorde, sinal novo livre e rampas de entrada e saída.
@@ -122,6 +122,14 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 - [ ] Antigravity — após definição dos controles, revisar nomes, unidades, dicas e tamanhos do editor. Escrever guia com exemplos de ajustes e conferir a navegação.
 
 ## Diário de continuidade
+
+### Scene Morph
+
+Na branch codex/lanternrig, abrir MIDI / + → Scene Morph ou clicar com o botão direito em uma cena. Os dois tempos de 0 a 15 segundos valem para todas as cenas do preset. A → H vale para um índice maior e H → A para um menor. Apply atualiza o patch em edição. SAVE grava a configuração. Os presets antigos usam zero nos dois sentidos.
+
+Mapear um CC contínuo para Scene Morph (Expression) e marcar Control with expression pedal. Selecionar a cena de destino e mover o pedal. O mínimo corresponde ao som de partida e o máximo ao destino. Repetir o acionamento da cena para concluir. Sem CC mapeado, o app usa os tempos definidos. A barra no footswitch indica o andamento. A troca de preset e o histórico cancelam o percurso.
+
+Source/Audio/SceneMorph.h atualiza os parâmetros das cenas a 50 Hz pelo relógio da interface, com suavização dos processadores de áudio. Os controles que recebem edição externa durante o percurso cedem ao usuário. Os cadeados são consultados ao iniciar cada troca. Não inclui instâncias extras ainda sem parâmetros de cena. Para Antigravity, validar a posição do painel, a leitura em telas menores e a escuta com pedal físico. Próxima etapa prevista para spillover.
 
 ### Cadeado de blocos na sessão
 

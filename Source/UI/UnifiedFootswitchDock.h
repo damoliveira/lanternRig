@@ -40,6 +40,7 @@ public:
         juce::String name;
         juce::Colour accent { PixelPalette::textGold };
         bool         active { false };
+        float morphProgress { -1.f };
     };
 
     struct CtrlTileData
@@ -381,8 +382,19 @@ private:
             const juce::String name = has ? scenes[static_cast<size_t>(i)].name : juce::String(kFallback[i]);
             const bool active       = has ? scenes[static_cast<size_t>(i)].active : (i == 0);
             const auto accent       = has ? scenes[static_cast<size_t>(i)].accent : juce::Colour(0xFFD6B580);
-            drawFootswitchCard(g, tileBounds[static_cast<size_t>(i)], kLetters[i], name, {},
+            const float progress = has ? scenes[static_cast<size_t>(i)].morphProgress : -1.f;
+            auto tile=tileBounds[static_cast<size_t>(i)];
+            drawFootswitchCard(g, tile, kLetters[i], name,
+                               progress>=0 ? juce::String(juce::roundToInt(progress*100))+"%" : juce::String(),
                                active, hoveredTile == i, accent);
+            if (progress>=0)
+            {
+                auto track=tile.reduced(6,3).removeFromBottom(3).toFloat();
+                g.setColour(accent.withAlpha(.20f));
+                g.fillRoundedRectangle(track,1.5f);
+                g.setColour(accent);
+                g.fillRoundedRectangle(track.withWidth(track.getWidth()*progress),1.5f);
+            }
         }
     }
 

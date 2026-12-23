@@ -371,9 +371,9 @@ public:
             }
         return skipped;
     }
-    void applyScene(const SceneSnapshot& scene,RigState& state,const ChainTopology& graph) const
+    SceneSnapshot resolveScene(const SceneSnapshot& scene,const RigState& state,const ChainTopology& graph) const
     {
-        if (!any()) { SceneSnapshot::applyToStateGapless(scene,state); return; }
+        if (!any()) return scene;
         auto next=scene;
         const auto live=SceneSnapshot::captureFromState(state,scene.name,scene.color);
         for (int i=1;i<int(N::Extra);++i)
@@ -382,7 +382,11 @@ public:
                 copyControls(N(i),next,live);
                 if (N(i)==N::Pog && !graph.contains(N::Whammy)) copyControls(N::Whammy,next,live);
             }
-        SceneSnapshot::applyToStateGapless(next,state);
+        return next;
+    }
+    void applyScene(const SceneSnapshot& scene,RigState& state,const ChainTopology& graph) const
+    {
+        SceneSnapshot::applyToStateGapless(resolveScene(scene,state,graph),state);
     }
 };
 }

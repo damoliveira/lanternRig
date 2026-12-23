@@ -2333,6 +2333,7 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.masterVolumeDb   = kLockedMasterVolumeDb;
     p.presetTrimDb = s.presetTrimDb.load();
     p.chainEq = s.chainEq.load();
+    p.sceneMorph = s.sceneMorph;
     for (int i=0; i<16; ++i)
     {
         auto id = ChainNodeType(int(ChainNodeType::Extra)+i);
@@ -2617,6 +2618,8 @@ void PresetManager::applyToState(const PresetData& p,
 
     s.previewTrimDb.store(-100.f);
     s.chainEq.store(p.chainEq);
+    s.sceneMorph=p.sceneMorph;
+    s.morphPedal=-1.f;
     for (int i = 1; i < RigState::trimCount; ++i)
         s.blockTrimDb[i].store(std::clamp(p.blockTrimDb[i], -12.f, 6.f));
     s.presetTrimDb.store(std::clamp(p.presetTrimDb, -12.f, 6.f));
@@ -2872,6 +2875,9 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("masterVolumeDb",    p.masterVolumeDb);
     obj->setProperty("presetTrimDb", p.presetTrimDb);
     obj->setProperty("chainEq", p.chainEq.encode());
+    obj->setProperty("sceneForwardMs",p.sceneMorph.forwardMs);
+    obj->setProperty("sceneReturnMs",p.sceneMorph.returnMs);
+    obj->setProperty("scenePedal",p.sceneMorph.pedal);
     for (int i=0;i<16;++i)
         if (!p.instances[i].isVoid()) obj->setProperty("extra"+juce::String(i),p.instances[i]);
     auto* trims = new juce::DynamicObject();
@@ -3143,6 +3149,9 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     out.presetTrimDb = std::clamp(getF("presetTrimDb", 0.f), -12.f, 6.f);
     out.blockTrimDb.fill(0.f);
     out.chainEq = ChainEqSettings::decode(obj->getProperty("chainEq"));
+    out.sceneMorph.forwardMs=std::clamp(getI("sceneForwardMs",0),0,15000);
+    out.sceneMorph.returnMs=std::clamp(getI("sceneReturnMs",0),0,15000);
+    out.sceneMorph.pedal=getB("scenePedal",false);
     for (int i=0;i<16;++i) out.instances[i]=obj->getProperty("extra"+juce::String(i));
     if (auto* trims = obj->getProperty("blockTrimDb").getDynamicObject())
         for (int i = 1; i < RigState::trimCount; ++i)

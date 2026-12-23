@@ -4,6 +4,7 @@
 #include "UI/AudioSettingsDialog.h"
 #include "UI/CallModeDialog.h"
 #include "UI/GlobalEqDialog.h"
+#include "UI/SceneMorphPanel.h"
 #include "UI/MidiMapDialog.h"
 #include "UI/PhoneRemoteDialog.h"
 #include "UI/StudioSuiteDialog.h"
@@ -1017,6 +1018,7 @@ MainComponent::MainComponent()
         m.addItem(PatchHistory::restore,"Restore original",history.dirty());
         if (blockLocks.any()) m.addItem(9,"Unlock all blocks");
         m.addSectionHeader("Patch / Biblioteca");
+        m.addItem(10,"Scene Morph...");
         m.addItem(7, "Smart Level Match...");
         m.addItem(8, "Auto Gain Match by Block...");
         m.addItem(4, "Salvar Patch Como...");
@@ -1027,6 +1029,7 @@ MainComponent::MainComponent()
             [this](int chosen)
             {
                 if (chosen >= PatchHistory::undo && chosen <= PatchHistory::restore) performHistory(chosen);
+                else if (chosen==10) openSceneMorph(getLocalArea(&stageMenuButton,stageMenuButton.getLocalBounds()));
                 else if (chosen==9)
                 {
                     blockLocks.clear();
@@ -2167,7 +2170,8 @@ MainComponent::MainComponent()
         for (int i = 0; i < SceneSnapshot::kNumScenes; ++i)
         {
             const auto& sc = workingPatch.scenes[static_cast<size_t>(i)];
-            out.push_back({ sc.name, AssignManager::getCtrlColour(sc.color), i == currentSceneIndex });
+            out.push_back({ sc.name, AssignManager::getCtrlColour(sc.color), i == currentSceneIndex,
+                            i==currentSceneIndex && morph.active() ? morph.progress() : -1.f });
         }
         return out;
     };
@@ -2682,6 +2686,9 @@ void MainComponent::loadPresetByIndex(int index, const PresetData* revision)
     currentBankIndex   = presetManager->getActiveBankIndex();
     currentPresetIndex = index;
     const juce::ScopedValueSetter<bool> guard(restoringRevision,true);
+    ++patchGeneration;
+    morph.stop();
+    morphUiDue=0;
     if (codexInstance)
     {
         codexPanel.reset();
@@ -2905,23 +2912,51 @@ void MainComponent::stepBank(int delta)
     selectBankByIndex(next);
 }
 
+void MainComponent::openSceneMorph(juce::Rectangle<int> anchor)
+{
+    auto panel=std::make_unique<SceneMorphPanel>(rigState.sceneMorph,
+        audioEngine.getMidiController().getCcForTarget(MidiTarget::SceneMorph),
+        [safe=juce::Component::SafePointer<MainComponent>(this),generation=patchGeneration](SceneMorphSettings settings)
+        {
+            if (!safe || safe->patchGeneration!=generation) return;
+            safe->rigState.sceneMorph=settings;
+            if (safe->morph.active()) safe->selectSceneByIndex(safe->currentSceneIndex);
+            safe->markPatchDirty();
+        });
+    juce::CallOutBox::launchAsynchronously(std::move(panel),anchor,this);
+}
+
+void MainComponent::refreshMorphControls()
+{
+    syncUiFromRigState();
+    if (chainEditorView && chainEditorView->isVisible()) chainEditorView->refreshFromGraph();
+    morphUiDue=0;
+}
+
 void MainComponent::selectSceneByIndex(int sceneIdx)
 {
     if (sceneIdx < 0 || sceneIdx >= SceneSnapshot::kNumScenes)
         return;
     workingPatch.ensureDefaultScenesPopulated();
+    const int previous=currentSceneIndex;
     currentSceneIndex = sceneIdx;
     workingPatch.activeSceneIndex = sceneIdx;
 
-    // 0 ms GAPLESS Scene Recall: NEVER reloads .nam/.wav, NEVER clears Delay/Reverb trails!
-    blockLocks.applyScene(workingPatch.scenes[static_cast<size_t>(sceneIdx)],rigState,
-                          audioEngine.getSignalChainGraph().getCurrentTopology());
+    const auto settings=rigState.sceneMorph;
+    const bool mapped=audioEngine.getMidiController().getCcForTarget(MidiTarget::SceneMorph)>=0;
+    const bool manual=settings.pedal && mapped && previous!=sceneIdx;
+    const int ms=sceneIdx==previous ? 0 : sceneIdx>previous ? settings.forwardMs : settings.returnMs;
+    if (settings.pedal && !mapped)
+        showAssetStatusToast("Scene Morph CC not mapped. Using scene times.",true);
+    rigState.morphPedal.store(-1.f);
+    auto target=blockLocks.resolveScene(workingPatch.scenes[static_cast<size_t>(sceneIdx)],rigState,
+                                       audioEngine.getSignalChainGraph().getCurrentTopology());
+    morph.start(rigState,std::move(target),juce::Time::getMillisecondCounterHiRes(),ms,manual);
+    morphUiDue=0;
     if (levelMatchWindow) levelMatchWindow->invalidateTake(true);
     refreshSceneBarVisuals();
     pushPresetListToRemote();
-    syncUiFromRigState();
-    if (chainEditorView != nullptr)
-        chainEditorView->syncInspectorValues();
+    if (!morph.active()) refreshMorphControls();
 }
 
 void MainComponent::stepScene(int delta)
@@ -2955,11 +2990,16 @@ void MainComponent::showSceneContextMenu(int sceneIdx)
     menu.addSeparator();
     menu.addItem(3, "Copy Scene " + juce::String(sceneIdx + 1));
     menu.addItem(4, "Paste Copied Scene here", presetManager->hasClipboardScene());
+    menu.addSeparator();
+    menu.addItem(5,"Scene Morph...");
 
-    menu.showMenuAsync(juce::PopupMenu::Options(), [this, sceneIdx](int id)
+    menu.showMenuAsync(juce::PopupMenu::Options(), [this, sceneIdx,point=getMouseXYRelative()](int id)
     {
+        if (id==5) { openSceneMorph({point.x,point.y,1,1}); return; }
         if (id == 1)
         {
+            morph.stop();
+            morphUiDue=0;
             const auto& oldSc = workingPatch.scenes[static_cast<size_t>(sceneIdx)];
             workingPatch.scenes[static_cast<size_t>(sceneIdx)] =
                 SceneSnapshot::captureFromState(rigState, oldSc.name, oldSc.color);
@@ -4450,6 +4490,18 @@ void MainComponent::timerCallback()
     const int sceneStep = midiMgr.consumePendingSceneStep();
     if (sceneStep != 0)
         stepScene(sceneStep);
+
+    if (morph.active() || morphUiDue>0)
+    {
+        const double now=juce::Time::getMillisecondCounterHiRes();
+        if (morph.tick(rigState,now,rigState.morphPedal.exchange(-1.f)))
+        {
+            if (footswitchDock) footswitchDock->repaint();
+            morphUiDue=morph.active() ? now+150 : now;
+        }
+        if (morphUiDue>0 && now>=morphUiDue && !juce::ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown())
+            refreshMorphControls();
+    }
 
     const int tapHits = midiMgr.consumePendingTapTempo();
     for (int t = 0; t < tapHits; ++t)

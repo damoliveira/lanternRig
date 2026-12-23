@@ -8,6 +8,8 @@
 #include "Audio/ExtraProcessor.h"
 #include "Audio/PatchHistory.h"
 #include "Audio/BlockLocks.h"
+#include "Audio/SceneMorph.h"
+#include "Audio/MidiControllerManager.h"
 #include "DSP/PitchSection.h"
 #include "DSP/CabSection.h"
 #include "DSP/AmpSection.h"
@@ -897,6 +899,77 @@ void topology()
 
 void transitions()
 {
+    {
+        RigState live;
+        live.ampGain=.1f;
+        live.modRateHz=.5f;
+        live.reverbEnabled=false;
+        live.reverbMix=.7f;
+        live.delayEnabled=true;
+        live.delayMode=1;
+        live.delayMix=.35f;
+        live.codex.bloom=.2f;
+        const auto source=SceneSnapshot::captureFromState(live,"A",CtrlColor::Gold);
+        auto target=source;
+        target.ampGain=.9f;
+        target.modRateHz=8.f;
+        target.reverbEnabled=true;
+        target.reverbMix=.6f;
+        target.delayMode=2;
+        target.codex.bloom=.8f;
+        SceneMorph morph;
+        morph.start(live,target,0,1000,false);
+        morph.tick(live,500);
+        check(std::abs(live.ampGain-.5f)<.0001f && std::abs(live.modRateHz-2.f)<.001f
+              && live.reverbEnabled && live.reverbMix==.3f && live.delayMix==0
+              && std::abs(live.codex.bloom-.5f)<.001f,"halfway curve, wet fade and logarithmic rate");
+        morph.start(live,source,500,200,false);
+        check(std::abs(live.ampGain-.5f)<.0001f,"no jump on reversal");
+        morph.tick(live,600);
+        check(std::abs(live.ampGain-.3f)<.0001f,"return from current sound");
+        live.ampGain=.77f;
+        morph.tick(live,710);
+        check(!morph.active() && live.ampGain==.77f && !live.reverbEnabled,"manual takeover");
+        morph.start(live,source,800,0,false);
+        check(!morph.active() && live.ampGain==.1f,"instant legacy scene");
+        morph.start(live,target,900,0,true);
+        check(!morph.tick(live,1000) && live.ampGain==.1f,"pedal waits");
+        morph.tick(live,1010,1);
+        check(live.ampGain==.9f && live.delayMode==2,"pedal toe");
+        morph.tick(live,1020,.5f);
+        check(live.delayMode==2,"selector hysteresis");
+        morph.tick(live,1030,0);
+        check(live.ampGain==.1f && live.delayMode==1,"pedal heel");
+        BlockLocks locks;
+        PresetData patch;
+        locks.toggle(ChainNodeType::AmpA,patch);
+        morph.start(live,locks.resolveScene(target,live,patch.chainTopology),0,500,false);
+        morph.tick(live,600);
+        check(live.ampGain==.1f && live.modRateHz==8.f && !morph.active(),"morph keeps locked amp");
+        live.sceneMorph={1200,350,true};
+        AssignManager manager;
+        const auto data=PresetManager::toJsonVar(PresetManager::captureFromState("Morph",live,manager,{},{}));
+        PresetData read;
+        check(PresetManager::fromJsonVar(data,read) && read.sceneMorph.forwardMs==1200
+              && read.sceneMorph.returnMs==350 && read.sceneMorph.pedal,"morph patch settings");
+        for (auto key:{"sceneForwardMs","sceneReturnMs","scenePedal"})
+            data.getDynamicObject()->removeProperty(key);
+        check(PresetManager::fromJsonVar(data,read) && !read.sceneMorph.forwardMs
+              && !read.sceneMorph.returnMs && !read.sceneMorph.pedal,"old presets recall instantly");
+        MidiControllerManager midi;
+        midi.setMapping(74,MidiTarget::SceneMorph);
+        midi.setMapping(75,MidiTarget::Scene3);
+        midi.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(1,75,127),live,nullptr);
+        check(midi.consumePendingSceneRecall()==2 && midi.getCcForTarget(MidiTarget::SceneMorph)==74
+              && midi.getCcForTarget(MidiTarget::WhammyTreadle)==11,"scene footswitch and expression mapping");
+        morph.start(live,source,0,0,true);
+        for (int value : {0,32,64,127,91,0})
+        {
+            midi.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(1,74,value),live,nullptr);
+            morph.tick(live,0,live.morphPedal.exchange(-1.f));
+            check(std::abs(morph.progress()-value/127.f)<.0001f,"MIDI scene morph travel");
+        }
+    }
     for (double rate : { 44100.0, 48000.0, 96000.0 })
     {
         SignalChainGraph graph;

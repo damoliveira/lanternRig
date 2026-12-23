@@ -309,6 +309,12 @@ struct GlobalEqProfileData
  * Audio thread reads parameters with std::memory_order_relaxed once per block
  * and feeds pre-allocated juce::SmoothedValue instances.
  */
+struct SceneMorphSettings
+{
+    int forwardMs=0, returnMs=0;
+    bool pedal=false;
+};
+
 struct RigState
 {
     // -------------------------------------------------------------------------
@@ -678,6 +684,8 @@ struct RigState
     // -------------------------------------------------------------------------
     std::atomic<float> presetTrimDb { 0.f };
     ChainEqControl chainEq;
+    SceneMorphSettings sceneMorph; // message thread only
+    std::atomic<float> morphPedal {-1.f};
     static constexpr int trimCount = static_cast<int>(ChainNodeType::Count);
     std::array<std::atomic<float>, trimCount> blockTrimDb {};
     std::atomic<int> previewBlock { 0 };

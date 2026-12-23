@@ -10,6 +10,7 @@
 #include "Audio/RigState.h"
 #include "Audio/PatchHistory.h"
 #include "Audio/BlockLocks.h"
+#include "Audio/SceneMorph.h"
 #include "Network/WebRemoteServer.h"
 #include "UI/AmpFaceplateComponent.h"
 #include "UI/ChainEditorView.h"
@@ -299,6 +300,8 @@ private:
     void selectBankByIndex(int bankIdx);
     void stepBank(int delta);
     void selectSceneByIndex(int sceneIdx);
+    void openSceneMorph(juce::Rectangle<int> anchor);
+    void refreshMorphControls();
     void stepScene(int delta);
     void refreshSceneBarVisuals();
     void showSceneContextMenu(int sceneIdx);
@@ -351,6 +354,9 @@ private:
     PresetData                       workingPatch;
     PatchHistory history;
     BlockLocks blockLocks;
+    SceneMorph morph;
+    unsigned patchGeneration=0;
+    double morphUiDue=0;
     bool historyPending = false, restoringRevision = false;
     std::unique_ptr<ChainEditorView>       chainEditorView;
     std::unique_ptr<UnifiedFootswitchDock> footswitchDock;
