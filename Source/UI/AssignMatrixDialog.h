@@ -149,7 +149,7 @@ public:
 
         restoreFactoryButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF1A292E));
         restoreFactoryButton.setColour(juce::TextButton::textColourOffId, PixelPalette::textGold);
-        restoreFactoryButton.setTooltip("Restore the 5 Factory Worship Presets (including default Boss Assigns)");
+        restoreFactoryButton.setTooltip("Restore missing factory presets in 01 - Worship & 02 - Gospel Groove without overwriting edited files.");
         restoreFactoryButton.onClick = [this]
         {
             if (onRestoreFactory)
@@ -656,7 +656,7 @@ private:
 
     juce::TextButton addButton            { "+ ADD (0/16)" };
     juce::TextButton quickSoloButton      { "+ QUICK SOLO COMBO" };
-    juce::TextButton restoreFactoryButton { "RESTORE FACTORY" };
+    juce::TextButton restoreFactoryButton { "RESTORE MISSING" };
 };
 
 } // namespace worship

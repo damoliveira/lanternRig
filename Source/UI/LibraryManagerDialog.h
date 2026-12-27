@@ -387,10 +387,16 @@ private:
     {
         const auto& banks = presetManager.getBanks();
         if (selectedBankIdx < 0 || selectedBankIdx >= static_cast<int>(banks.size())) return;
-        promptText("RENAME BANK", "Enter new Bank name:", banks[static_cast<size_t>(selectedBankIdx)].name, [this](const juce::String& name)
+        if (presetManager.isFactoryBank(selectedBankIdx))
         {
-            if (presetManager.renameBank(selectedBankIdx, name))
-                notifyChanged("Renamed Bank to: " + name);
+            statusLabel.setText("Factory banks are protected. Use Duplicate to create a custom copy.", juce::dontSendNotification);
+            return;
+        }
+        juce::Component::SafePointer<LibraryManagerDialog> safe(this);
+        promptText("RENAME BANK", "Enter new Bank name:", banks[static_cast<size_t>(selectedBankIdx)].name, [safe](const juce::String& name)
+        {
+            if (safe != nullptr && safe->presetManager.renameBank(safe->selectedBankIdx, name))
+                safe->notifyChanged("Renamed Bank to: " + name);
         });
     }
 
@@ -413,8 +419,13 @@ private:
     void updateBankActions()
     {
         const bool locked = presetManager.isFactoryBank(selectedBankIdx);
+        renameBankBtn.setEnabled(!locked);
+        renameBankBtn.setTooltip(locked ? "Factory banks are protected. Use Duplicate to create an editable copy."
+                                        : "Rename the selected Bank folder");
         delBankBtn.setEnabled(!locked && presetManager.getNumBanks() > 1);
         delBankBtn.setButtonText(locked ? "Protected" : "Delete");
+        delBankBtn.setTooltip(locked ? "Factory banks (01 - Worship, 02 - Gospel Groove) cannot be deleted."
+                                     : "Move the selected Bank and its presets to the Recycle Bin");
     }
 
     void restoreMissing()

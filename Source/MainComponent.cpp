@@ -2522,9 +2522,12 @@ void MainComponent::openAssignMatrixDialog()
         },
         [this]
         {
-            presetManager->restoreFactoryPresets();
+            presetManager->restoreMissingPresets(PresetManager::FactoryBank::Worship);
+            presetManager->restoreMissingPresets(PresetManager::FactoryBank::Gospel);
+            refreshBankList();
             refreshPresetList();
-            loadPresetByIndex(0);
+            if (chainEditorView != nullptr)
+                chainEditorView->refreshFromGraph();
         });
 }
 

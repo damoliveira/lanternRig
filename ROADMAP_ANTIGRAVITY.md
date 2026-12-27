@@ -123,6 +123,13 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 
 ## Diário de continuidade
 
+### 27/12/2026 • gemini/lanternrig • proteção de bancos ao renomear e Restore Missing seguro no Assign
+
+- Escopo: item 3 da fila Antigravity / caixa aberta da Fase 1 — bloqueado o renomeio de bancos protegidos (`01 - Worship`, `02 - Gospel Groove`) em `LibraryManagerDialog.h` com tooltips explicativos e `SafePointer`; substituído o comando destrutivo `RESTORE FACTORY` do `AssignMatrixDialog.h` / `MainComponent.cpp` por `RESTORE MISSING` (usa `restoreMissingPresets` sem sobrescrever presets editados).
+- Arquivos: `Source/UI/LibraryManagerDialog.h`, `Source/UI/AssignMatrixDialog.h`, `Source/MainComponent.cpp`, `ROADMAP_ANTIGRAVITY.md` e `LanternRig.exe`.
+- Testes: Build Release (`WorshipRig` + `LanternRigTests`), **CTest Release 11/11** e `git diff --check`.
+- Próximo passo: validação visual em escala normal e ampliada (`A / A+ / A++`) e avançar para a próxima entrega de UI (indicadores de alteração/MIDI/cenas ou medidores por bloco).
+
 ### 27/12/2026 • gemini/lanternrig • busca no menu de inserção, Ctrl+C/V e editor numérico
 
 - Escopo: itens 1, 2 e parte do item 3 da fila Antigravity — busca em tempo real no menu `+ Add Block` / Split (por nome, categoria e modelo, com setas/Enter/Esc, contagem `X / 16` e janela pequena), atalhos `Ctrl+C` / `Ctrl+V` no bloco selecionado na `CHAIN` (reutilizando `BlockSettings`, validação de família/assets e bloqueio em `TextEditor`/diálogos modais), conversão inversa `customDisplayToRaw` no editor numérico de botão direito (`MIX` do `Supernova`) e atualização dos novos atalhos no `MANUAL_LANTERNRIG.md`.
