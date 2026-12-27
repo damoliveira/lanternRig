@@ -99,7 +99,7 @@ static constexpr ParamMeta kParamTable[] = {
     { RigParamId::DelayTrails,        "DelayTrails",        "Delay",  "Delay Trails",     ParamValueKind::Bool,         0.0f,   1.0f,  "",    0 },
 
     { RigParamId::ReverbEnabled,      "ReverbEnabled",      "Reverb", "Reverb Bypass",    ParamValueKind::Bool,         0.0f,   1.0f,  "",    0 },
-    { RigParamId::ReverbMode,         "ReverbMode",         "Reverb", "Reverb Type",      ParamValueKind::Discrete,     0.0f,   7.0f,  "",    0 },
+    { RigParamId::ReverbMode,         "ReverbMode",         "Reverb", "Reverb Type",      ParamValueKind::Discrete,     0.0f,   float(lastReverbMode),  "",    0 },
     { RigParamId::ReverbDecay,        "ReverbDecay",        "Reverb", "Reverb Decay",     ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
     { RigParamId::ReverbTone,         "ReverbTone",         "Reverb", "Reverb Tone",      ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
     { RigParamId::ReverbMod,          "ReverbDrip",         "Reverb", "Spring Drip",      ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
@@ -443,7 +443,7 @@ juce::StringArray AssignManager::getDiscreteOptions(RigParamId id)
         case RigParamId::ModSync:        return { "Free Hz", "BPM Sync" };
         case RigParamId::DelayMode:      return { "Dual Stereo", "Digital", "Analog BBD", "Tape Echo", "Multi-Head", "Ping-Pong", "Ducking", "Reverse" };
         case RigParamId::DelaySubdiv:    return { "FREE (ms)", "1/1", "1/2.", "1/2", "1/2T", "1/4.", "1/4", "1/4T", "1/8.", "1/8", "1/8T", "2/3", "1/16.", "1/16", "1/16T", "3/4", "GOLDEN" };
-        case RigParamId::ReverbMode:     return { "Hall", "Plate", "Cloud", "Shimmer", "Room", "Spring", "Supernova", "Codex" };
+        case RigParamId::ReverbMode:     return { "Hall", "Plate", "Cloud", "Shimmer", "Room", "Spring", "Supernova", "Codex", "HEX" };
         default:                         return { "OFF", "ON" };
     }
 }

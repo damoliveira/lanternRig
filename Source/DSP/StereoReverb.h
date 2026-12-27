@@ -8,6 +8,7 @@
 #include "Audio/RigState.h"
 #include "DSP/DspUtils.h"
 #include "DSP/CodexTank.h"
+#include "DSP/HexTank.h"
 
 #if defined(_MSC_VER)
     #pragma warning(push)
@@ -298,6 +299,8 @@ private:
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> crossSinSmooth    { 0.22f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> modeXfadeSmooth   { 1.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> springBlendSmooth { 0.0f };
+    HexTank hexTank;
+    juce::SmoothedValue<float> hexBlend{0.f};
     CodexTank codexTank;
     juce::SmoothedValue<float> codexBlend { 0.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> supernovaBlendSmooth { 0.0f };

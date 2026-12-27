@@ -206,6 +206,8 @@ void StereoReverb::prepare(double sampleRate, int maxBlockSize)
     modeXfadeSmooth.reset(fs, 0.045);
     springBlendSmooth.reset(fs, 0.045);
     supernovaBlendSmooth.reset(fs, 0.045);
+    hexTank.prepare(fs);
+    hexBlend.reset(fs,.060);
     codexTank.prepare(fs);
     codexBlend.reset(fs, 0.060);
     codexBlend.setCurrentAndTargetValue(0.0f);
@@ -374,6 +376,7 @@ void StereoReverb::prepare(double sampleRate, int maxBlockSize)
     freezeReleaseStep = 1.0f / std::max(1.0f, static_cast<float>(fs * 0.040));
     freezeLevel = 0.0f;
 
+    hexBlend.setCurrentAndTargetValue(0.f);
     activeModeInt = -1;
     clearedOnHardBypass = false;
     configureModeGeometry(ReverbMode::Hall, false);
@@ -382,6 +385,7 @@ void StereoReverb::prepare(double sampleRate, int maxBlockSize)
 
 void StereoReverb::reset() noexcept
 {
+    hexTank.reset();
     codexTank.reset();
     std::fill(preDelayL.begin(), preDelayL.end(), 0.0f);
     std::fill(preDelayR.begin(), preDelayR.end(), 0.0f);
@@ -557,7 +561,8 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
 
     const int  modeInt = std::clamp((secondarySlot ? state.reverb2Mode : state.reverbMode).load(std::memory_order_relaxed), 0, lastReverbMode);
     const auto mode    = static_cast<ReverbMode>(modeInt);
-    const bool firstCodexBlock = activeModeInt < 0 && mode == ReverbMode::Codex;
+    const bool isHex = mode == ReverbMode::Hex;
+    const bool firstDedicatedBlock = activeModeInt < 0 && (mode == ReverbMode::Codex || isHex);
     if (modeInt != activeModeInt)
     {
         const bool wasInitialized = (activeModeInt >= 0);
@@ -573,11 +578,13 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
         }
         if (mode == ReverbMode::Codex && codexBlend.getCurrentValue() == 0.0f)
             codexTank.reset();
-        if (mode != ReverbMode::Supernova && mode != ReverbMode::Codex)
+        if (isHex && hexBlend.getCurrentValue()==0.f) hexTank.reset();
+        if (!isHex && mode != ReverbMode::Supernova && mode != ReverbMode::Codex)
             configureModeGeometry(mode, wasInitialized);
         if (!wasInitialized)
         {
             springBlendSmooth.setCurrentAndTargetValue(mode == ReverbMode::Spring ? 1.0f : 0.0f);
+            hexBlend.setCurrentAndTargetValue(isHex ? 1.f : 0.f);
             codexBlend.setCurrentAndTargetValue(mode == ReverbMode::Codex ? 1.0f : 0.0f);
             supernovaBlendSmooth.setCurrentAndTargetValue(mode == ReverbMode::Supernova ? 1.0f : 0.0f);
         }
@@ -594,7 +601,7 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
     const float duckRelMs = std::clamp((secondarySlot ? state.reverb2DuckReleaseMs : state.reverbDuckReleaseMs).load(std::memory_order_relaxed), 50.0f, 400.0f);
     const float duckRelCoeff = static_cast<float>(std::exp(-1.0 / ((duckRelMs * 0.001) * fs)));
 
-    if (firstCodexBlock)
+    if (firstDedicatedBlock)
     {
         preDelaySmooth.setCurrentAndTargetValue(preMs * 0.001f * static_cast<float>(fs));
         mixSmooth.setCurrentAndTargetValue(mixN);
@@ -607,6 +614,7 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
     dripSmooth.setTargetValue(dripN);
     springBlendSmooth.setTargetValue((mode == ReverbMode::Spring) ? 1.0f : 0.0f);
     supernovaBlendSmooth.setTargetValue((mode == ReverbMode::Supernova) ? 1.0f : 0.0f);
+    hexBlend.setTargetValue(isHex ? 1.f : 0.f);
     codexBlend.setTargetValue(mode == ReverbMode::Codex ? 1.0f : 0.0f);
     const bool autoProtected = state.autoProtectTripped.load(std::memory_order_relaxed);
     const bool pitched = mode == ReverbMode::Shimmer || mode == ReverbMode::Supernova || mode == ReverbMode::Codex;
@@ -757,9 +765,12 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
     const bool needSupernova = (mode == ReverbMode::Supernova || supernovaBlendSmooth.getCurrentValue() > 0.001f);
     const bool needSpring    = (mode == ReverbMode::Spring || springBlendSmooth.getCurrentValue() > 0.001f);
     const bool needCodex = mode == ReverbMode::Codex || codexBlend.getCurrentValue() > 0.0f;
-    const bool needFdn = (mode != ReverbMode::Spring && mode != ReverbMode::Supernova && mode != ReverbMode::Codex)
+    const bool needHex=isHex || hexBlend.getCurrentValue()>0.f;
+    if (needHex)
+        hexTank.setTargets((secondarySlot ? state.hex2 : state.hex).read(),decayN,toneN);
+    const bool needFdn = (!isHex && mode != ReverbMode::Spring && mode != ReverbMode::Supernova && mode != ReverbMode::Codex)
                       || (springBlendSmooth.getCurrentValue() < 0.999f && supernovaBlendSmooth.getCurrentValue() < 0.999f
-                          && codexBlend.getCurrentValue() < 0.999f);
+                          && codexBlend.getCurrentValue() < 0.999f && hexBlend.getCurrentValue()<.999f);
     if (needCodex)
     {
         const auto c = (secondarySlot ? state.codex2 : state.codex).read();
@@ -1307,6 +1318,15 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             const float blend = codexBlend.getNextValue();
             wetL += blend * (cl - wetL);
             wetR += blend * (cr - wetR);
+        }
+
+        if (needHex)
+        {
+            float hl=preL,hr=preR;
+            hexTank.process(hl,hr,modVal,frzBlend);
+            const float blend=hexBlend.getNextValue();
+            wetL+=blend*(hl-wetL);
+            wetR+=blend*(hr-wetR);
         }
 
         // 3. Clean-DI Dynamic Ducking on WET reverb only

@@ -241,6 +241,7 @@ class BlockLocks
                 dst.reverbDuckReleaseMs = src.reverbDuckReleaseMs;
                 dst.reverbTrails = src.reverbTrails;
                 dst.codex = src.codex;
+                dst.hex = src.hex;
                 dst.shimmer = src.shimmer;
                 if constexpr (std::is_same_v<T, PresetData>)
                 {
@@ -295,6 +296,7 @@ class BlockLocks
                 dst.reverb2DuckReleaseMs = src.reverb2DuckReleaseMs;
                 dst.reverb2Trails = src.reverb2Trails;
                 dst.codex2 = src.codex2;
+                dst.hex2 = src.hex2;
                 dst.shimmer2 = src.shimmer2;
                 if constexpr (std::is_same_v<T, PresetData>)
                 {

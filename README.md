@@ -31,6 +31,7 @@ Cada cadeia nova tem **16 vagas no total**, contando os dois ramos de cada divis
 | Dar movimento ao timbre | Stereo Chorus, Harmonic Trem, Optical Trem, MicroPitch e Phaser | [Modulação](MANUAL_LANTERNRIG.md#bpm-e-modulação) |
 | Escolher o padrão de ecos | Dual Stereo, Digital, Analog BBD, Tape Echo, Multi Head, Ping Pong, Ducking e Reverse | [Delays](MANUAL_LANTERNRIG.md#oito-delays) |
 | Desenhar o espaço da guitarra | Tight Room, Spring, Plate, Hall, Cloud, Supernova, Shimmer e Codex | [Reverbs](MANUAL_LANTERNRIG.md#oito-reverbs) |
+| Construir o próprio reverb | HEX com reflexões e cauda independentes, três pontos de partida e dez controles adicionais | [HEX +](MANUAL_LANTERNRIG.md#hex-reverb) |
 
 **Para sincronizar**, digite de 40 a 240 no campo BPM ou marque o tempo com a barra de espaço. Ative **BPM GLOBAL** nos delays e modulações que devem seguir o andamento. Desmarque para voltar ao tempo livre. O Dual Stereo aceita duas figuras independentes.
 

@@ -111,17 +111,23 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 - [x] Spillover entre presets com ambiência no fim da cadeia. Validar em ensaio com interface de áudio e pedaleira.
 - [x] Ambient Engine com macro por cena, Scene Morph, Freeze e Ducking. Indicadores de LFO do delay, repetições, caudas e redução global.
 
-## HEX de Reverb • proposta futura do usuário
+## HEX Reverb • versão 1
 
 Objetivo: permitir que o guitarrista construa, compare e salve um reverb próprio. HEX é o nome de trabalho. A quantidade de motores e o formato do editor ainda estão em aberto. Preservar o Codex atual como referência sonora.
 
-- [ ] Codex — criar uma estrutura de parâmetros versionada para os dois slots e um motor experimental independente. Começar com tamanho, densidade, difusão, reflexões iniciais, pré-delay, tempo de crescimento e volume da cauda separado do Mix. Medir ataque e cauda isolados.
+- [x] Codex — criar uma estrutura de parâmetros versionada para os dois slots e um motor experimental independente. Começar com tamanho, densidade, difusão, reflexões iniciais, pré-delay, tempo de crescimento e volume da cauda separado do Mix. Medir ataque e cauda isolados.
 - [ ] Codex — expor decay por faixa, amortecimento, filtros, largura, profundidade e velocidade de modulação. Permitir ouvir a cauda sozinha e conferir a soma mono. Manter limites de realimentação e transições suaves.
 - [ ] Codex — vozes de pitch com intervalos, níveis, panorama, brilho e regeneração. Testar uníssono, oitavas, quintas, Freeze, troca de cena e blocos irregulares nos dois slots. Verificar CPU e estabilidade nos extremos antes de expandir.
 - [ ] Codex — salvar e restaurar a configuração completa em favoritos, presets e cenas. Incluir comparação A/B, cópia entre slots e leitura de versões antigas. Testar após reiniciar.
 - [ ] Antigravity — após definição dos controles, revisar nomes, unidades, dicas e tamanhos do editor. Escrever guia com exemplos de ajustes e conferir a navegação.
 
 ## Diário de continuidade
+
+### HEX Reverb • primeira versão
+
+Reverb → HEX → HEX +. Motor independente de oito linhas, reflexões estéreo e difusores. Chamber, Halo e Horizon mudam somente os dez parâmetros do painel. Original restaura a leitura inicial. O formato HEX v1 acompanha os dois slots, cenas, Morph, favoritos, bloqueios e spillover.
+
+CTest Release cobre resposta isolada, largura zero, Freeze, presets antigos e cópia de favorito entre slots. No teste sintético a cauda do HEX mediu -23,70 dB e a do Codex -23,12 dB. Conferir na guitarra e em hardware mais fraco. Pendentes filtros dedicados, vozes de pitch e validação de reabertura na interface.
 
 ### 27/12/2026 • gemini/lanternrig • proteção de bancos ao renomear e Restore Missing seguro no Assign
 

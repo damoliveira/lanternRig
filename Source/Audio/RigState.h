@@ -4,6 +4,7 @@
 #include "Audio/SignalChainGraph.h"
 #include "Audio/ChainEqSettings.h"
 #include <atomic>
+#include "Audio/HexSettings.h"
 #include <cstdint>
 #include <string>
 
@@ -135,7 +136,8 @@ enum class ReverbMode : int
     Spring    = 5,
     Supernova = 6,
     Codex     = 7,
-    Count     = 8
+    Hex       = 8,
+    Count     = 9
 };
 
 inline constexpr int lastReverbMode = static_cast<int>(ReverbMode::Count) - 1;
@@ -199,7 +201,7 @@ struct CodexControls
 inline const char* getReverbModeName(int modeIdx) noexcept
 {
     static constexpr const char* kNames[lastReverbMode + 1] = {
-        "Hall", "Plate", "Cloud", "Shimmer", "Room", "Spring", "Supernova", "Codex"
+        "Hall", "Plate", "Cloud", "Shimmer", "Room", "Spring", "Supernova", "Codex", "HEX"
     };
     return kNames[std::clamp(modeIdx, 0, lastReverbMode)];
 }
@@ -592,6 +594,7 @@ struct RigState
 
     // Independent controls for the two reverb slots.
     CodexControls codex, codex2;
+    HexControls hex, hex2;
     ShimmerControls shimmer, shimmer2;
     std::atomic<bool>  reverbEnabled       { true };
     std::atomic<int>   reverbMode          { static_cast<int>(ReverbMode::Hall) };

@@ -102,6 +102,8 @@ public:
         saved.reverb2Mix=live.reverb2Mix.load();
         saved.reverb2Ducking=live.reverb2Ducking.load();
         saved.reverb2DuckReleaseMs=live.reverb2DuckReleaseMs.load();
+        saved.hex.set(live.hex.read());
+        saved.hex2.set(live.hex2.read());
         saved.codex.set(live.codex.read());
         saved.codex2.set(live.codex2.read());
         saved.shimmer.set(live.shimmer.read());

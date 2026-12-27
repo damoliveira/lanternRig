@@ -164,7 +164,10 @@ void fields(RigState& s, Node node, Visitor visit, int fx = 0, int model = 0)
         case Node::Reverb2:
         {
             const bool b = node == Node::Reverb2;
-            visit("Mode", b ? s.reverb2Mode : s.reverbMode, 0, 7);
+            visit("Mode", b ? s.reverb2Mode : s.reverbMode, 0, lastReverbMode);
+            if (model==int(ReverbMode::Hex))
+                for (size_t i=0;i<HexSettings::Count;++i)
+                    visit(HexSettings::keys[i],(b ? s.hex2 : s.hex).values[i],0,1);
             visit("PreDelayMs", b ? s.reverb2PreDelayMs : s.reverbPreDelayMs, 0, 250);
             visit("Decay", b ? s.reverb2Decay : s.reverbDecay, 0, 1);
             visit("Tone", b ? s.reverb2Tone : s.reverbTone, 0, 1);
@@ -230,6 +233,7 @@ inline juce::var capture(RigState& s, Node node, int fx = -1)
     data->setProperty("version", 1);
     if (node == Node::Eq) data->setProperty("eq", s.chainEq.load().encode());
     const int model = node == Node::Bb ? s.od1Model.load() : node == Node::Ts8 ? s.od2Model.load()
+                    : node == Node::Reverb ? s.reverbMode.load() : node == Node::Reverb2 ? s.reverb2Mode.load()
                     : node == Node::AmpA ? s.ampMode.load() : node == Node::AmpB ? s.ampBMode.load() : 0;
     if (node == Node::Whammy) fx = 1;
     if (node == Node::Pog && fx < 0) fx = s.fxMode.load();

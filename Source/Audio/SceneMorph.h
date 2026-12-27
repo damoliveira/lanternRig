@@ -207,6 +207,11 @@ public:
         move(s.reverb2Ducking, a.reverb2Ducking, b.reverb2Ducking, last.reverb2Ducking);
         move(s.reverb2DuckReleaseMs, a.reverb2DuckReleaseMs, b.reverb2DuckReleaseMs, last.reverb2DuckReleaseMs, Curve::frequency);
         move(s.reverb2Trails, a.reverb2Trails, b.reverb2Trails, last.reverb2Trails);
+        for (size_t i=0;i<HexSettings::Count;++i)
+        {
+            move(s.hex.values[i],a.hex.values[i],b.hex.values[i],last.hex.values[i]);
+            move(s.hex2.values[i],a.hex2.values[i],b.hex2.values[i],last.hex2.values[i]);
+        }
         move(s.codex.bloom, a.codex.bloom, b.codex.bloom, last.codex.bloom);
         move(s.codex.width, a.codex.width, b.codex.width, last.codex.width);
         move(s.codex.lowCutHz, a.codex.lowCutHz, b.codex.lowCutHz, last.codex.lowCutHz, Curve::frequency);
@@ -235,7 +240,7 @@ public:
 private:
     enum class Curve { normal, frequency, enter, exit, change, trail };
     SceneSnapshot a,b,last;
-    std::bitset<192> released;
+    std::bitset<256> released;
     double since=0;
     int duration=0;
     float position=0;

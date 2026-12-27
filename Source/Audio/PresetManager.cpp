@@ -224,8 +224,10 @@ SceneSnapshot SceneSnapshot::captureFromState(const RigState& s, const juce::Str
     sc.delay2Mix          = s.delay2Mix.load(std::memory_order_relaxed);
     sc.reverbMode         = s.reverbMode.load(std::memory_order_relaxed);
     sc.codex = s.codex.read();
+    sc.hex = s.hex.read();
     sc.shimmer = s.shimmer.read();
     sc.codex2 = s.codex2.read();
+    sc.hex2 = s.hex2.read();
     sc.shimmer2 = s.shimmer2.read();
     sc.reverbDecay        = s.reverbDecay.load(std::memory_order_relaxed);
     sc.reverbTone         = s.reverbTone.load(std::memory_order_relaxed);
@@ -373,8 +375,10 @@ void SceneSnapshot::applyToStateGapless(const SceneSnapshot& sc, RigState& s) no
     s.delay2Mix.store(sc.delay2Mix, std::memory_order_relaxed);
     s.reverbMode.store(sc.reverbMode, std::memory_order_relaxed);
     s.codex.set(sc.codex);
+    s.hex.set(sc.hex);
     s.shimmer.set(sc.shimmer);
     s.codex2.set(sc.codex2);
+    s.hex2.set(sc.hex2);
     s.shimmer2.set(sc.shimmer2);
     s.reverbDecay.store(sc.reverbDecay, std::memory_order_relaxed);
     s.reverbTone.store(sc.reverbTone, std::memory_order_relaxed);
@@ -540,8 +544,10 @@ juce::var SceneSnapshot::toJsonVar() const
     o->setProperty("reverb2DuckReleaseMs", reverb2DuckReleaseMs);
     o->setProperty("reverb2Trails", reverb2Trails);
     o->setProperty("codex", encodeCodex(codex));
+    o->setProperty("hex", hex.encode());
     o->setProperty("shimmer", encodeShimmer(shimmer));
     o->setProperty("codex2", encodeCodex(codex2));
+    o->setProperty("hex2", hex2.encode());
     o->setProperty("shimmer2", encodeShimmer(shimmer2));
 
     return juce::var(o);
@@ -692,8 +698,10 @@ bool SceneSnapshot::fromJsonVar(const juce::var& v, SceneSnapshot& out)
     out.reverb2DuckReleaseMs = std::clamp(gF("reverb2DuckReleaseMs", 180.0f), 50.0f, 400.0f);
     out.reverb2Trails = gB("reverb2Trails", true);
     out.codex = decodeCodex(o->getProperty("codex"));
+    out.hex = HexSettings::decode(o->getProperty("hex"));
     out.shimmer = decodeShimmer(o->getProperty("shimmer"));
     out.codex2 = decodeCodex(o->getProperty("codex2"));
+    out.hex2 = HexSettings::decode(o->getProperty("hex2"));
     out.shimmer2 = decodeShimmer(o->getProperty("shimmer2"));
     out.reverbDecay        = gF("reverbDecay", 0.58f);
     out.reverbTone         = gF("reverbTone", 0.55f);
@@ -776,6 +784,7 @@ void PresetData::ensureDefaultScenesPopulated()
         sc.ambientLevel=ambientLevel;
         sc.delayMix = delayMix; sc.delayDucking = delayDucking;
         sc.codex = codex; sc.codex2 = codex2;
+        sc.hex = hex; sc.hex2 = hex2;
         sc.shimmer = shimmer; sc.shimmer2 = shimmer2;
         sc.reverbPreDelayMs = reverbPreDelayMs;
         sc.reverbMod = reverbMod;
@@ -2309,8 +2318,10 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     p.reverbEnabled       = s.reverbEnabled.load(std::memory_order_relaxed);
     p.reverbMode          = s.reverbMode.load(std::memory_order_relaxed);
     p.codex = s.codex.read();
+    p.hex = s.hex.read();
     p.shimmer = s.shimmer.read();
     p.codex2 = s.codex2.read();
+    p.hex2 = s.hex2.read();
     p.shimmer2 = s.shimmer2.read();
     p.reverbPreDelayMs    = s.reverbPreDelayMs.load(std::memory_order_relaxed);
     p.reverbDecay         = s.reverbDecay.load(std::memory_order_relaxed);
@@ -2591,8 +2602,10 @@ void PresetManager::applyToState(const PresetData& p,
     s.reverbEnabled.store(p.reverbEnabled, std::memory_order_relaxed);
     s.reverbMode.store(p.reverbMode, std::memory_order_relaxed);
     s.codex.set(p.codex);
+    s.hex.set(p.hex);
     s.shimmer.set(p.shimmer);
     s.codex2.set(p.codex2);
+    s.hex2.set(p.hex2);
     s.shimmer2.set(p.shimmer2);
     s.reverbPreDelayMs.store(p.reverbPreDelayMs, std::memory_order_relaxed);
     s.reverbDecay.store(p.reverbDecay, std::memory_order_relaxed);
@@ -2852,8 +2865,10 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
     obj->setProperty("reverbEnabled",       p.reverbEnabled);
     obj->setProperty("reverbMode",          p.reverbMode);
     obj->setProperty("codex", encodeCodex(p.codex));
+    obj->setProperty("hex", p.hex.encode());
     obj->setProperty("shimmer", encodeShimmer(p.shimmer));
     obj->setProperty("codex2", encodeCodex(p.codex2));
+    obj->setProperty("hex2", p.hex2.encode());
     obj->setProperty("shimmer2", encodeShimmer(p.shimmer2));
     obj->setProperty("reverbPreDelayMs",    p.reverbPreDelayMs);
     obj->setProperty("reverbDecay",         p.reverbDecay);
@@ -3125,8 +3140,10 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
 
     out.reverbEnabled       = getB("reverbEnabled", true);
     out.codex = decodeCodex(obj->getProperty("codex"));
+    out.hex = HexSettings::decode(obj->getProperty("hex"));
     out.shimmer = decodeShimmer(obj->getProperty("shimmer"));
     out.codex2 = decodeCodex(obj->getProperty("codex2"));
+    out.hex2 = HexSettings::decode(obj->getProperty("hex2"));
     out.shimmer2 = decodeShimmer(obj->getProperty("shimmer2"));
     out.reverbMode          = std::clamp(getI("reverbMode", static_cast<int>(ReverbMode::Hall)), 0, lastReverbMode);
     out.reverbPreDelayMs    = std::clamp(getF("reverbPreDelayMs", 28.0f), 0.0f, 250.0f);
@@ -3211,8 +3228,10 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
                     if (!(*arr)[i].hasProperty("delay2TimeAMs")) sc.delay2TimeAMs = out.delay2TimeAMs;
                     if (!(*arr)[i].hasProperty("delay2TimeBMs")) sc.delay2TimeBMs = out.delay2TimeBMs;
                     if (!(*arr)[i].hasProperty("codex")) sc.codex = out.codex;
+                    if (!(*arr)[i].hasProperty("hex")) sc.hex = out.hex;
                     if (!(*arr)[i].hasProperty("shimmer")) sc.shimmer = out.shimmer;
                     if (!(*arr)[i].hasProperty("codex2")) sc.codex2 = out.codex2;
+                    if (!(*arr)[i].hasProperty("hex2")) sc.hex2 = out.hex2;
                     if (!(*arr)[i].hasProperty("shimmer2")) sc.shimmer2 = out.shimmer2;
                     if (!(*arr)[i].hasProperty("reverb2Shimmer")) sc.reverb2Shimmer = out.reverb2Shimmer;
                     if (!(*arr)[i].hasProperty("reverbPreDelayMs")) sc.reverbPreDelayMs = out.reverbPreDelayMs;

@@ -145,6 +145,7 @@ struct SceneSnapshot
     float delay2Feedback     { 0.36f };
     float delay2Mix          { 0.26f };
     CodexSettings codex, codex2;
+    HexSettings hex, hex2;
     ShimmerSettings shimmer, shimmer2;
     int   reverbMode         { static_cast<int>(ReverbMode::Hall) };
     float reverbDecay        { 0.58f };
@@ -400,6 +401,7 @@ struct PresetData
 
     bool  reverbEnabled       { true };
     CodexSettings codex, codex2;
+    HexSettings hex, hex2;
     ShimmerSettings shimmer, shimmer2;
     int   reverbMode          { static_cast<int>(ReverbMode::Hall) };
     float reverbPreDelayMs    { 28.0f };

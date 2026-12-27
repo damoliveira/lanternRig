@@ -1807,7 +1807,7 @@ private:
                 { N::Eq,        "Studio EQ",     "EQ",         "Graphic 10-Band, Parametric 6-Band, Cuts",  canAdd(N::Eq) },
                 { N::Mod,       "Modulation",    "Modulation", "Chorus, Harmonic Trem, Optical Trem, MicroPitch, Phaser", canAdd(N::Mod) },
                 { N::Delay,     "Stereo Delay",  "Ambience",   "Dual Stereo, Digital, Analog BBD, Tape Echo, Multi-Head, Ping-Pong, Ducking, Reverse", canAdd(N::Delay) },
-                { N::Reverb,    "Stereo Reverb", "Ambience",   "Hall, Plate, Cloud, Shimmer, Room, Spring, Supernova, Codex", canAdd(N::Reverb) }
+                { N::Reverb,    "Stereo Reverb", "Ambience",   "Hall, Plate, Cloud, Shimmer, Room, Spring, Supernova, Codex, HEX", canAdd(N::Reverb) }
             };
         }
 
@@ -3280,6 +3280,7 @@ private:
                 auto& frzA  = s2 ? effect.reverb2Freeze     : effect.reverbFreeze;
 
                 static constexpr int kUiToEnum[] = {
+                    static_cast<int>(ReverbMode::Hex),
                     static_cast<int>(ReverbMode::Codex),
                     static_cast<int>(ReverbMode::Supernova),
                     static_cast<int>(ReverbMode::Spring),
@@ -3294,7 +3295,7 @@ private:
                 for (int k = 0; k <= lastReverbMode; ++k)
                     if (kUiToEnum[k] == curEnum) { curUiIdx = k; break; }
 
-                addComboBox("MODE", { "Codex", "Supernova", "Spring", "Cloud", "Shimmer", "Plate", "Hall", "Room" }, curUiIdx,
+                addComboBox("MODE", { "HEX", "Codex", "Supernova", "Spring", "Cloud", "Shimmer", "Plate", "Hall", "Room" }, curUiIdx,
                            [&modeA, &shimA](int uiIdx)
                            {
                                const int nextMode = kUiToEnum[std::clamp(uiIdx, 0, lastReverbMode)];
@@ -3323,9 +3324,10 @@ private:
                     addComboBox("PITCH B", intervals, voices.pitchB.load() + 12,
                                 [&voices](int i) { voices.pitchB.store(i - 12); });
                 }
-                if (curEnum == static_cast<int>(ReverbMode::Codex))
+                const bool isHex=curEnum==int(ReverbMode::Hex);
+                if (isHex || curEnum == static_cast<int>(ReverbMode::Codex))
                 {
-                    auto edit = std::make_unique<juce::TextButton>("CODEX +");
+                    auto edit = std::make_unique<juce::TextButton>(isHex ? "HEX +" : "CODEX +");
                     edit->setColour(juce::TextButton::buttonColourId, juce::Colour(0xff203750));
                     edit->setColour(juce::TextButton::textColourOffId, juce::Colour(0xffffce89));
                     edit->onClick = [this, s2] { if (onOpenCodex) onOpenCodex(s2,editingInstance ? editingInstance->params : nullptr); };

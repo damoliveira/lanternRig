@@ -188,6 +188,23 @@ Em Shimmer, combine Pitch A e B, equilibre as vozes com Balance e regule Regen e
 
 > Para comparar Cloud e Codex, use uma cena por modelo com o mesmo acorde e volumes próximos. Julgue tanto o ataque quanto os segundos de silêncio depois da última nota.
 
+## HEX Reverb
+Escolha HEX em MODE no bloco Reverb e abra HEX +. Os dez controles extras ajustam a forma do espaço. Os knobs do bloco continuam ativos.
+
+### Escolha o ponto de partida
+Chamber tem reflexões próximas. Halo abre uma camada estéreo densa. Horizon faz a cauda crescer devagar. Original recupera os dez ajustes ativos ao abrir o painel. Esses botões preservam o Mix e o Decay do bloco.
+
+### Desenhe o ataque
+Size altera o tamanho do espaço. Density muda a contribuição das linhas secundárias. Diffusion espalha o ataque. Early controla o nível das primeiras reflexões. Para ouvi-las isoladas, zere Tail e teste com Mix em 100%.
+
+### Modele a cauda
+Reduza Early a zero e suba Tail para ouvir o campo difuso. Rise controla o crescimento e PRE-DLY atrasa todo o efeito. Low decay e High decay ajustam a duração dos graves e agudos em relação ao DECAY principal. TONE regula o amortecimento.
+
+### Abra o estéreo e salve
+Width em zero centraliza o efeito. Rate controla a velocidade do movimento e MOD define a profundidade. Volte o Mix ao nível de execução e use SAVE. Para reutilizar a configuração, clique com o botão direito no bloco e escolha Save favorite.
+
+> Para uma base ampla, teste Horizon com PRE-DLY em 35 ms, DECAY em 72%, MOD em 25% e Mix em 32%. Se a troca de acordes embolar, reduza Low decay antes de baixar Tail.
+
 ## Ambient Engine
 Abra MIDI / + e escolha Ambient Engine. O painel reúne o nível de ambiência da cena, o controle dinâmico e a sustentação de um acorde.
 

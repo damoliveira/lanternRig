@@ -7,6 +7,7 @@
 #include "UI/GlobalEqDialog.h"
 #include "UI/SceneMorphPanel.h"
 #include "UI/AmbientPanel.h"
+#include "UI/HexPanel.h"
 #include "UI/MidiMapDialog.h"
 #include "UI/PhoneRemoteDialog.h"
 #include "UI/StudioSuiteDialog.h"
@@ -2013,8 +2014,9 @@ MainComponent::MainComponent()
     reverbModeBox.addItem("SPRING", 6);
     reverbModeBox.addItem("SUPERNOVA", 7);
     reverbModeBox.addItem("CODEX", static_cast<int>(ReverbMode::Codex) + 1);
+    reverbModeBox.addItem("HEX",int(ReverbMode::Hex)+1);
     codexButton.setWantsKeyboardFocus(false);
-    codexButton.setTooltip("Open the Codex reverb editor");
+    codexButton.setTooltip("Open the advanced reverb editor");
     codexButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff203750));
     codexButton.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffffce89));
     codexButton.onClick = [this] { openCodex(false); };
@@ -3321,7 +3323,7 @@ void MainComponent::setAllInOneBoardVisible(bool show)
         if (c != nullptr)
             c->setVisible(show);
 
-    codexButton.setVisible(show && rigState.reverbMode.load() == static_cast<int>(ReverbMode::Codex));
+    codexButton.setVisible(show && (rigState.reverbMode.load()==int(ReverbMode::Hex) || rigState.reverbMode.load()==int(ReverbMode::Codex)));
     if (show)
     {
         updateAmpModeVisibility();
@@ -4593,6 +4595,22 @@ void MainComponent::updateDelayModeVisuals()
 void MainComponent::openCodex(bool second, std::shared_ptr<RigState> instance)
 {
     codexPanel.reset();
+    auto& live=instance ? *instance : rigState;
+    if ((second ? live.reverb2Mode : live.reverbMode).load()==int(ReverbMode::Hex))
+    {
+        auto safe=juce::Component::SafePointer<MainComponent>(this);
+        auto panel=std::make_unique<HexPanel>(
+            [safe,instance,second,generation=patchGeneration]() -> HexControls*
+            {
+                if (!safe || safe->patchGeneration!=generation) return nullptr;
+                auto& s=instance ? *instance : safe->rigState;
+                if ((second ? s.reverb2Mode : s.reverbMode).load()!=int(ReverbMode::Hex)) return nullptr;
+                return second ? &s.hex2 : &s.hex;
+            },[safe]{ if(safe) safe->markPatchDirty(); });
+        auto pos=getMouseXYRelative();
+        juce::CallOutBox::launchAsynchronously(std::move(panel),{pos.x,pos.y,1,1},this);
+        return;
+    }
     codexInstance = std::move(instance);
     codexPanel = std::make_unique<CodexPanel>(codexInstance ? *codexInstance : rigState, second);
     codexPanel->onEdit = [this] { markPatchDirty(); };
@@ -4612,7 +4630,9 @@ void MainComponent::updateReverbModeVisuals()
 {
     const int mode       = rigState.reverbMode.load(std::memory_order_relaxed);
     const bool isCodex = mode == static_cast<int>(ReverbMode::Codex);
-    codexButton.setVisible(isCodex && !chainEditorMode);
+    const bool isHex=mode==int(ReverbMode::Hex);
+    codexButton.setButtonText(isHex ? "HEX +" : "CODEX +");
+    codexButton.setVisible((isCodex || isHex) && !chainEditorMode);
     repaint(reverbCardBounds);
     const bool usesShim  = isCodex || (mode == static_cast<int>(ReverbMode::Shimmer)
                          || mode == static_cast<int>(ReverbMode::Supernova));

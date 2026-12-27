@@ -1612,6 +1612,8 @@ void reverbTailLevels()
                   << " tail " << 10*std::log10(power[1]/24000) << " mono " << 10*std::log10(mono/24000)
                   << " late " << 10*std::log10(power[2]/72000) << " end " << 10*std::log10(power[3]/96000) << std::endl;
         check(std::isfinite(power[3]) && peak < 2.f, "Reverb tail headroom");
+        if (mode==int(ReverbMode::Hex))
+            check(power[1]/24000>.0025 && mono>.25*power[1] && power[3]<power[2],"HEX tail level and mono");
         if (mode == int(ReverbMode::Cloud) || mode == int(ReverbMode::Shimmer))
         {
             check(power[1]/24000 > .0025 && power[2]/72000 > .0005, "Ambient tail recessed");
@@ -1620,8 +1622,57 @@ void reverbTailLevels()
     }
 }
 
+void hexRegression()
+{
+    using H=HexSettings;
+    RigState s;
+    s.reverbMode=int(ReverbMode::Hex);
+    s.hex.values[H::Size]=.22f;
+    auto fav=blockSettings::capture(s,ChainNodeType::Reverb);
+    check(blockSettings::apply(s,ChainNodeType::Reverb2,fav)
+          && s.reverb2Mode==int(ReverbMode::Hex) && s.hex2.values[H::Size]==.22f,"HEX favorite cross slot");
+    s.hex2.values[H::Size]=.89f;
+    SceneSnapshot sc;
+    auto data=SceneSnapshot::captureFromState(s,"HEX",CtrlColor::Gold).toJsonVar();
+    check(SceneSnapshot::fromJsonVar(data,sc) && sc.hex.values[H::Size]==.22f
+          && sc.hex2.values[H::Size]==.89f,"HEX scene");
+    AssignManager mgr;
+    PresetData preset;
+    auto json=PresetManager::toJsonVar(PresetManager::captureFromState("Space",s,mgr,{},{}));
+    check(PresetManager::fromJsonVar(juce::JSON::parse(juce::JSON::toString(json)),preset)
+          && preset.hex2.values[H::Size]==.89f && preset.reverbMode==int(ReverbMode::Hex),"HEX preset");
+    data.getDynamicObject()->removeProperty("hex");
+    check(SceneSnapshot::fromJsonVar(data,sc) && sc.hex.values==H{}.values,"HEX legacy defaults");
+    HexTank tank;
+    tank.prepare(48000);
+    for(int test=0;test<4;++test)
+    {
+        tank.reset();
+        H settings;
+        if(test==0) settings.values[H::Tail]=0;
+        if(test==1) settings.values[H::Early]=0;
+        if(test==2) settings.values.fill(1);
+        if(test==3) settings.values[H::Width]=0;
+        tank.setTargets(settings,1,1);
+        double early=0,late=0,side=0;
+        for(int i=0;i<96000;++i)
+        {
+            float l=i==0 ? 1.f : 0.f,r=l;
+            tank.process(l,r,1.f,test==2 && i>24000 ? 1.f : 0.f);
+            (i<1800 ? early:late)+=l*l+r*r;
+            side+=(l-r)*(l-r);
+        }
+        std::cout<<"HEX "<<test<<" early "<<early<<" late "<<late<<" side "<<side<<std::endl;
+        check(early+late>0 && early+late<100,"HEX bounded response");
+        if(test==0) check(early>.1 && late==0,"HEX isolated early reflections");
+        if(test==1) check(early==0 && late>.01 && side>.001,"HEX isolated stereo tail");
+        if(test==3) check(side==0,"HEX mono");
+    }
+}
+
 void reverb()
 {
+    hexRegression();
     reverbTailLevels();
     shimmerExtremes();
     basicReverbResponses();

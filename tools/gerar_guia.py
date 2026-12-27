@@ -15,8 +15,8 @@ for name, file in [('R','AtkinsonHyperlegible-Regular'), ('B','AtkinsonHyperlegi
 
 pages = (root/'MANUAL_LANTERNRIG.md').read_text(encoding='utf8').split('\n## ')[1:]
 groups = [(0,'Primeiros passos'),(3,'Construção do timbre'),(8,'Tempo e espaço'),
-          (13,'Repertório'),(17,'Ao vivo')]
-assert len(pages)==21
+          (14,'Repertório'),(18,'Ao vivo')]
+assert len(pages)==22
 W,H=A4
 c=canvas.Canvas(str(root/'LanternRig_Manual_Oficial.pdf'),pagesize=A4,pageCompression=1,invariant=1)
 c.setTitle('LanternRig | Guia do usuário')
@@ -92,6 +92,9 @@ routes = {
     19: ['Backup','Atualização','Conferência']
 }
 
+routes = {(k if k < 11 else k+1): v for k,v in routes.items()}
+routes[11] = ['Reverb','HEX','HEX +','SAVE']
+
 def diagram(labels):
     width=(W-86-18*(len(labels)-1))/len(labels)
     box(43,165,W-86,1.2,'#48685F')
@@ -113,7 +116,7 @@ def footer(n):
     text(42,811,'LanternRig',12,'B')
     text(243,811,'VOLTAR AO ÍNDICE',9,'M',green)
     link('index',222,791,141,31)
-    text(W-42,811,f'{n:02} / 23',10,'M',gray,True)
+    text(W-42,811,f'{n:02} / 24',10,'M',gray,True)
 
 bookmark('cover','LanternRig')
 box(0,0,W,H,ink)
@@ -128,7 +131,7 @@ para(45,701,'Monte a cadeia, compare timbres e prepare cada mudança de cena par
 box(44,761,179,38,mint,9)
 text(61,785,'ABRIR ÍNDICE    +',12,'M')
 link('index',44,761,179,38)
-text(W-44,785,'21 CAPÍTULOS',10,'M',gold,True)
+text(W-44,785,'22 CAPÍTULOS',10,'M',gold,True)
 c.showPage()
 
 bookmark('index','Índice')
@@ -150,7 +153,7 @@ for i,chapter in enumerate(pages):
     text(W-43,y,f'{i+3:02}',11,'M',green,True)
     link(str(i),40,y-16,W-80,22)
 text(42,807,'LanternRig',12,'B')
-text(W-42,807,'02 / 23',10,'M',gray,True)
+text(W-42,807,'02 / 24',10,'M',gray,True)
 c.showPage()
 
 for i,chapter in enumerate(pages):

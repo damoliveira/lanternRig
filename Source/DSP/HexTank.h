@@ -1,0 +1,162 @@
+#pragma once
+#include "Audio/HexSettings.h"
+#include <vector>
+
+namespace worship
+{
+// Eight modulated feedback paths with orthogonal mixing. All memory is
+// allocated at device preparation. Reset invalidates history in constant time.
+class HexTank
+{
+    using H=HexSettings;
+    struct Line
+    {
+        std::vector<float> data;
+        int mask=0,pos=0,valid=0;
+        void prepare(int samples)
+        {
+            data.resize(size_t(juce::nextPowerOfTwo(samples+4)));
+            mask=int(data.size())-1;
+            pos=valid=0;
+        }
+        float tap(float delay) const noexcept
+        {
+            int n=int(delay);
+            if (n>valid) return 0.f;
+            float a=data[size_t((pos-n)&mask)];
+            const float b=n<valid ? data[size_t((pos-n-1)&mask)] : 0.f;
+            return a+(delay-n)*(b-a);
+        }
+        void push(float x) noexcept
+        {
+            data[size_t(pos)]=x;
+            pos=(pos+1)&mask;
+            valid=std::min(valid+1,mask);
+        }
+    };
+    std::array<Line,8> lines;
+    std::array<Line,2> input;
+    std::array<Line,6> scatter;
+    std::array<float,8> low{},phase{},gain{},lowGain{},highGain{};
+    std::array<float,H::Count> p{};
+    HexSettings target;
+    float sr=48000,alpha=0,split=0,toneCoeff=0,toneTarget=0;
+    bool fresh=true;
+    static constexpr float lengths[8]={.0311f,.0367f,.0419f,.0473f,.0539f,.0593f,.0661f,.0731f};
+
+public:
+    void prepare(double rate)
+    {
+        sr=float(rate);
+        alpha=1.f-std::exp(-1.f/(sr*.025f));
+        split=1.f-std::exp(-6.2831853f*900.f/sr);
+        for(auto& l:lines) l.prepare(int(sr*.12f));
+        for(auto& l:input) l.prepare(int(sr*.24f));
+        for(auto& l:scatter) l.prepare(int(sr*.02f));
+        reset();
+    }
+    void reset() noexcept
+    {
+        for(auto& l:lines) l.valid=0;
+        for(auto& l:input) l.valid=0;
+        for(auto& l:scatter) l.valid=0;
+        low.fill(0);
+        for(size_t i=0;i<8;++i) phase[i]=float(i)*.125f;
+        fresh=true;
+    }
+    void setTargets(H s,float decay,float tone) noexcept
+    {
+        target=s;
+        toneTarget=1.f-std::exp(-6.2831853f*(1600.f+13400.f*tone*tone)/sr);
+        const float size=.45f+s.values[H::Size];
+        const float rt=.4f+21.f*decay*decay;
+        const float bass=.4f+1.2f*s.values[H::Bass];
+        const float treble=.18f+.92f*s.values[H::Treble];
+        for(size_t i=0;i<8;++i)
+        {
+            const float k=-6.907755f*lengths[i]*size/rt;
+            lowGain[i]=std::exp(k/bass);
+            highGain[i]=std::exp(k/treble);
+        }
+        if (fresh)
+        {
+            p=s.values;
+            toneCoeff=toneTarget;
+            gain=lowGain;
+            high=highGain;
+            damp.fill(0);
+            fresh=false;
+        }
+    }
+    void process(float& l,float& r,float mod,float freeze) noexcept
+    {
+        for(size_t i=0;i<p.size();++i) p[i]+=alpha*(target.values[i]-p[i]);
+        toneCoeff+=alpha*(toneTarget-toneCoeff);
+        const float size=.45f+p[H::Size];
+        float early[2]{},send[2]{};
+        for(size_t ch=0;ch<2;++ch)
+        {
+            auto& line=input[ch];
+            line.push((ch ? r:l)*(1.f-freeze));
+            const float d=sr*size*(ch ? .00109f:.001f);
+            early[ch]=.68f*line.tap(7*d)+.48f*line.tap(13*d)-.36f*line.tap(23*d)+.27f*line.tap(31*d);
+            // Stagger the injection into the late field as Rise increases.
+            const float rise=sr*.060f*p[H::Rise];
+            float x=.48f*line.tap(1+rise)+.34f*line.tap(1+2*rise)+.18f*line.tap(1+3*rise);
+            const float g=.12f+.62f*p[H::Diffusion];
+            for(size_t j=0;j<3;++j)
+            {
+                auto& ap=scatter[3*ch+j];
+                float delayed=ap.tap(float(int(sr*(.0037f+.00281f*j+.00039f*ch))));
+                float y=delayed-g*x;
+                ap.push(x+g*y);
+                x=y;
+            }
+            send[ch]=x;
+        }
+        float v[8],a=0,b=0;
+        for(size_t i=0;i<8;++i)
+        {
+            phase[i]+=(.055f+1.45f*p[H::Rate])*(.79f+.067f*i)/sr;
+            if(phase[i]>=1) phase[i]-=1;
+            float u=4*std::abs(phase[i]-.5f)-1;
+            float wobble=u*(1.5f-.5f*u*u);
+            float x=lines[i].tap(sr*(lengths[i]*size+.0017f*mod*wobble));
+            const float pickup=i<4 ? 1.f : p[H::Density];
+            a+=(i&1 ? -x:x)*pickup;
+            b+=(i&2 ? -x:x)*pickup;
+            low[i]+=split*(x-low[i]);
+            gain[i]+=alpha*(lowGain[i]-gain[i]);
+            high[i]+=alpha*(highGain[i]-high[i]);
+            float filtered=gain[i]*low[i]+high[i]*(x-low[i]);
+            damp[i]+=toneCoeff*(filtered-damp[i]);
+            v[i]=damp[i]+freeze*(.99996f*x-damp[i]);
+        }
+        for(int step=1;step<8;step*=2)
+            for(int i=0;i<8;++i)
+                if(!(i&step))
+                {
+                    float x=v[i];
+                    v[i]=x+v[i+step];
+                    v[i+step]=x-v[i+step];
+                }
+        for(size_t i=0;i<8;++i)
+        {
+            float injected=send[i&1]*(i&4 ? -.27f:.27f)*(i<4 ? 1.f:p[H::Density]);
+            float x=.35355339f*v[i]+injected;
+            lines[i].push(x/(1.f+.012f*std::abs(x)));
+        }
+        const float tail=1.92f*p[H::Tail];
+        float left=tail*a+p[H::Early]*early[0],right=tail*b+p[H::Early]*early[1];
+        float mid=.5f*(left+right),side=.8f*p[H::Width]*(left-right);
+        // Linked soft knee only on loud wet peaks. Keep stereo balance.
+        const float peak=std::abs(mid)+std::abs(side);
+        const float over=std::max(0.f,peak-.8f);
+        const float scale=over>0.f ? (.8f+over/(1.f+over*2.f))/peak : 1.f;
+        l=scale*(mid+side);
+        r=scale*(mid-side);
+    }
+private:
+    std::array<float,8> high{},damp{};
+};
+}
