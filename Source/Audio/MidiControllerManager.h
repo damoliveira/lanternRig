@@ -139,6 +139,16 @@ public:
     // Channel filter (0 = Omni, 1..16) & Gesture Timing Windows
     void setChannelFilter(int ch) noexcept            { channelFilter.store(std::clamp(ch, 0, 16), std::memory_order_relaxed); }
     int  getChannelFilter() const noexcept            { return channelFilter.load(std::memory_order_relaxed); }
+    bool pcScenes() const noexcept { return scenePrograms.load(); }
+    void setPcScenes(bool on) noexcept { scenePrograms.store(on); }
+    // Last events before the filter, including the channel and CC value.
+    std::atomic<int> monitorCc{-1}, monitorPc{-1};
+    static bool isGt100(const juce::String& name)
+    {
+        auto id=name.toUpperCase().removeCharacters("- _");
+        const int pos=id.indexOf("GT100");
+        return pos>=0 && !juce::CharacterFunctions::isDigit(id[pos+5]);
+    }
     void setDoubleTapWindowMs(int ms) noexcept        { doubleTapWindowMs.store(std::clamp(ms, 200, 450), std::memory_order_relaxed); }
     int  getDoubleTapWindowMs() const noexcept        { return doubleTapWindowMs.load(std::memory_order_relaxed); }
     void setLongPressThresholdMs(int ms) noexcept     { longPressThresholdMs.store(std::clamp(ms, 400, 1200), std::memory_order_relaxed); }
@@ -248,6 +258,7 @@ private:
     int  midiBankSelected     { -1 };
     bool midiHasBankSelected  { false };
 
+    std::atomic<bool> scenePrograms {false};
     std::atomic<int>  channelFilter        { 0 };   // 0 = Omni
     std::atomic<int>  doubleTapWindowMs    { 300 }; // 200 .. 450 ms
     std::atomic<int>  longPressThresholdMs { 600 }; // 400 .. 1200 ms

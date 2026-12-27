@@ -39,11 +39,21 @@ public:
         titleLabel.setColour(juce::Label::textColourId, PixelPalette::textPrimary);
         addAndMakeVisible(titleLabel);
 
-        subLabel.setText("Link a control, MIDI message or expression pedal to a parameter.",
+        subLabel.setText("Use + MIDI CC para ligar o pedal direto a um parâmetro. CTRL é opcional.",
                          juce::dontSendNotification);
         subLabel.setFont(juce::FontOptions(13.5f, juce::Font::bold));
         subLabel.setColour(juce::Label::textColourId, PixelPalette::textSecondary);
         addAndMakeVisible(subLabel);
+        macros.setClickingTogglesState(true);
+        macros.onClick=[this]
+        {
+            subLabel.setText(macros.getToggleState()
+                ? "Cor do botão • Alternar muda a cada toque • Segurar atua enquanto pressionado."
+                : "Use + MIDI CC para ligar o pedal direto a um parâmetro. CTRL é opcional.",juce::dontSendNotification);
+            resized();
+            repaint();
+        };
+        addAndMakeVisible(macros);
 
         // Top Strip: CTRL 1..4 Editors
         static const char* kKeys[4] = { "[Q] CTRL 1", "[W] CTRL 2", "[E] CTRL 3", "[R] CTRL 4" };
@@ -68,11 +78,11 @@ public:
             };
             addAndMakeVisible(ce.nameEdit);
 
-            ce.colorBox.addItem("Gold", 1);
-            ce.colorBox.addItem("Crimson", 2);
-            ce.colorBox.addItem("Cyan", 3);
-            ce.colorBox.addItem("Emerald", 4);
-            ce.colorBox.addItem("Violet", 5);
+            ce.colorBox.addItem("Ouro", 1);
+            ce.colorBox.addItem("Carmim", 2);
+            ce.colorBox.addItem("Ciano", 3);
+            ce.colorBox.addItem("Esmeralda", 4);
+            ce.colorBox.addItem("Violeta", 5);
             ce.colorBox.setSelectedId(static_cast<int>(cfg.color) + 1, juce::dontSendNotification);
             ce.colorBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
             ce.colorBox.setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
@@ -85,7 +95,7 @@ public:
             };
             addAndMakeVisible(ce.colorBox);
 
-            ce.modeBtn.setButtonText(cfg.momentary ? "MOMENT" : "TOGGLE");
+            ce.modeBtn.setButtonText(cfg.momentary ? "Segurar" : "Alternar");
             ce.modeBtn.setColour(juce::TextButton::buttonColourId,
                                  cfg.momentary ? juce::Colour(0xFF68E6B1) : juce::Colour(0xFF0F766E));
             ce.modeBtn.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
@@ -94,7 +104,7 @@ public:
                 auto& m = assignMgr.getCtrlMacro(i);
                 m.momentary = !m.momentary;
                 auto& btn = ctrlEditors[static_cast<size_t>(i)].modeBtn;
-                btn.setButtonText(m.momentary ? "MOMENT" : "TOGGLE");
+                btn.setButtonText(m.momentary ? "Segurar" : "Alternar");
                 btn.setColour(juce::TextButton::buttonColourId,
                               m.momentary ? juce::Colour(0xFF68E6B1) : juce::Colour(0xFF0F766E));
                 notifyChanged();
@@ -118,11 +128,11 @@ public:
 
         addButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF68E6B1));
         addButton.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
-        addButton.onClick = [this]
+        auto addRule = [this](AssignSourceType source)
         {
             AssignSlot s;
             s.enabled     = true;
-            s.source      = AssignSourceType::Ctrl1;
+            s.source      = source;
             s.target      = RigParamId::SoloBoostDb;
             s.minValue    = 0.0f;
             s.maxValue    = 2.5f / 6.0f;
@@ -133,6 +143,9 @@ public:
                 notifyChanged();
             }
         };
+        addButton.onClick=[addRule]{ addRule(AssignSourceType::Ctrl1); };
+        midiButton.onClick=[addRule]{ addRule(AssignSourceType::MidiCc); };
+        addAndMakeVisible(midiButton);
         addAndMakeVisible(addButton);
 
         quickSoloButton.setColour(juce::TextButton::buttonColourId, PixelPalette::bbGold.darker(0.25f));
@@ -199,7 +212,7 @@ public:
         LanternUI::mark(g, { 17.f, 20.f, 32.f, 32.f });
 
         // Frame around CTRL 1..4 strip
-        PixelArtAssets::drawPixelFrame(g, ctrlStripBounds,
+        if (macros.getToggleState()) PixelArtAssets::drawPixelFrame(g, ctrlStripBounds,
                                        PixelPalette::panelWell, PixelPalette::outlineDark,
                                        PixelPalette::bevelLight, PixelPalette::bevelShadow, false);
     }
@@ -209,12 +222,15 @@ public:
         auto b = getLocalBounds().reduced(16);
 
         auto hdr = b.removeFromTop(36);
+        macros.setBounds(hdr.removeFromRight(126));
+        midiButton.setBounds(hdr.removeFromRight(115).reduced(3,1));
         hdr.removeFromLeft(40);
         titleLabel.setBounds(hdr.removeFromTop(20));
         subLabel.setBounds(hdr);
         b.removeFromTop(6);
 
-        ctrlStripBounds = b.removeFromTop(78);
+        const bool visible=macros.getToggleState();
+        ctrlStripBounds = b.removeFromTop(visible ? 78 : 0);
         auto cs = ctrlStripBounds.reduced(8, 6);
         const int colW = (cs.getWidth() - 18) / 4;
         for (int i = 0; i < AssignManager::kNumCtrlMacros; ++i)
@@ -223,6 +239,11 @@ public:
             if (i < 3) cs.removeFromLeft(6);
 
             auto& ce = ctrlEditors[static_cast<size_t>(i)];
+            ce.header.setVisible(visible);
+            ce.nameEdit.setVisible(visible);
+            ce.colorBox.setVisible(visible);
+            ce.modeBtn.setVisible(visible);
+            if (!visible) continue;
             auto topRow = col.removeFromTop(30);
             ce.header.setBounds(topRow.removeFromLeft(76));
             ce.nameEdit.setBounds(topRow);
@@ -264,7 +285,7 @@ private:
         juce::Label      header;
         juce::TextEditor nameEdit;
         juce::ComboBox   colorBox;
-        juce::TextButton modeBtn { "TOGGLE" };
+        juce::TextButton modeBtn { "Alternar" };
     };
 
     class AssignRowWidget final : public juce::Component
@@ -565,7 +586,7 @@ private:
             ce.nameEdit.setText(cfg.label, juce::dontSendNotification);
             ce.colorBox.setSelectedId(static_cast<int>(cfg.color) + 1, juce::dontSendNotification);
             ce.header.setColour(juce::Label::textColourId, AssignManager::getCtrlColour(cfg.color));
-            ce.modeBtn.setButtonText(cfg.momentary ? "MOMENT" : "TOGGLE");
+            ce.modeBtn.setButtonText(cfg.momentary ? "Segurar" : "Alternar");
             ce.modeBtn.setColour(juce::TextButton::buttonColourId,
                                  cfg.momentary ? juce::Colour(0xFF68E6B1) : juce::Colour(0xFF0F766E));
         }
@@ -584,6 +605,7 @@ private:
 
         const int count = static_cast<int>(assignMgr.getSlots().size());
         addButton.setEnabled(count < AssignManager::kMaxAssignSlots);
+        midiButton.setEnabled(addButton.isEnabled());
         addButton.setButtonText("+ ADD (" + juce::String(count) + "/16)");
 
         if (count == 0)
@@ -645,6 +667,7 @@ private:
     juce::Label subLabel;
     std::array<juce::Label, 6> headings;
     juce::Label footerHintLabel;
+    juce::TextButton macros{"CTRL 1-4"},midiButton{"+ MIDI CC"};
     juce::Rectangle<int> ctrlStripBounds;
 
     std::array<CtrlEditorGroup, AssignManager::kNumCtrlMacros> ctrlEditors;

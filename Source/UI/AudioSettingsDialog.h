@@ -72,6 +72,42 @@ public:
         asioTipLabel.setColour(juce::Label::textColourId, PixelPalette::textGold);
         asioTipLabel.setJustificationType(juce::Justification::centred);
         addAndMakeVisible(asioTipLabel);
+        gtAudio.onClick=[this] { connectAudio(); updateLiveStatus(); };
+        gtMidi.onClick=[this]
+        {
+            auto& manager=engine.getDeviceManager();
+            notice="GT-100 MIDI ausente. Confira USB e driver BOSS.";
+            for (auto input:juce::MidiInput::getAvailableDevices())
+            {
+                if (!MidiControllerManager::isGt100(input.name)) continue;
+                manager.setMidiInputDeviceEnabled(input.identifier,true);
+                if (manager.isMidiInputDeviceEnabled(input.identifier))
+                {
+                    notice="MIDI ativo: "+input.name;
+                    break;
+                }
+                notice="Falha ao abrir MIDI. Feche outros editores da GT-100.";
+            }
+            updateLiveStatus();
+        };
+        auto& midi=engine.getMidiController();
+        scenes.setToggleState(midi.pcScenes(),juce::dontSendNotification);
+        scenes.setTooltip("PC 0-7 = cenas A-H. Repete a cada 8. Ignora banco e troca de preset para todas as entradas.");
+        scenes.onClick=[this]
+        {
+            auto& m=engine.getMidiController();
+            m.setPcScenes(scenes.getToggleState());
+            m.saveToDisk();
+        };
+        addAndMakeVisible(gtAudio);
+        addAndMakeVisible(gtMidi);
+        addAndMakeVisible(scenes);
+        for (auto* label:{&monitor,&driver})
+        {
+            label->setColour(juce::Label::textColourId,PixelPalette::emeraldMint);
+            label->setJustificationType(juce::Justification::centred);
+            addAndMakeVisible(label);
+        }
 
         updateLiveStatus();
         setSize(720, 648);
@@ -94,6 +130,13 @@ public:
 
         auto bottomBtns = b.removeFromBottom(36);
         b.removeFromBottom(6);
+        auto row=b.removeFromBottom(32);
+        gtAudio.setBounds(row.removeFromLeft(140).reduced(2,0));
+        gtMidi.setBounds(row.removeFromLeft(140).reduced(2,0));
+        scenes.setBounds(row);
+        monitor.setBounds(b.removeFromBottom(26));
+        driver.setBounds(b.removeFromBottom(26));
+        b.removeFromBottom(6);
         asioTipLabel.setBounds(b.removeFromBottom(36));
         b.removeFromBottom(6);
         latencySummaryLabel.setBounds(b.removeFromBottom(30));
@@ -110,6 +153,43 @@ public:
     }
 
 private:
+    void connectAudio()
+    {
+        if (rigState.callModeEnabled.load()) { notice="Desative CALL antes de trocar o driver."; return; }
+        auto& manager=engine.getDeviceManager();
+        notice="ASIO da GT-100 ausente. Confira USB e driver BOSS.";
+        for (auto* type:manager.getAvailableDeviceTypes())
+        {
+            if (!type->getTypeName().equalsIgnoreCase("ASIO")) continue;
+            type->scanForDevices();
+            for (auto name:type->getDeviceNames(false))
+            {
+                if (!MidiControllerManager::isGt100(name)) continue;
+                const auto previous=manager.getAudioDeviceSetup();
+                const auto previousType=manager.getCurrentAudioDeviceType();
+                manager.setCurrentAudioDeviceType(type->getTypeName(),true);
+                juce::AudioDeviceManager::AudioDeviceSetup setup;
+                setup.inputDeviceName=setup.outputDeviceName=name;
+                setup.useDefaultInputChannels=setup.useDefaultOutputChannels=false;
+                setup.inputChannels.setRange(0,2,true);
+                setup.outputChannels.setRange(0,2,true);
+                auto error=manager.setAudioDeviceSetup(setup,true);
+                auto* dev=manager.getCurrentAudioDevice();
+                if (error.isEmpty() && dev && engine.isCurrentDeviceAsio() && dev->getName()==name
+                    && !dev->getActiveInputChannels().isZero() && !dev->getActiveOutputChannels().isZero())
+                {
+                    notice="ASIO ativo: "+name+"  |  Confira os canais de entrada e saída.";
+                    engine.saveAudioSettings();
+                    return;
+                }
+                manager.setCurrentAudioDeviceType(previousType,true);
+                auto restored=manager.setAudioDeviceSetup(previous,true);
+                notice=restored.isEmpty() ? "GT-100 indisponível. "+error : "Revise o dispositivo de áudio. "+restored;
+                return;
+            }
+        }
+    }
+
     void timerCallback() override
     {
         if (isShowing())
@@ -121,6 +201,15 @@ private:
         auto* dev = engine.getDeviceManager().getCurrentAudioDevice();
         const bool hasPanel = (dev != nullptr && dev->hasControlPanel());
         const bool isAsio   = engine.isCurrentDeviceAsio();
+        driver.setText(dev ? dev->getTypeName()+"  /  "+dev->getName() : juce::String("Sem áudio"),juce::dontSendNotification);
+        auto& m=engine.getMidiController();
+        const int cc=m.monitorCc.load(), pc=m.monitorPc.load(), channel=m.getChannelFilter();
+        auto ch=[](int event){return " Ch "+juce::String(event>>16);};
+        juce::String line="MIDI IN   |   ";
+        line+=cc<0 ? juce::String("CC --") : "CC "+juce::String((cc>>8)&127)+" = "+juce::String(cc&127)+ch(cc);
+        line+=pc<0 ? juce::String("   |   PC --") : "   |   PC "+juce::String(pc&127)+ch(pc);
+        line+="   |   Filtro: "+(channel ? juce::String(channel) : juce::String("Omni"));
+        monitor.setText(line,juce::dontSendNotification);
 
         asioPanelBtn.setEnabled(hasPanel);
         asioPanelBtn.setButtonText(isAsio ? "Open ASIO Control Panel" : "ASIO Control Panel (Select ASIO)");
@@ -154,6 +243,7 @@ private:
         {
             tipTxt = "Caminho DSP em 0.0 ms (Zero-Latency)! Toda latencia atual vem apenas do driver (" + juce::String(drvMs, 1) + " ms).";
         }
+        if (notice.isNotEmpty()) tipTxt=notice;
         if (asioTipLabel.getText() != tipTxt)
             asioTipLabel.setText(tipTxt, juce::dontSendNotification);
     }
@@ -168,6 +258,10 @@ private:
     juce::TextButton resetAudioBtn;
     juce::Label      latencySummaryLabel;
     juce::Label      asioTipLabel;
+    juce::TextButton gtAudio{"GT-100 ASIO"},gtMidi{"GT-100 MIDI"};
+    juce::ToggleButton scenes{"PC para cenas A-H (global)"};
+    juce::Label monitor,driver;
+    juce::String notice;
 };
 
 class AudioSettingsDialog

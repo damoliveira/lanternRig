@@ -60,6 +60,7 @@ void MidiControllerManager::resetDefaults()
     for (auto& slot : ccSlots)
         slot.store(0ull, std::memory_order_relaxed);
     channelFilter.store(0, std::memory_order_relaxed);
+    setPcScenes(false);
     doubleTapWindowMs.store(300, std::memory_order_relaxed);
     longPressThresholdMs.store(600, std::memory_order_relaxed);
     setMapping(11, MidiTarget::WhammyTreadle, MidiTriggerMode::Toggle);
@@ -207,6 +208,7 @@ void MidiControllerManager::loadFromDisk()
     for (auto& slot : ccSlots)
         slot.store(0ull, std::memory_order_relaxed);
 
+    setPcScenes(obj->hasProperty("pcScenes") && bool(obj->getProperty("pcScenes")));
     if (obj->hasProperty("channelFilter"))
         setChannelFilter(static_cast<int>(obj->getProperty("channelFilter")));
     if (obj->hasProperty("doubleTapWindowMs"))
@@ -246,6 +248,7 @@ void MidiControllerManager::saveToDisk() const
     auto* root = new juce::DynamicObject();
     root->setProperty("schemaVersion", 2);
     root->setProperty("channelFilter", getChannelFilter());
+    root->setProperty("pcScenes",pcScenes());
     root->setProperty("doubleTapWindowMs", getDoubleTapWindowMs());
     root->setProperty("longPressThresholdMs", getLongPressThresholdMs());
 
@@ -295,6 +298,10 @@ void MidiControllerManager::processIncomingMidiMessage(const juce::MidiMessage& 
                                                        RigState& state,
                                                        AssignManager* assignManager) noexcept
 {
+    if (message.isController())
+        monitorCc.store((message.getChannel()<<16) | (message.getControllerNumber()<<8) | message.getControllerValue());
+    else if (message.isProgramChange())
+        monitorPc.store((message.getChannel()<<16) | message.getProgramChangeNumber());
     const int filterCh = channelFilter.load(std::memory_order_relaxed);
     if (filterCh > 0 && message.getChannel() != filterCh)
         return;
@@ -305,6 +312,11 @@ void MidiControllerManager::processIncomingMidiMessage(const juce::MidiMessage& 
         const int pc   = std::clamp(message.getProgramChangeNumber(), 0, 127);
         const int bank = midiHasBankSelected ? std::clamp(midiBankSelected, 0, 127) : -1;
         midiHasBankSelected = false;
+        if (pcScenes())
+        {
+            pendingSceneRecall.store(pc%8,std::memory_order_release);
+            return;
+        }
         const int packed = ((bank + 1) << 8) | pc;
         pendingBankAndPatch.store(packed, std::memory_order_release);
         pendingProgramChange.store(pc, std::memory_order_release);

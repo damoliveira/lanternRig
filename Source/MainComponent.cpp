@@ -1012,6 +1012,7 @@ MainComponent::MainComponent()
         m.addSectionHeader("MIDI & Controle Remoto");
         m.addItem(1, learnOn ? "Desativar MIDI Learn" : "Ativar MIDI Learn (Clique em qualquer knob)", true, learnOn);
         m.addItem(2, "Editor de Mapa MIDI CC...");
+        m.addItem(17,"Assign do preset (MIDI CC / CTRL)...");
         m.addItem(3, "Phone Wi-Fi Remote (:" + juce::String(port) + ")...");
         m.addSeparator();
         flushHistory();
@@ -1069,6 +1070,7 @@ MainComponent::MainComponent()
                     juce::CallOutBox::launchAsynchronously(std::move(panel),
                         getLocalArea(&stageMenuButton,stageMenuButton.getLocalBounds()),this);
                 }
+                else if (chosen==17) openAssignMatrixDialog();
                 else if (chosen==11) toggleInfiniteFreeze();
                 else if (chosen>=12 && chosen<=15) audioEngine.ambience.depthDb.store((chosen-12)*6);
                 else if (chosen==10) openSceneMorph(getLocalArea(&stageMenuButton,stageMenuButton.getLocalBounds()));

@@ -1094,6 +1094,22 @@ void transitions()
         check(PresetManager::fromJsonVar(data,read) && !read.sceneMorph.forwardMs
               && !read.sceneMorph.returnMs && !read.sceneMorph.pedal && read.ambientLevel==1.f,"old presets recall instantly");
         MidiControllerManager midi;
+        check(midi.isGt100("BOSS GT-100") && midi.isGt100("2- GT 100 MIDI")
+              && !midi.isGt100("GT-1000") && !midi.isGt100("ASIO4ALL v2"),"GT-100 driver matching");
+        midi.setChannelFilter(2);
+        midi.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(1,80,127),live,nullptr);
+        check(midi.monitorCc.load()==((1<<16)|(80<<8)|127),"monitor before MIDI filter");
+        midi.setPcScenes(true);
+        midi.processIncomingMidiMessage(juce::MidiMessage::programChange(1,3),live,nullptr);
+        check(midi.consumePendingSceneRecall()==-1 && midi.monitorPc.load()==65539,"filtered PC visible only");
+        midi.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(2,0,4),live,nullptr);
+        midi.processIncomingMidiMessage(juce::MidiMessage::programChange(2,10),live,nullptr);
+        int bankIndex=-1,patchIndex=-1;
+        check(midi.consumePendingSceneRecall()==2 && !midi.consumePendingBankAndPatch(bankIndex,patchIndex),"PC scene only");
+        midi.setPcScenes(false);
+        midi.processIncomingMidiMessage(juce::MidiMessage::programChange(2,10),live,nullptr);
+        check(midi.consumePendingBankAndPatch(bankIndex,patchIndex) && bankIndex==-1 && patchIndex==10,"PC patch restored");
+        midi.setChannelFilter(0);
         midi.setMapping(74,MidiTarget::SceneMorph);
         midi.setMapping(75,MidiTarget::Scene3);
         midi.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(1,75,127),live,nullptr);
