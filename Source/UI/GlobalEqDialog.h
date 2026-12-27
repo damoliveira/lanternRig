@@ -157,7 +157,7 @@ public:
                      std::function<void()> onEqChangedCb)
     {
         juce::DialogWindow::LaunchOptions opts;
-        opts.dialogTitle = "LanternRig - Global Output EQ (PHONES / PA)";
+        opts.dialogTitle = "Rig Dos Lanterna - Global Output EQ (PHONES / PA)";
         opts.dialogBackgroundColour = PixelPalette::bgCanvas;
         opts.content.setOwned(new GlobalEqDialog(artAssets, eq, state, std::move(onEqChangedCb)));
         opts.componentToCentreAround = parent;

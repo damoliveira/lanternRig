@@ -13,57 +13,58 @@ namespace worship
  */
 namespace PixelPalette
 {
-    // Deep Oa Cosmic Space & Dark Emerald Armor Surfaces
-    inline const juce::Colour bgCanvas      { 0xFF090F12 }; // Deep Cosmic Oa Obsidian
-    inline const juce::Colour bgHudBar      { 0xFF101C20 }; // Oa Sector 2814 Command Deck HUD
-    inline const juce::Colour bgSubBar      { 0xFF10191D }; // Bank / Patch RPG Bar
-    inline const juce::Colour panelBody     { 0xFF162427 }; // Dark Emerald Slate Armor
-    inline const juce::Colour panelBodyOff  { 0xFF121D21 }; // Dimmed Bypassed Emerald Armor
-    inline const juce::Colour panelWell     { 0xFF0E171B }; // Recessed Emerald Well (never pure #000)
-    inline const juce::Colour outlineDark   { 0xFF293B3F }; // Crisp 2px Obsidian Pixel Outline
-    inline const juce::Colour bevelLight    { 0xFF34514D }; // Emerald Willpower Inner Bevel
-    inline const juce::Colour bevelShadow   { 0xFF060E0B }; // Bottom/Right Inner Shadow
+    // Studio Dark Matte Charcoal Chassis (Astigmatism-Safe across ALL 9 Lantern Corps!)
+    inline juce::Colour bgCanvas      { 0xFF101317 }; // Matte Studio Charcoal Base
+    inline juce::Colour bgHudBar      { 0xFF161B22 }; // Top Command Header Surface
+    inline juce::Colour bgSubBar      { 0xFF14181F }; // Stage Utility Sub-Bar
+    inline juce::Colour panelBody     { 0xFF161B22 }; // Card / Panel Body
+    inline juce::Colour panelBodyOff  { 0xFF13171D }; // Dimmed Bypassed Card Body
+    inline juce::Colour panelWell     { 0xFF101317 }; // Recessed Control Well
+    inline juce::Colour outlineDark   { 0xFF262E38 }; // Crisp Matte Outline
+    inline juce::Colour bevelLight    { 0xFF2D3744 }; // Subtle Top/Left Bevel
+    inline juce::Colour bevelShadow   { 0xFF0A0C0F }; // Bottom/Right Inner Shadow
 
-    // Astigmatism-Friendly Anti-Halation Text Palette (Zero neon glare, >= 7:1 contrast!)
-    inline const juce::Colour textPrimary   { 0xFFEAF5EF }; // Soft Mint-Alabaster (Titles, Active Values)
-    inline const juce::Colour textSecondary { 0xFFBCD4C8 }; // Cool Sage Mist (Knob Labels, Inactive Tabs)
-    inline const juce::Colour textMuted     { 0xFF91A9AA }; // Slate Pine (Muted/Disabled — still legible!)
-    inline const juce::Colour textDarkInk   { 0xFF07120E }; // Dark Obsidian ink on bright emerald/gold buttons
-    inline const juce::Colour textShadow    { 0xFF293B3F }; // Crisp 1px drop shadow behind light text
-    inline const juce::Colour textGold      { 0xFFF6CB88 }; // Solar Gold / RPG Highlight
-    inline const juce::Colour learnGold     { 0xFFFFCF8B }; // MIDI Learn Pulsing Solar Gold
+    // Astigmatism-Friendly Anti-Halation Text Palette (1-Meter Readability, >= 7:1 contrast!)
+    inline juce::Colour textPrimary   { 0xFFE8EDF2 }; // Crisp Off-White
+    inline juce::Colour textSecondary { 0xFFB8C4D0 }; // Cool Studio Silver-Mist
+    inline juce::Colour textMuted     { 0xFF8A97A6 }; // Muted Slate (still legible!)
+    inline juce::Colour textDarkInk   { 0xFF101317 }; // High-contrast dark ink on bright accent fills
+    inline juce::Colour textShadow    { 0xFF1E242D }; // Crisp 1px drop shadow
+    inline juce::Colour textGold      { 0xFFF4D03F }; // Secondary Warm Highlight
+    inline juce::Colour learnGold     { 0xFFFFCF8B }; // MIDI Learn Highlight
 
-    // Lantern Emotional Spectrum Accents per Module (Instant 1-Meter Recognition)
-    inline const juce::Colour emeraldWill   { 0xFF3FD99C }; // Willpower Emerald Primary
-    inline const juce::Colour emeraldRing   { 0xFF66E0B1 }; // Power Ring Radiant Emerald
-    inline const juce::Colour emeraldMint   { 0xFF4ADE80 }; // Active Power Ring Aura
-    inline const juce::Colour hopeBlue      { 0xFF77DDCB }; // Hope Blue (Reverb / Comp)
+    // Active Lantern Corps Dynamic Theme Accents (updated live by CorpsThemeManager!)
+    inline juce::Colour corpsDeepTint { 0xFF163826 }; // Deep Tint (Cards / Active Borders)
+    inline juce::Colour emeraldWill   { 0xFF2ECC71 }; // Primary Corps Accent
+    inline juce::Colour emeraldRing   { 0xFF58D68D }; // Secondary / Hover Corps Accent
+    inline juce::Colour emeraldMint   { 0xFF58D68D }; // Active Glow / Highlight Accent
+    inline juce::Colour hopeBlue      { 0xFF58D68D };
 
-    inline const juce::Colour inputCyan     { 0xFF66E0B1 }; // Willpower Emerald-Mint (Gate / Core HUD)
-    inline const juce::Colour compSkyBlue   { 0xFF77DDCB }; // Hope Blue (Parallel Comp)
-    inline const juce::Colour pogViolet     { 0xFF8FCAC9 }; // Compassion Indigo / Violet (POG)
-    inline const juce::Colour pogPink       { 0xFFE879F9 };
-    inline const juce::Colour whammyRed     { 0xFFEF4444 }; // Rage Crimson (Whammy / Clip / REC)
-    inline const juce::Colour whammyGold    { 0xFFF6CB88 };
-    inline const juce::Colour wahLime       { 0xFFEC4899 }; // Star Sapphire Magenta (Wah / Auto-Wah)
-    inline const juce::Colour wahMagenta    { 0xFFF472B6 };
-    inline const juce::Colour fusionRoyal   { 0xFF8FCAC9 }; // Compassion Violet (Fusion ODS)
-    inline const juce::Colour ts8Emerald    { 0xFF3FD99C }; // Willpower Emerald Ring (TS8)
-    inline const juce::Colour ts8Glow       { 0xFF4ADE80 }; // Power Ring Mint Glow
-    inline const juce::Colour bbGold        { 0xFFECB977 }; // Solar Gold (BB Preamp / Solo Boost)
-    inline const juce::Colour bbRoyalBlue   { 0xFFF6CB88 };
-    inline const juce::Colour ampCrimson    { 0xFF49D8A1 }; // Oa Emerald Amp Command Deck
-    inline const juce::Colour ampTubeAmber  { 0xFFF4C18B }; // Classic Warm Tube Filament
-    inline const juce::Colour cabCopper     { 0xFFEABD8B }; // Warm Amber / Orange (Dual Cab IR)
-    inline const juce::Colour cabSilver     { 0xFFCBD5E1 };
-    inline const juce::Colour modMagenta    { 0xFF8FCAC9 }; // Compassion Violet (Stereo Mod / MicroPitch)
-    inline const juce::Colour modCyan       { 0xFF77DDCB };
-    inline const juce::Colour delayTeal     { 0xFF5FD4B0 }; // Hope Teal (Stereo Delay)
-    inline const juce::Colour delayNeon     { 0xFF8CEACA };
-    inline const juce::Colour reverbIndigo  { 0xFF77DDCB }; // Hope Blue (Stereo Reverb / Cloud / Freeze)
-    inline const juce::Colour reverbStar    { 0xFFFFCF8B };
-    inline const juce::Colour padGold       { 0xFFF6C884 }; // Solar Gold (12-Key Worship Pads)
-    inline const juce::Colour outputEmerald { 0xFF3FD99C }; // Willpower Power Battery Output
+    inline juce::Colour inputCyan     { 0xFF58D68D };
+    inline juce::Colour compSkyBlue   { 0xFF58D68D };
+    inline juce::Colour pogViolet     { 0xFF58D68D };
+    inline juce::Colour pogPink       { 0xFFE396F2 };
+    inline juce::Colour whammyRed     { 0xFFE04338 }; // Clip / REC Warning Crimson
+    inline juce::Colour whammyGold    { 0xFFF4D03F };
+    inline juce::Colour wahLime       { 0xFF58D68D };
+    inline juce::Colour wahMagenta    { 0xFFE396F2 };
+    inline juce::Colour fusionRoyal   { 0xFF58D68D };
+    inline juce::Colour ts8Emerald    { 0xFF2ECC71 };
+    inline juce::Colour ts8Glow       { 0xFF58D68D };
+    inline juce::Colour bbGold        { 0xFFECB977 };
+    inline juce::Colour bbRoyalBlue   { 0xFFF6CB88 };
+    inline juce::Colour ampCrimson    { 0xFF2ECC71 };
+    inline juce::Colour ampTubeAmber  { 0xFFF4C18B };
+    inline juce::Colour cabCopper     { 0xFFEABD8B };
+    inline juce::Colour cabSilver     { 0xFFCBD5E1 };
+    inline juce::Colour modMagenta    { 0xFF58D68D };
+    inline juce::Colour modCyan       { 0xFF58D68D };
+    inline juce::Colour delayTeal     { 0xFF2ECC71 };
+    inline juce::Colour delayNeon     { 0xFF58D68D };
+    inline juce::Colour reverbIndigo  { 0xFF58D68D };
+    inline juce::Colour reverbStar    { 0xFFF4D03F };
+    inline juce::Colour padGold       { 0xFFF6C884 };
+    inline juce::Colour outputEmerald { 0xFF2ECC71 };
 }
 
 /**
@@ -74,7 +75,8 @@ namespace PixelPalette
  */
 namespace LanternUI
 {
-inline const juce::Colour mint(0xff68e6b1), gold(0xffffce8b), line(0xff2b4143), muted(0xff9bb4b4);
+inline juce::Colour mint(0xff2ecc71), hover(0xff58d68d), deepTint(0xff163826),
+                    gold(0xffffce8b), line(0xff262e38), muted(0xff8a97a6);
 
 inline void dial(juce::Graphics& g, juce::Rectangle<float> bounds, float fraction,
                  juce::Colour accent, bool focused)

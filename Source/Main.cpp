@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "BinaryData.h"
 #include "MainComponent.h"
+#include "UI/CorpsThemeManager.h"
 
 namespace worship
 {
@@ -8,13 +9,13 @@ namespace worship
 class WorshipRigApplication final : public juce::JUCEApplication
 {
 public:
-    const juce::String getApplicationName() override    { return JUCE_APPLICATION_NAME_STRING; }
+    const juce::String getApplicationName() override    { return "Rig Dos Lanterna"; }
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
     bool moreThanOneInstanceAllowed() override          { return false; }
 
     void initialise(const juce::String&) override
     {
-        mainWindow = std::make_unique<MainWindow>(getApplicationName());
+        mainWindow = std::make_unique<MainWindow>("Rig Dos Lanterna");
     }
 
     void shutdown() override
@@ -35,12 +36,12 @@ private:
     public:
         explicit MainWindow(const juce::String& name)
             : DocumentWindow(name,
-                             juce::Colour(0xFF08110E),
+                             juce::Colour(0xFF101317),
                              DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar(true);
 
-            // Bind high-resolution Emerald Lantern Shield icon for Taskbar, Title Bar & Alt+Tab
+            // Initial fallback icon before MainComponent restores user's chosen Corps & Lantern/Ring shape
             if constexpr (BinaryData::lantern_icon_256_pngSize > 0)
             {
                 const auto iconImg = juce::ImageCache::getFromMemory(
@@ -56,6 +57,9 @@ private:
             setResizeLimits(1100, 680, 3840, 2160);
             centreWithSize(getWidth(), getHeight());
             setVisible(true);
+
+            // Apply restored Corps / Lantern-or-Ring icon to native Win32 HWND + Taskbar immediately
+            CorpsThemeManager::instance().applyWindowAndTaskbarIcon(this);
         }
 
         void closeButtonPressed() override

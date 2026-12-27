@@ -100,13 +100,13 @@ public:
         g.fillAll(PixelPalette::bgCanvas);
 
         auto header = getLocalBounds().removeFromTop(42);
-        PixelArtAssets::drawBayerDitherBar(g, header, juce::Colour(0xFF103828), juce::Colour(0xFF0A1611), 2);
+        PixelArtAssets::drawBayerDitherBar(g, header, LanternUI::deepTint, PixelPalette::bgCanvas, 2);
         g.setColour(PixelPalette::outlineDark);
         g.fillRect(header.getX(), header.getBottom() - 2, header.getWidth(), 2);
 
         g.setFont(assets.makeFont(18.0f, true));
-        g.setColour(PixelPalette::emeraldMint);
-        g.drawText("LANTERNRIG LIBRARY MANAGER // BANKS -> PATCHES -> 8 SCENES",
+        g.setColour(LanternUI::mint);
+        g.drawText("RIG DOS LANTERNA // LIBRARY MANAGER (BANKS -> PATCHES -> 8 SCENES)",
                    header.reduced(14, 4), juce::Justification::centredLeft, true);
 
         // Column frames & titles
@@ -208,7 +208,7 @@ public:
     {
         juce::DialogWindow::LaunchOptions opts;
         opts.content.setOwned(new LibraryManagerDialog(artAssets, pm, currentBankIdx, currentPatchIdx, std::move(cbs)));
-        opts.dialogTitle                  = "LanternRig — Library Manager (Banks & Patches)";
+        opts.dialogTitle                  = "Rig Dos Lanterna — Library Manager (Banks & Patches)";
         opts.dialogBackgroundColour       = PixelPalette::bgCanvas;
         opts.escapeKeyTriggersCloseButton = true;
         opts.useNativeTitleBar = false;

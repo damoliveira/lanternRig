@@ -882,8 +882,8 @@ public:
         juce::DialogWindow::LaunchOptions opts;
         opts.content.setOwned(new AmpFaceplateDialog(artAssets, engine, state, slot, std::move(onEdited)));
         opts.dialogTitle                  = (slot == AmpSlotId::AmpB)
-                                                ? "LanternRig — Amp B Faceplate (Dual Amp Rig)"
-                                                : "LanternRig — Amp A Faceplate";
+                                                ? "Rig Dos Lanterna — Amp B Faceplate (Dual Amp Rig)"
+                                                : "Rig Dos Lanterna — Amp A Faceplate";
         opts.dialogBackgroundColour       = PixelPalette::bgCanvas;
         opts.escapeKeyTriggersCloseButton = true;
         opts.useNativeTitleBar = false;

@@ -33,19 +33,23 @@ struct ResolvedAsset
 
 struct LastSessionState
 {
-    bool         valid           { false };
-    int          bankIndex       { -1 };
-    int          presetIndex     { -1 };
+    bool         valid             { false };
+    int          bankIndex         { -1 };
+    int          presetIndex       { -1 };
     juce::String bankName;
     juce::String presetName;
-    int          ampMode         { -1 };
-    int          ampBMode        { -1 };
+    int          ampMode           { -1 };
+    int          ampBMode          { -1 };
     juce::String namAPath;
     juce::String namBPath;
-    bool         cabUseCustomIr  { false };
-    bool         cabUseCustomIrB { false };
+    bool         cabUseCustomIr    { false };
+    bool         cabUseCustomIrB   { false };
     juce::String irAPath;
     juce::String irBPath;
+    juce::String corpsThemeId      { "green" };
+    juce::String iconShape         { "lantern" };
+    bool         syncIconWithTheme { true };
+    juce::String customIconCorpsId { "green" };
 };
 
 /**

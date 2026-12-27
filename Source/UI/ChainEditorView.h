@@ -2136,7 +2136,7 @@ private:
     {
         const float cy = inJackPos.y;
         const float strokeW = std::max(2.2f, 2.8f * uiScale);
-        const juce::Colour wireCol(0xFF44695E);
+        const juce::Colour wireCol = juce::Colour(0xFF28303B).interpolatedWith(LanternUI::mint, 0.48f);
 
         auto drawStraight = [&](float x1, float y1, float x2, float y2, juce::Colour col)
         {
@@ -2254,11 +2254,18 @@ private:
         const bool selected = (selectionKind == SelectionKind::Node && selectedNode == nb.node);
         const bool hovered  = (hoveredNode == nb.node);
         const auto r = nb.bodyBounds.toFloat();
-        const auto tone = selected ? LanternUI::gold : engaged ? LanternUI::mint : LanternUI::muted;
-        g.setColour((selected ? juce::Colour(0xff33332b) : engaged ? juce::Colour(0xff183932) : juce::Colour(0xff162329)).withAlpha(alphaOverride));
-        g.fillRoundedRectangle(r,9);
-        g.setColour(tone.withAlpha((selected || hovered ? 1.0f : engaged ? 0.55f : 0.24f)*alphaOverride));
-        g.drawRoundedRectangle(r,9,selected?2.0f:1.0f);
+        const auto tone = selected ? LanternUI::hover : engaged ? LanternUI::mint : LanternUI::muted;
+        if (selected)
+        {
+            g.setColour(LanternUI::mint.withAlpha(0.20f * alphaOverride));
+            g.fillRoundedRectangle(r.expanded(3.0f), 11.0f);
+        }
+        g.setColour((selected ? LanternUI::deepTint.brighter(0.18f)
+                              : engaged ? LanternUI::deepTint
+                                        : juce::Colour(0xFF161B22)).withAlpha(alphaOverride));
+        g.fillRoundedRectangle(r, 9);
+        g.setColour(tone.withAlpha((selected || hovered ? 1.0f : engaged ? 0.62f : 0.24f) * alphaOverride));
+        g.drawRoundedRectangle(r, 9, selected ? 2.2f : 1.0f);
         const float cx=r.getCentreX(), cy=r.getY()+r.getHeight()*(nb.hasFootswitch?0.33f:0.5f);
         g.setColour(tone.withAlpha(alphaOverride));
         if (isCabNode(nb.node))

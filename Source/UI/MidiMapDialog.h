@@ -149,7 +149,7 @@ public:
                      std::function<void()> onChangedCb)
     {
         juce::DialogWindow::LaunchOptions opts;
-        opts.dialogTitle = "LanternRig - MIDI Multi-Action & Gesture Editor";
+        opts.dialogTitle = "Rig Dos Lanterna - MIDI Multi-Action & Gesture Editor";
         opts.dialogBackgroundColour = PixelPalette::bgCanvas;
         opts.content.setOwned(new MidiMapDialog(mgr, std::move(onChangedCb)));
         opts.componentToCentreAround = parent;

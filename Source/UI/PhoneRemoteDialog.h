@@ -69,7 +69,7 @@ public:
     static void show(WebRemoteServer& srv, juce::Component* parent)
     {
         juce::DialogWindow::LaunchOptions opts;
-        opts.dialogTitle = "LanternRig - Power Ring Wi-Fi Remote";
+        opts.dialogTitle = "Rig Dos Lanterna - Power Ring Wi-Fi Remote";
         opts.dialogBackgroundColour = PixelPalette::bgCanvas;
         opts.content.setOwned(new PhoneRemoteDialog(srv));
         opts.componentToCentreAround = parent;

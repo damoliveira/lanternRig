@@ -1,4 +1,5 @@
 #include "UI/PixelHeroLookAndFeel.h"
+#include "UI/CorpsThemeManager.h"
 #include <algorithm>
 #include <cmath>
 
@@ -61,6 +62,11 @@ void drawFacetedGemLed(juce::Graphics& g,
 PixelHeroLookAndFeel::PixelHeroLookAndFeel(const PixelArtAssets& artAssets)
     : assets(artAssets)
 {
+    refreshThemeColours();
+}
+
+void PixelHeroLookAndFeel::refreshThemeColours()
+{
     setColour(juce::ListBox::backgroundColourId, PixelPalette::panelWell);
     setColour(juce::ListBox::outlineColourId, LanternUI::line);
     setColour(juce::ListBox::textColourId, PixelPalette::textPrimary);
@@ -74,21 +80,21 @@ PixelHeroLookAndFeel::PixelHeroLookAndFeel(const PixelArtAssets& artAssets)
     setColour(juce::ResizableWindow::backgroundColourId, PixelPalette::bgCanvas);
     setColour(juce::PopupMenu::backgroundColourId,       PixelPalette::panelBody);
     setColour(juce::PopupMenu::textColourId,             PixelPalette::textPrimary);
-    setColour(juce::PopupMenu::highlightedBackgroundColourId, juce::Colour(0xFF163D2E));
-    setColour(juce::PopupMenu::highlightedTextColourId,  PixelPalette::emeraldMint);
+    setColour(juce::PopupMenu::highlightedBackgroundColourId, LanternUI::deepTint);
+    setColour(juce::PopupMenu::highlightedTextColourId,  LanternUI::hover);
     setColour(juce::TooltipWindow::backgroundColourId,   PixelPalette::panelBody);
     setColour(juce::TooltipWindow::textColourId,         PixelPalette::textPrimary);
-    setColour(juce::TooltipWindow::outlineColourId,      PixelPalette::emeraldWill);
+    setColour(juce::TooltipWindow::outlineColourId,      LanternUI::mint);
     setColour(juce::Slider::textBoxTextColourId,         PixelPalette::textPrimary);
     setColour(juce::Slider::textBoxBackgroundColourId,   juce::Colours::transparentBlack);
     setColour(juce::Slider::textBoxOutlineColourId,      juce::Colours::transparentBlack);
     setColour(juce::AlertWindow::backgroundColourId,     PixelPalette::panelBody);
     setColour(juce::AlertWindow::textColourId,           PixelPalette::textPrimary);
-    setColour(juce::AlertWindow::outlineColourId,        PixelPalette::emeraldWill);
+    setColour(juce::AlertWindow::outlineColourId,        LanternUI::mint);
     setColour(juce::TextEditor::backgroundColourId,      PixelPalette::panelWell);
     setColour(juce::TextEditor::textColourId,            PixelPalette::textPrimary);
     setColour(juce::TextEditor::outlineColourId,         PixelPalette::bevelLight);
-    setColour(juce::TextEditor::focusedOutlineColourId,  PixelPalette::emeraldMint);
+    setColour(juce::TextEditor::focusedOutlineColourId,  LanternUI::hover);
 }
 
 void PixelHeroLookAndFeel::drawRotarySlider(juce::Graphics& g,
@@ -99,10 +105,10 @@ void PixelHeroLookAndFeel::drawRotarySlider(juce::Graphics& g,
                                             juce::Slider& slider)
 {
     juce::ignoreUnused(rotaryStartAngle, rotaryEndAngle);
-    const auto colour = slider.findColour(juce::Slider::rotarySliderFillColourId);
-    const auto tone = colour.getRed() > colour.getGreen() + 25 ? LanternUI::gold : LanternUI::mint;
-    LanternUI::dial(g, juce::Rectangle<int>(x,y,width,height).toFloat(), sliderPosProportional,
-                    tone.withMultipliedAlpha(slider.isEnabled() ? 1.0f : 0.36f), slider.isMouseOverOrDragging());
+    const bool active = slider.isMouseOverOrDragging();
+    const auto tone   = active ? LanternUI::hover : LanternUI::mint;
+    LanternUI::dial(g, juce::Rectangle<int>(x, y, width, height).toFloat(), sliderPosProportional,
+                    tone.withMultipliedAlpha(slider.isEnabled() ? 1.0f : 0.36f), active);
 }
 
 void PixelHeroLookAndFeel::drawLinearSlider(juce::Graphics& g,
@@ -118,9 +124,9 @@ void PixelHeroLookAndFeel::drawLinearSlider(juce::Graphics& g,
     const float cx = vertical ? b.getCentreX() : sliderPos;
     const float cy = vertical ? sliderPos : b.getCentreY();
     auto track = b.withSizeKeepingCentre(vertical ? 4.0f : b.getWidth(), vertical ? b.getHeight() : 4.0f);
-    g.setColour(juce::Colour(0xff34494d));
+    g.setColour(juce::Colour(0xFF28303C));
     g.fillRoundedRectangle(track, 2);
-    g.setColour(LanternUI::mint.withAlpha(slider.isEnabled() ? 0.86f : 0.35f));
+    g.setColour(LanternUI::mint.withAlpha(slider.isEnabled() ? 0.88f : 0.35f));
     g.fillRoundedRectangle(vertical ? track.withTop(cy) : track.withRight(cx), 2);
     g.setColour(PixelPalette::textPrimary);
     g.fillEllipse(cx-5,cy-5,10,10);
@@ -137,11 +143,11 @@ void PixelHeroLookAndFeel::drawToggleButton(juce::Graphics& g,
         auto box = button.getLocalBounds().withSizeKeepingCentre(16,16).toFloat();
         g.setColour(on ? LanternUI::mint : PixelPalette::panelWell);
         g.fillRoundedRectangle(box, 4);
-        g.setColour(shouldDrawButtonAsHighlighted || on ? LanternUI::mint : LanternUI::muted);
+        g.setColour(shouldDrawButtonAsHighlighted || on ? LanternUI::hover : LanternUI::muted);
         g.drawRoundedRectangle(box, 4, 1);
         if (on)
         {
-            g.setColour(PixelPalette::textDarkInk);
+            g.setColour(CorpsThemeManager::contrastingInkFor(LanternUI::mint));
             const float x = box.getX(), y = box.getCentreY();
             g.drawLine(x+3,y,x+7,y+4,2);
             g.drawLine(x+7,y+4,x+13,y-4,2);
@@ -149,14 +155,16 @@ void PixelHeroLookAndFeel::drawToggleButton(juce::Graphics& g,
         return;
     }
     auto r = button.getLocalBounds().reduced(1);
-    g.setColour(on ? juce::Colour(0xff1e473d) : juce::Colour(0xff1b2a2e));
-    g.fillRoundedRectangle(r.toFloat(),5);
-    if (shouldDrawButtonAsHighlighted) { g.setColour(LanternUI::mint); g.drawRoundedRectangle(r.toFloat().reduced(0.5f),5,1); }
-    g.setColour(on ? LanternUI::mint : LanternUI::muted);
-    g.fillEllipse(float(r.getX()+5),float(r.getCentreY()-3),6,6);
-    g.setFont(assets.makeFont(12.3f,true));
+    g.setColour(on ? LanternUI::deepTint : juce::Colour(0xFF1E242D));
+    g.fillRoundedRectangle(r.toFloat(), 5);
+    g.setColour(shouldDrawButtonAsHighlighted ? LanternUI::hover : (on ? LanternUI::mint.withAlpha(0.75f) : LanternUI::line));
+    g.drawRoundedRectangle(r.toFloat().reduced(0.5f), 5, 1);
+    g.setColour(on ? LanternUI::hover : LanternUI::muted);
+    g.fillEllipse(float(r.getX()+5), float(r.getCentreY()-3), 6, 6);
+    g.setColour(on ? PixelPalette::textPrimary : PixelPalette::textSecondary);
+    g.setFont(assets.makeFont(12.3f, true));
     const auto caption = !on && button.getButtonText() == "ON" ? juce::String("OFF") : button.getButtonText();
-    g.drawFittedText(caption,r.withTrimmedLeft(12).withTrimmedRight(2),juce::Justification::centred,1,0.55f);
+    g.drawFittedText(caption, r.withTrimmedLeft(12).withTrimmedRight(2), juce::Justification::centred, 1, 0.55f);
 }
 
 void PixelHeroLookAndFeel::drawButtonBackground(juce::Graphics& g,
@@ -166,29 +174,49 @@ void PixelHeroLookAndFeel::drawButtonBackground(juce::Graphics& g,
                                                 bool shouldDrawButtonAsDown)
 {
     const auto r = button.getLocalBounds().toFloat().reduced(0.65f);
-    const bool on = button.getToggleState() || backgroundColour.getPerceivedBrightness() > 0.56f;
-    auto base = on ? LanternUI::mint : juce::Colour(0xff1a292e);
-    if (backgroundColour.getRed() > backgroundColour.getGreen() + 50)
-        base = on ? LanternUI::gold : juce::Colour(0xff442828);
-    g.setColour(shouldDrawButtonAsDown ? base.darker(0.15f) : shouldDrawButtonAsHighlighted ? base.brighter(0.12f) : base);
-    g.fillRoundedRectangle(r,6);
-    g.setColour(shouldDrawButtonAsHighlighted || button.hasKeyboardFocus(true) ? LanternUI::mint : on ? base : LanternUI::line);
-    g.drawRoundedRectangle(r,6,1);
+    const bool isDanger = (backgroundColour.getRed() > backgroundColour.getGreen() + 45)
+                       && (backgroundColour.getPerceivedBrightness() < 0.35f);
+    const bool on = button.getToggleState() || backgroundColour.getPerceivedBrightness() > 0.48f;
+    juce::Colour base = on ? LanternUI::mint
+                           : (isDanger ? juce::Colour(0xFF3D1818)
+                                       : juce::Colour(0xFF1E242D).interpolatedWith(LanternUI::deepTint, 0.22f));
+    g.setColour(shouldDrawButtonAsDown ? base.darker(0.15f)
+                                       : (shouldDrawButtonAsHighlighted ? (on ? LanternUI::hover : base.brighter(0.14f)) : base));
+    g.fillRoundedRectangle(r, 6);
+    g.setColour(shouldDrawButtonAsHighlighted || button.hasKeyboardFocus(true)
+                    ? LanternUI::hover
+                    : (on ? LanternUI::mint : LanternUI::line));
+    g.drawRoundedRectangle(r, 6, 1);
 }
 
 void PixelHeroLookAndFeel::drawButtonText(juce::Graphics& g,
                                           juce::TextButton& button,
-                                          bool /*shouldDrawButtonAsHighlighted*/,
+                                          bool shouldDrawButtonAsHighlighted,
                                           bool shouldDrawButtonAsDown)
 {
-    const auto bg = button.findColour(button.getToggleState() ? juce::TextButton::buttonOnColourId : juce::TextButton::buttonColourId);
-    const bool active = button.getToggleState() || bg.getPerceivedBrightness() > 0.56f;
-    const auto fg = button.findColour(juce::TextButton::textColourOffId);
-    auto colour = active ? PixelPalette::textDarkInk : fg.getRed() > fg.getGreen()+36 ? LanternUI::gold :
-                  fg.getGreen() > fg.getRed()+50 ? LanternUI::mint : PixelPalette::textPrimary;
-    g.setColour(colour.withMultipliedAlpha(button.isEnabled()?1.0f:0.4f));
-    g.setFont(getTextButtonFont(button,button.getHeight()));
-    g.drawFittedText(button.getButtonText(),button.getLocalBounds().reduced(4,0).translated(0,shouldDrawButtonAsDown?1:0),juce::Justification::centred,1,0.64f);
+    const auto bg = button.findColour(button.getToggleState() ? juce::TextButton::buttonOnColourId
+                                                              : juce::TextButton::buttonColourId);
+    const bool active = button.getToggleState() || bg.getPerceivedBrightness() > 0.48f;
+    juce::Colour colour;
+    if (active)
+    {
+        const auto fillCol = shouldDrawButtonAsHighlighted ? LanternUI::hover : LanternUI::mint;
+        colour = CorpsThemeManager::contrastingInkFor(fillCol);
+    }
+    else
+    {
+        const auto fg = button.findColour(juce::TextButton::textColourOffId);
+        const bool isDanger = (bg.getRed() > bg.getGreen() + 45) && (bg.getPerceivedBrightness() < 0.35f);
+        colour = isDanger ? juce::Colour(0xFFFCA5A5)
+                          : (fg == PixelPalette::textSecondary || fg == PixelPalette::textMuted
+                                 ? PixelPalette::textSecondary
+                                 : PixelPalette::textPrimary);
+    }
+    g.setColour(colour.withMultipliedAlpha(button.isEnabled() ? 1.0f : 0.4f));
+    g.setFont(getTextButtonFont(button, button.getHeight()));
+    g.drawFittedText(button.getButtonText(),
+                     button.getLocalBounds().reduced(4, 0).translated(0, shouldDrawButtonAsDown ? 1 : 0),
+                     juce::Justification::centred, 1, 0.64f);
 }
 
 void PixelHeroLookAndFeel::drawComboBox(juce::Graphics& g,

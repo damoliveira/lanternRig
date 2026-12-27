@@ -111,7 +111,7 @@ public:
         copyReport.onClick = [this]
         {
             juce::String report;
-            report << "LanternRig | " << int(rigState.sampleRate.load()) << " Hz | "
+            report << "Rig Dos Lanterna | " << int(rigState.sampleRate.load()) << " Hz | "
                    << rigState.bufferSize.load() << " samples | "
                    << (rigState.audioQualityMode.load() == 0 ? "Ultra" : "Balanced")
                    << " | Auto Protect active: " << (rigState.autoProtectTripped.load() ? "yes" : "no")
@@ -151,7 +151,7 @@ public:
                      std::function<void()> onStateUpdatedCb)
     {
         juce::DialogWindow::LaunchOptions opts;
-        opts.dialogTitle = "LanternRig - Oa Sector Telemetry & Performance Monitor";
+        opts.dialogTitle = "Rig Dos Lanterna - Oa Sector Telemetry & Performance Monitor";
         opts.dialogBackgroundColour = PixelPalette::bgCanvas;
         opts.content.setOwned(new SystemTelemetryDialog(artAssets, engine, state, std::move(onStateUpdatedCb)));
         opts.componentToCentreAround = parent;

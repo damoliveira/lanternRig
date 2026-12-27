@@ -249,6 +249,9 @@ target_sources(WorshipRig PRIVATE
     Source/UI/CallModeDialog.h
     Source/UI/ChainEditorView.h
     Source/UI/CodexPanel.h
+    Source/UI/CorpsSelectorDialog.h
+    Source/UI/CorpsThemeManager.h
+    Source/UI/CorpsThemeManager.cpp
     Source/UI/GlobalEqDialog.h
     Source/UI/LibraryManagerDialog.h
     Source/UI/MidiMapDialog.h
@@ -317,6 +320,21 @@ target_link_libraries(WorshipRig PRIVATE
 if(WIN32)
     target_link_libraries(WorshipRig PRIVATE avrt ws2_32 iphlpapi psapi)
 endif()
+
+# Ensure Assets/Corps/ 9-Corps artworks are always bundled alongside the executable
+file(GENERATE
+    OUTPUT "${CMAKE_BINARY_DIR}/copy_corps_assets_$<CONFIG>.cmake"
+    CONTENT "
+get_filename_component(_src \"${CMAKE_CURRENT_SOURCE_DIR}/Assets/Corps\" REALPATH)
+get_filename_component(_dst \"$<TARGET_FILE_DIR:WorshipRig>/Assets/Corps\" REALPATH)
+if(NOT _src STREQUAL _dst AND EXISTS \"\${_src}\")
+    execute_process(COMMAND \"${CMAKE_COMMAND}\" -E copy_directory \"\${_src}\" \"\${_dst}\")
+endif()
+")
+add_custom_command(TARGET WorshipRig POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_BINARY_DIR}/copy_corps_assets_$<CONFIG>.cmake"
+    COMMENT "Bundling Assets/Corps artwork next to executable if needed"
+)
 
 include(CTest)
 if(BUILD_TESTING)

@@ -178,7 +178,7 @@ public:
                      std::function<void()> onRestoreFactoryCb)
     {
         juce::DialogWindow::LaunchOptions opts;
-        opts.dialogTitle = "LanternRig - Assign Matrix";
+        opts.dialogTitle = "Rig Dos Lanterna - Assign Matrix";
         opts.dialogBackgroundColour = PixelPalette::bgCanvas;
         opts.content.setOwned(new AssignMatrixDialog(artAssets, mgr, state,
                                                      std::move(onMatrixChangedCb),

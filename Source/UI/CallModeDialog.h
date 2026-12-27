@@ -428,7 +428,7 @@ public:
     static void show(const PixelArtAssets& assets, AudioEngine& engine, RigState& state, juce::Component* parent)
     {
         juce::DialogWindow::LaunchOptions opts;
-        opts.dialogTitle             = "LanternRig - CALL MODE (Discord / Meet Stream)";
+        opts.dialogTitle             = "Rig Dos Lanterna - CALL MODE (Discord / Meet Stream)";
         opts.dialogBackgroundColour  = PixelPalette::bgCanvas;
         opts.content.setOwned(new CallModePanel(assets, engine, state));
         opts.componentToCentreAround = parent;

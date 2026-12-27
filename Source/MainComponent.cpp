@@ -3,6 +3,7 @@
 #include "UI/AssignMatrixDialog.h"
 #include "UI/AudioSettingsDialog.h"
 #include "UI/CallModeDialog.h"
+#include "UI/CorpsSelectorDialog.h"
 #include "UI/GlobalEqDialog.h"
 #include "UI/SceneMorphPanel.h"
 #include "UI/AmbientPanel.h"
@@ -688,12 +689,15 @@ MainComponent::MainComponent()
                                                     AudioEngine::getLibraryDirectory());
 
     // -------------------------------------------------------------------------
-    // Top Command HUD Bar
+    // Top Command HUD Bar — "Rig Dos Lanterna" + Clickable Active Corps Icon
     // -------------------------------------------------------------------------
-    titleLabel.setText("LanternRig", juce::dontSendNotification);
+    corpsBrandButton.onClick = [this] { openCorpsSelectorDialog(); };
+    addAndMakeVisible(corpsBrandButton);
+
+    titleLabel.setText("Rig Dos Lanterna", juce::dontSendNotification);
     titleLabel.setFont(juce::FontOptions(19.5f, juce::Font::bold));
-    titleLabel.setColour(juce::Label::textColourId, PixelPalette::emeraldMint);
-    addAndMakeVisible(titleLabel);
+    titleLabel.setColour(juce::Label::textColourId, LanternUI::mint);
+    addChildComponent(titleLabel);
 
     // Phase 10 Dual View Switcher: BOARD (All-In-One) <-> CHAIN (Modular Chain + Amp Faceplate) [Key: V]
     auto setupViewBtn = [this](juce::TextButton& b, const juce::String& tip, bool isChain)
@@ -1033,11 +1037,15 @@ MainComponent::MainComponent()
         m.addItem(4, "Salvar Patch Como...");
         m.addItem(5, "Reverter Alteracoes do Patch", patchDirty);
         m.addItem(6, "Gerenciador de Bancos & Patches (LIB)...");
+        m.addSeparator();
+        m.addSectionHeader("Visual & Tema");
+        m.addItem(17, juce::String::fromUTF8("Tropa & Visual (9 Tropas & \xC3\x8D" "cone)..."));
 
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&stageMenuButton),
             [this](int chosen)
             {
                 if (chosen >= PatchHistory::undo && chosen <= PatchHistory::restore) performHistory(chosen);
+                else if (chosen == 17) openCorpsSelectorDialog();
                 else if (chosen==16)
                 {
                     auto panel=std::make_unique<AmbientPanel>();
@@ -2275,7 +2283,7 @@ MainComponent::MainComponent()
         pixelAssets,
         audioEngine.getMidiController(),
         midiLearnRegions,
-        std::vector<juce::Component*> { &stageMenuButton, &midiLearnButton, &midiMapButton, &phoneRemoteButton, &callModeButton });
+        std::vector<juce::Component*> { &corpsBrandButton, &stageMenuButton, &midiLearnButton, &midiMapButton, &phoneRemoteButton, &callModeButton });
     addChildComponent(*midiLearnOverlay);
 
     // Prepare lightweight Wi-Fi Web Remote server (started right after audio & preset init)
@@ -3900,6 +3908,11 @@ void MainComponent::saveLastSessionState()
     if (s.cabUseCustomIr && irA.existsAsFile())  s.irAPath = AssetLibrary::toPortablePath(irA);
     if (s.cabUseCustomIrB && irB.existsAsFile()) s.irBPath = AssetLibrary::toPortablePath(irB);
 
+    const auto& visualCfg = CorpsThemeManager::instance().getVisualConfig();
+    s.corpsThemeId        = CorpsThemeManager::corpsToSlug(visualCfg.themeCorps);
+    s.iconShape           = CorpsThemeManager::shapeToSlug(visualCfg.iconShape);
+    s.syncIconWithTheme   = visualCfg.syncIconWithTheme;
+    s.customIconCorpsId   = CorpsThemeManager::corpsToSlug(visualCfg.customIconCorps);
 
     AssetLibrary::saveLastSession(s);
 }
@@ -3909,6 +3922,19 @@ void MainComponent::restoreLastSessionOnStartup()
     restoringSession = true;
 
     const auto session = AssetLibrary::loadLastSession();
+
+    // 0. Restore saved Lantern Corps theme & Lantern/Ring icon configuration immediately
+    {
+        CorpsVisualConfig visualCfg;
+        if (session.valid)
+        {
+            visualCfg.themeCorps        = CorpsThemeManager::corpsFromSlug(session.corpsThemeId);
+            visualCfg.iconShape         = CorpsThemeManager::shapeFromSlug(session.iconShape);
+            visualCfg.syncIconWithTheme = session.syncIconWithTheme;
+            visualCfg.customIconCorps   = CorpsThemeManager::corpsFromSlug(session.customIconCorpsId);
+        }
+        applyCorpsVisualSettings(visualCfg, false);
+    }
 
     // 1. Restore last active bank & preset if available, else fall back to Bank 0 / Preset 0
     int targetBank   = 0;
@@ -4240,6 +4266,94 @@ void MainComponent::openSystemTelemetryDialog()
     });
 }
 
+void MainComponent::parentHierarchyChanged()
+{
+    if (auto* topWin = findParentComponentOfClass<juce::TopLevelWindow>())
+        CorpsThemeManager::instance().applyWindowAndTaskbarIcon(topWin);
+}
+
+void MainComponent::openCorpsSelectorDialog()
+{
+    const auto anchor = getLocalArea(&corpsBrandButton, corpsBrandButton.getLocalBounds());
+    CorpsSelectorDialog::showModalOrCallout(pixelAssets, this, anchor,
+        [this](const CorpsVisualConfig& nextCfg)
+        {
+            applyCorpsVisualSettings(nextCfg, true);
+        });
+}
+
+void MainComponent::applyCorpsVisualSettings(const CorpsVisualConfig& cfg, bool saveSession)
+{
+    CorpsThemeManager::instance().setVisualConfig(
+        cfg, findParentComponentOfClass<juce::TopLevelWindow>());
+
+    pixelLnf.refreshThemeColours();
+    refreshCorpsThemeWidgets();
+
+    sendLookAndFeelChange();
+    corpsBrandButton.repaint();
+    if (chainEditorView != nullptr)
+    {
+        chainEditorView->sendLookAndFeelChange();
+        chainEditorView->repaint();
+    }
+    if (footswitchDock != nullptr)
+    {
+        footswitchDock->sendLookAndFeelChange();
+        footswitchDock->repaint();
+    }
+    repaint();
+
+    auto& desktop = juce::Desktop::getInstance();
+    for (int i = 0; i < desktop.getNumComponents(); ++i)
+        if (auto* topComp = desktop.getComponent(i))
+            topComp->repaint();
+
+    if (saveSession && !restoringSession)
+        saveLastSessionState();
+}
+
+void MainComponent::refreshCorpsThemeWidgets()
+{
+    const auto activeInk = CorpsThemeManager::contrastingInkFor(LanternUI::mint);
+    const auto wellTint  = PixelPalette::panelWell.interpolatedWith(LanternUI::deepTint, 0.42f);
+
+    titleLabel.setColour(juce::Label::textColourId, LanternUI::mint);
+
+    for (auto* vb : { &viewAllInOneButton, &viewChainButton })
+    {
+        vb->setColour(juce::TextButton::buttonColourId,   LanternUI::deepTint);
+        vb->setColour(juce::TextButton::buttonOnColourId, LanternUI::mint);
+        vb->setColour(juce::TextButton::textColourOffId,  PixelPalette::textSecondary);
+        vb->setColour(juce::TextButton::textColourOnId,   activeInk);
+    }
+
+    driverBadgeLabel.setColour(juce::Label::textColourId,       LanternUI::hover);
+    driverBadgeLabel.setColour(juce::Label::backgroundColourId, PixelPalette::panelWell);
+    cpuTelemetryButton.setColour(juce::TextButton::buttonColourId,  PixelPalette::panelWell);
+    cpuTelemetryButton.setColour(juce::TextButton::textColourOffId, LanternUI::hover);
+    latencyLabel.setColour(juce::Label::backgroundColourId, PixelPalette::panelWell);
+
+    bankBox.setColour(juce::ComboBox::backgroundColourId,   PixelPalette::panelWell);
+    bankBox.setColour(juce::ComboBox::textColourId,         LanternUI::hover);
+    presetBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
+    presetBox.setColour(juce::ComboBox::textColourId,       LanternUI::gold);
+
+    for (auto* navBtn : { &presetPrevButton, &presetNextButton, &stageMenuButton, &assignMatrixButton })
+    {
+        navBtn->setColour(juce::TextButton::buttonColourId,  wellTint);
+        navBtn->setColour(juce::TextButton::textColourOffId, LanternUI::gold);
+    }
+    for (auto* hdrBtn : { &audioSettingsButton, &callModeButton, &studioDeckButton })
+    {
+        hdrBtn->setColour(juce::TextButton::buttonColourId,  wellTint);
+        hdrBtn->setColour(juce::TextButton::textColourOffId, PixelPalette::textPrimary);
+    }
+
+    updateDirtyAndPatchButtons();
+    updateStageHudVisuals();
+}
+
 void MainComponent::pollProcessMemoryUsageMb()
 {
 #if JUCE_WINDOWS
@@ -4281,7 +4395,7 @@ void MainComponent::toggleStudioDeckWindow()
             std::function<void()> onCloseCb;
         };
 
-        studioDeckWindow = std::make_unique<StudioFloatingWindow>("LanternRig - Metronome", nullptr);
+        studioDeckWindow = std::make_unique<StudioFloatingWindow>("Rig Dos Lanterna - Metronome", nullptr);
         auto* content = new StudioSuiteDialog(pixelAssets, rigState, footswitchDock->onSetBpm);
         content->setLookAndFeel(&pixelLnf);
         studioDeckWindow->setContentOwned(content, true);
@@ -4926,9 +5040,10 @@ void MainComponent::drawCardFrame(juce::Graphics& g,
 {
     juce::ignoreUnused(emblemSprite,accent);
     auto r=area.toFloat().reduced(0.55f);
-    g.setColour(engaged ? juce::Colour(0xff142729) : juce::Colour(0xff131e22));
+    g.setColour(engaged ? PixelPalette::panelBody.interpolatedWith(LanternUI::deepTint, 0.55f)
+                        : PixelPalette::panelBodyOff);
     g.fillRoundedRectangle(r,11);
-    g.setColour(engaged ? juce::Colour(0xff2c554a) : LanternUI::line);
+    g.setColour(engaged ? LanternUI::mint.withAlpha(0.52f) : LanternUI::line);
     g.drawRoundedRectangle(r,11,1);
     auto titleBox = area.reduced(10,8).removeFromTop(34);
     int reserve = 48;
@@ -4947,7 +5062,7 @@ void MainComponent::drawFlowArrow(juce::Graphics& g, int x1, int y, int x2) cons
 {
     const int sy = snap2(y);
     const int ax = snap2((x1 + x2) / 2);
-    g.setColour(PixelPalette::emeraldMint.withAlpha(0.85f));
+    g.setColour(LanternUI::mint.withAlpha(0.85f));
     g.fillRect(snap2(x1), sy - 1, std::max(2, snap2(x2 - x1) - 4), 2);
     g.fillRect(ax,     sy - 3, 2, 6);
     g.fillRect(ax + 2, sy - 1, 2, 2);
@@ -4956,11 +5071,10 @@ void MainComponent::drawFlowArrow(juce::Graphics& g, int x1, int y, int x2) cons
 void MainComponent::paint(juce::Graphics& g)
 {
     g.fillAll(PixelPalette::bgCanvas);
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff13392e),0,0,PixelPalette::bgHudBar,390,36,false));
+    g.setGradientFill(juce::ColourGradient(LanternUI::deepTint, 0, 0, PixelPalette::bgHudBar, 420, 36, false));
     g.fillRect(topBarBounds);
     g.setColour(PixelPalette::bgSubBar);
     g.fillRect(subBarBounds);
-    LanternUI::mark(g,{14,11,36,36});
     g.setColour(LanternUI::line);
     g.fillRect(0,topBarBounds.getBottom()-1,getWidth(),1);
     g.fillRect(0,subBarBounds.getBottom()-1,getWidth(),1);
@@ -5003,8 +5117,10 @@ void MainComponent::resized()
     const bool narrow = getWidth() < 1270;
     topBarBounds = area.removeFromTop(58);
     auto bar = topBarBounds.reduced(14,12);
-    bar.removeFromLeft(42);
-    titleLabel.setBounds(bar.removeFromLeft(110));
+    const int brandW = narrow ? 192 : 214;
+    corpsBrandButton.setBounds(10, 7, brandW, 44);
+    bar.removeFromLeft(brandW + 4);
+    titleLabel.setBounds({});
     viewChainButton.setBounds(bar.removeFromLeft(64));
     bar.removeFromLeft(4);
     viewAllInOneButton.setBounds(bar.removeFromLeft(66));

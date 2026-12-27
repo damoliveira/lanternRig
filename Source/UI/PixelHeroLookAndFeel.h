@@ -12,6 +12,9 @@ class PixelHeroLookAndFeel final : public juce::LookAndFeel_V4
 public:
     explicit PixelHeroLookAndFeel(const PixelArtAssets& artAssets);
 
+    /** Re-applies active Corps palette colours to all JUCE LookAndFeel colour IDs. */
+    void refreshThemeColours();
+
     void drawRotarySlider(juce::Graphics& g,
                           int x, int y, int width, int height,
                           float sliderPosProportional,

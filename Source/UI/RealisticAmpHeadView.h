@@ -90,7 +90,7 @@ public:
     void paint(juce::Graphics& g) override
     {
         auto a = getLocalBounds();
-        const auto accent = ringColour.getRed() > ringColour.getGreen()+30 ? LanternUI::gold : LanternUI::mint;
+        const auto accent = (hovering || dragging) ? LanternUI::hover : LanternUI::mint;
         auto value = a.removeFromBottom(getHeight() < 76 ? 15 : 21);
         const juce::String txt = customTextFormatter ? customTextFormatter(getValue())
                                                      : juce::String(getValue(),decimals) + suffix;

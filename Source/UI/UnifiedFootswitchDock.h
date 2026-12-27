@@ -141,16 +141,16 @@ public:
     {
         const auto bounds = getLocalBounds();
 
-        // Deep obsidian-emerald dock surface with subtle pixel-sharp top divider
-        g.setColour(juce::Colour(0xFF0B1311));
+        // Studio matte charcoal dock surface with active Corps top accent line
+        g.setColour(juce::Colour(0xFF101317));
         g.fillRect(bounds);
-        g.setColour(juce::Colour(0xFF050A08));
+        g.setColour(juce::Colour(0xFF090B0E));
         g.fillRect(0, 0, bounds.getWidth(), 2);
-        g.setColour(PixelPalette::emeraldWill.withAlpha(0.38f));
+        g.setColour(LanternUI::mint.withAlpha(0.45f));
         g.fillRect(0, 2, bounds.getWidth(), 1);
 
-        drawModeTab(g, modeScenesBtnBounds, "CENAS", !showingCtrl, PixelPalette::textGold);
-        drawModeTab(g, modeCtrlBtnBounds,   "CTRL",   showingCtrl, PixelPalette::emeraldMint);
+        drawModeTab(g, modeScenesBtnBounds, "CENAS", !showingCtrl, LanternUI::mint);
+        drawModeTab(g, modeCtrlBtnBounds,   "CTRL",   showingCtrl, LanternUI::hover);
 
         if (!showingCtrl)
             drawSceneTiles(g);
@@ -342,18 +342,18 @@ private:
 
         if (active)
         {
-            juce::ColourGradient glow(accent.withAlpha(0.22f), rf.getCentreX(), rf.getY(),
-                                      juce::Colour(0xFF131D1A), rf.getCentreX(), rf.getBottom(), false);
+            juce::ColourGradient glow(accent.withAlpha(0.26f), rf.getCentreX(), rf.getY(),
+                                      LanternUI::deepTint.withAlpha(0.65f), rf.getCentreX(), rf.getBottom(), false);
             g.setGradientFill(glow);
         }
         else
         {
-            g.setColour(hovered ? juce::Colour(0xFF15221E) : juce::Colour(0xFF101917));
+            g.setColour(hovered ? juce::Colour(0xFF1E242D) : juce::Colour(0xFF161B22));
         }
         g.fillRoundedRectangle(rf, 7.0f);
 
-        g.setColour(active ? accent : (hovered ? juce::Colour(0xFF39564C) : juce::Colour(0xFF22332D)));
-        g.drawRoundedRectangle(rf, 7.0f, active ? 1.8f : 1.1f);
+        g.setColour(active ? accent : (hovered ? LanternUI::mint.withAlpha(0.55f) : LanternUI::line));
+        g.drawRoundedRectangle(rf, 7.0f, active ? 1.9f : 1.1f);
 
         juce::ignoreUnused(pixelIcon);
         g.setColour(active ? accent : LanternUI::muted);
@@ -381,7 +381,8 @@ private:
             const bool has = (i < static_cast<int>(scenes.size()));
             const juce::String name = has ? scenes[static_cast<size_t>(i)].name : juce::String(kFallback[i]);
             const bool active       = has ? scenes[static_cast<size_t>(i)].active : (i == 0);
-            const auto accent       = has ? scenes[static_cast<size_t>(i)].accent : juce::Colour(0xFFD6B580);
+            const auto accent       = active ? LanternUI::mint
+                                             : (has ? scenes[static_cast<size_t>(i)].accent : LanternUI::gold);
             const float progress = has ? scenes[static_cast<size_t>(i)].morphProgress : -1.f;
             auto tile=tileBounds[static_cast<size_t>(i)];
             drawFootswitchCard(g, tile, kLetters[i], name,
@@ -432,9 +433,9 @@ private:
     {
         auto tr = tapTileBounds.toFloat();
         const bool hov = (hoveredTile == 8);
-        g.setColour(hov ? juce::Colour(0xFF15241F) : juce::Colour(0xFF101917));
+        g.setColour(hov ? juce::Colour(0xFF1E242D) : juce::Colour(0xFF161B22));
         g.fillRoundedRectangle(tr, 7.0f);
-        g.setColour(beatLit ? PixelPalette::emeraldMint : (hov ? PixelPalette::emeraldWill : juce::Colour(0xFF22332D)));
+        g.setColour(beatLit ? LanternUI::hover : (hov ? LanternUI::mint : LanternUI::line));
         g.drawRoundedRectangle(tr, 7.0f, beatLit ? 1.7f : 1.1f);
 
         // Tiny pulsing pixel beat crystal top-right

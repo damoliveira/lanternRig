@@ -17,7 +17,7 @@ public:
             { if (safe && edited) edited(); }));
         options.componentToCentreAround = &owner;
         options.useNativeTitleBar = false;
-        options.dialogTitle = "LanternRig  /  NAM";
+        options.dialogTitle = "Rig Dos Lanterna  /  NAM";
         options.dialogBackgroundColour = PixelPalette::bgCanvas;
         options.launchAsync();
     }

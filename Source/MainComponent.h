@@ -14,6 +14,7 @@
 #include "Network/WebRemoteServer.h"
 #include "UI/AmpFaceplateComponent.h"
 #include "UI/ChainEditorView.h"
+#include "UI/CorpsThemeManager.h"
 #include "UI/GlobalBpmCheckBox.h"
 #include "UI/CodexPanel.h"
 #include "UI/LibraryManagerDialog.h"
@@ -235,6 +236,7 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+    void parentHierarchyChanged() override;
     bool keyPressed(const juce::KeyPress& key) override;
     void mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
 
@@ -286,6 +288,9 @@ private:
     void openWorshipPadDialog();
     void openGlobalEqDialog();
     void openSystemTelemetryDialog();
+    void openCorpsSelectorDialog();
+    void applyCorpsVisualSettings(const CorpsVisualConfig& cfg, bool saveSession);
+    void refreshCorpsThemeWidgets();
     void pollProcessMemoryUsageMb();
     void toggleStudioDeckWindow();
     void updateStudioMiniPills();
@@ -381,6 +386,78 @@ private:
     int   midiStatusHoldTicks { 0 };
 
     // Top Command HUD Bar controls
+    class CorpsBrandButton final : public juce::Button
+    {
+    public:
+        explicit CorpsBrandButton(const PixelArtAssets& artAssets)
+            : juce::Button("RigDosLanternaBrand"), assets(artAssets)
+        {
+            setWantsKeyboardFocus(false);
+            setMouseCursor(juce::MouseCursor::PointingHandCursor);
+            setTooltip(juce::String::fromUTF8(
+                "Tropa & Visual \xE2\x80\x94 Clique para escolher entre as 9 Tropas dos Lanternas e o \xC3\x8D" "cone (Lanterna ou Anel)"));
+        }
+
+        void paintButton(juce::Graphics& g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override
+        {
+            const auto bounds = getLocalBounds().toFloat().reduced(1.0f);
+            if (shouldDrawButtonAsHighlighted || shouldDrawButtonAsDown)
+            {
+                g.setColour(LanternUI::deepTint.withAlpha(shouldDrawButtonAsDown ? 0.92f : 0.72f));
+                g.fillRoundedRectangle(bounds, 7.0f);
+                g.setColour(LanternUI::hover.withAlpha(0.70f));
+                g.drawRoundedRectangle(bounds, 7.0f, 1.0f);
+            }
+
+            const auto iconBox = juce::Rectangle<float>(4.0f, (bounds.getHeight() - 36.0f) * 0.5f + 1.0f, 36.0f, 36.0f);
+            g.setColour(juce::Colour(0xFF101317).withAlpha(0.78f));
+            g.fillRoundedRectangle(iconBox, 7.0f);
+            g.setColour((shouldDrawButtonAsHighlighted ? LanternUI::hover : LanternUI::mint)
+                            .withAlpha(shouldDrawButtonAsHighlighted ? 0.88f : 0.42f));
+            g.drawRoundedRectangle(iconBox, 7.0f, 1.0f);
+
+            const auto& iconImg = CorpsThemeManager::instance().getActiveHeaderIcon36();
+            if (iconImg.isValid())
+            {
+                juce::Graphics::ScopedSaveState ss(g);
+                g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+                g.drawImageWithin(iconImg,
+                                  juce::roundToInt(iconBox.getX() + 2.0f),
+                                  juce::roundToInt(iconBox.getY() + 2.0f),
+                                  32, 32,
+                                  juce::RectanglePlacement::centred | juce::RectanglePlacement::onlyReduceInSize,
+                                  false);
+            }
+            else
+            {
+                LanternUI::mark(g, iconBox);
+            }
+
+            auto textArea = getLocalBounds().withTrimmedLeft(46).withTrimmedRight(4);
+            const bool compact = textArea.getWidth() < 154;
+            g.setFont(assets.makeFont(compact ? 16.5f : 18.2f, true));
+            g.setColour(shouldDrawButtonAsHighlighted ? LanternUI::hover : LanternUI::mint);
+            g.drawFittedText("Rig Dos Lanterna",
+                             textArea.withTrimmedRight(14),
+                             juce::Justification::centredLeft,
+                             1,
+                             0.82f);
+
+            const float cx = static_cast<float>(getWidth() - 10);
+            const float cy = bounds.getCentreY() + 1.0f;
+            juce::Path chev;
+            chev.startNewSubPath(cx - 3.5f, cy - 2.0f);
+            chev.lineTo(cx, cy + 2.0f);
+            chev.lineTo(cx + 3.5f, cy - 2.0f);
+            g.setColour(shouldDrawButtonAsHighlighted ? LanternUI::hover : PixelPalette::textMuted);
+            g.strokePath(chev, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+
+    private:
+        const PixelArtAssets& assets;
+    };
+
+    CorpsBrandButton   corpsBrandButton { pixelAssets };
     juce::Label        titleLabel;
     juce::TextButton   viewAllInOneButton { "BOARD" };
     juce::TextButton   viewChainButton    { "CHAIN" };

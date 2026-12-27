@@ -131,7 +131,7 @@ public:
                      std::function<void()> onStateChangedCb)
     {
         juce::DialogWindow::LaunchOptions opts;
-        opts.dialogTitle = "LanternRig - 12-Key Worship Pad Synth";
+        opts.dialogTitle = "Rig Dos Lanterna - 12-Key Worship Pad Synth";
         opts.dialogBackgroundColour = PixelPalette::bgCanvas;
         opts.content.setOwned(new WorshipPadDialog(artAssets, state, std::move(onStateChangedCb)));
         opts.componentToCentreAround = parent;

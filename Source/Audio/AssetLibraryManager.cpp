@@ -419,10 +419,14 @@ bool AssetLibrary::saveLastSession(const LastSessionState& session)
     obj->setProperty("ampBMode",        session.ampBMode);
     obj->setProperty("namAPath",        session.namAPath);
     obj->setProperty("namBPath",        session.namBPath);
-    obj->setProperty("cabUseCustomIr",  session.cabUseCustomIr);
-    obj->setProperty("cabUseCustomIrB", session.cabUseCustomIrB);
-    obj->setProperty("irAPath",         session.irAPath);
-    obj->setProperty("irBPath",         session.irBPath);
+    obj->setProperty("cabUseCustomIr",    session.cabUseCustomIr);
+    obj->setProperty("cabUseCustomIrB",   session.cabUseCustomIrB);
+    obj->setProperty("irAPath",           session.irAPath);
+    obj->setProperty("irBPath",           session.irBPath);
+    obj->setProperty("corpsThemeId",      session.corpsThemeId.isNotEmpty() ? session.corpsThemeId : "green");
+    obj->setProperty("iconShape",         session.iconShape.isNotEmpty() ? session.iconShape : "lantern");
+    obj->setProperty("syncIconWithTheme", session.syncIconWithTheme);
+    obj->setProperty("customIconCorpsId", session.customIconCorpsId.isNotEmpty() ? session.customIconCorpsId : "green");
 
     return getLastSessionFile().replaceWithText(juce::JSON::toString(juce::var(obj), false));
 }
@@ -456,6 +460,14 @@ LastSessionState AssetLibrary::loadLastSession()
     s.cabUseCustomIrB = getB("cabUseCustomIrB", false);
     s.irAPath         = getS("irAPath");
     s.irBPath         = getS("irBPath");
+
+    const auto themeSlug = getS("corpsThemeId");
+    const auto shapeSlug = getS("iconShape");
+    const auto custSlug  = getS("customIconCorpsId");
+    s.corpsThemeId      = themeSlug.isNotEmpty() ? themeSlug : "green";
+    s.iconShape         = shapeSlug.isNotEmpty() ? shapeSlug : "lantern";
+    s.syncIconWithTheme = getB("syncIconWithTheme", true);
+    s.customIconCorpsId = custSlug.isNotEmpty()  ? custSlug  : s.corpsThemeId;
     return s;
 }
 

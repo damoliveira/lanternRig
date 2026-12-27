@@ -180,7 +180,7 @@ public:
     {
         juce::DialogWindow::LaunchOptions options;
         options.content.setOwned(new AudioSettingsPanel(assets, engine, state));
-        options.dialogTitle = "LanternRig — Audio & MIDI Settings (ASIO / WASAPI)";
+        options.dialogTitle = "Rig Dos Lanterna — Audio & MIDI Settings (ASIO / WASAPI)";
         options.dialogBackgroundColour = PixelPalette::bgCanvas;
         options.escapeKeyTriggersCloseButton = true;
         options.useNativeTitleBar = false;
