@@ -38,7 +38,7 @@ O preset guarda a cadeia, os ajustes e as cenas. O perfil de saída e a calibra�
 Em uma ligação em série, cada bloco recebe o resultado do anterior. Em paralelo, duas vias recebem o sinal e se reencontram no mixer.
 
 ### Adicione e mova
-Em CHAIN, abra + Add Block, escolha a família e selecione o modelo no editor. Arraste o bloco até a posição desejada. Use o bypass para ouvir a diferença antes de remover qualquer efeito.
+Em CHAIN, abra + Add Block e digite para filtrar por nome, categoria ou modelo (como ts8, codex ou 1176). Use as setas e Enter para inserir, ou Esc para fechar. Arraste o bloco até a posição desejada e use o bypass para ouvir a diferença antes de remover qualquer efeito.
 
 ### Conte os blocos
 Uma cadeia nova aceita até 16 blocos no total, incluindo as duas vias de cada divisão. Você pode repetir uma família até ocupar as vagas. Cada instância tem parâmetros e bypass próprios. O custo depende dos modelos ligados.
@@ -346,7 +346,7 @@ Abra a cópia em uma pasta gravável. Selecione a interface do computador de des
 Use esta página como referência rápida. Os atalhos funcionam com o foco na janela principal e fora dos campos de texto.
 
 ### Navegação e edição
-V alterna CHAIN e BOARD. Ctrl+Z desfaz, Ctrl+Y refaz e Ctrl+B alterna as versões de comparação. Esc encerra MIDI Learn ou cancela a digitação do BPM. Enter confirma o andamento digitado.
+V alterna CHAIN e BOARD. Ctrl+Z desfaz, Ctrl+Y refaz e Ctrl+B alterna as versões de comparação. Em CHAIN, Ctrl+C copia e Ctrl+V cola ajustes entre blocos da mesma família. Esc encerra MIDI Learn, fecha o menu de busca ou cancela a digitação do BPM. Enter confirma o andamento digitado.
 
 ### Repertório e macros
 1 a 8 escolhem os oito primeiros presets da lista atual. F1 a F8 chamam as cenas A a H dentro do preset. Q, W, E e R acionam CTRL 1, 2, 3 e 4, respectivamente. Confira o banco atual antes de usar as teclas numéricas.

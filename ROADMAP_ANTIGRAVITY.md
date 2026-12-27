@@ -123,6 +123,13 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 
 ## Diário de continuidade
 
+### 27/12/2026 • gemini/lanternrig • busca no menu de inserção, Ctrl+C/V e editor numérico
+
+- Escopo: itens 1, 2 e parte do item 3 da fila Antigravity — busca em tempo real no menu `+ Add Block` / Split (por nome, categoria e modelo, com setas/Enter/Esc, contagem `X / 16` e janela pequena), atalhos `Ctrl+C` / `Ctrl+V` no bloco selecionado na `CHAIN` (reutilizando `BlockSettings`, validação de família/assets e bloqueio em `TextEditor`/diálogos modais), conversão inversa `customDisplayToRaw` no editor numérico de botão direito (`MIX` do `Supernova`) e atualização dos novos atalhos no `MANUAL_LANTERNRIG.md`.
+- Arquivos: `Source/UI/ChainEditorView.h`, `Source/MainComponent.cpp`, `Source/UI/RealisticAmpHeadView.h`, `MANUAL_LANTERNRIG.md`, `ROADMAP_ANTIGRAVITY.md` e `LanternRig.exe`.
+- Testes: Build Release (`WorshipRig` + `LanternRigTests`) com 0 erros, **CTest Release 11/11** (`100% tests passed`), `git diff --check` limpo.
+- Próximo passo: validar manualmente no app (Esc, filtro vazio, janela pequena, Ctrl+C/V entre famílias incompatíveis e clipboard vazio, e escala `A / A+ / A++`), depois revisar `LibraryManagerDialog.h` e o comando antigo `Restore Factory` do Assign.
+
 ### Ambient Engine
 
 Abrir MIDI / + → Ambient Engine. Ambience ajusta de 0 a 100% o sinal processado de cada delay e reverb e o volume do Infinite Freeze. O Mix local continua definindo a proporção de sinal direto. A macro em zero silencia os efeitos e mantém a memória das caudas. Em série, as repetições chegam ao reverb já ajustadas. A cauda de um preset anterior conserva o nível de saída dele.

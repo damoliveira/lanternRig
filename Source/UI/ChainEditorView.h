@@ -360,6 +360,65 @@ public:
         repaint();
     }
 
+    bool copySelectedBlock()
+    {
+        if (selectionKind != SelectionKind::Node || !cachedTopology.contains(selectedNode))
+            return false;
+        const auto node = selectedNode;
+        const auto type = cachedTopology.kind(node);
+        const auto family = blockSettings::family(type);
+        if (family.isEmpty())
+            return false;
+
+        auto current = isExtra(node)
+            ? blockSettings::capture(*rigState.instances[extraIndex(node)], type)
+            : blockSettings::capture(rigState, node, fxSelection());
+        if (!captureAsset(node, current))
+            return false;
+
+        blockClipboard = current;
+        if (onAssetStatus)
+            onAssetStatus("Copied " + family + " settings (Ctrl+C)", false);
+        return true;
+    }
+
+    bool pasteSelectedBlock()
+    {
+        if (selectionKind != SelectionKind::Node || !cachedTopology.contains(selectedNode))
+            return false;
+        const auto node = selectedNode;
+        const auto type = cachedTopology.kind(node);
+        const auto family = blockSettings::family(type);
+        if (family.isEmpty())
+            return false;
+
+        if (!blockClipboard.isObject())
+        {
+            if (onAssetStatus)
+                onAssetStatus("Block clipboard is empty", true);
+            return false;
+        }
+
+        const auto srcFamily = blockClipboard.getProperty("family", "").toString();
+        if (srcFamily != family)
+        {
+            if (onAssetStatus)
+                onAssetStatus("Cannot paste " + srcFamily + " settings into " + family, true);
+            return false;
+        }
+
+        if (!applyBlock(node, blockClipboard))
+            return false;
+
+        rebuildInspectorControls();
+        notifyEdited();
+        if (onAssetChanged) onAssetChanged();
+        if (onAssetStatus)
+            onAssetStatus("Pasted " + family + " settings (Ctrl+V)", false);
+        repaint();
+        return true;
+    }
+
     void updateLiveTelemetry(uint32_t frameCounter)
     {
         if (!isVisible())
@@ -1564,86 +1623,319 @@ private:
         }
     }
 
+        struct InsertEntry
+        {
+            ChainNodeType type;
+            juce::String  name;
+            juce::String  category;
+            juce::String  models;
+            bool          enabled { true };
+        };
+
+        class SearchableBlockPicker final : public juce::Component,
+                                            private juce::ListBoxModel,
+                                            private juce::TextEditor::Listener
+        {
+        public:
+            SearchableBlockPicker(const PixelArtAssets& artAssets,
+                                  int usedBlocks,
+                                  std::vector<InsertEntry> allEntries,
+                                  std::function<void(ChainNodeType)> onSelectCb)
+                : assets(artAssets), entries(std::move(allEntries)), onSelect(std::move(onSelectCb))
+            {
+                const bool full = (usedBlocks >= 16);
+                headerLabel.setText(full ? "Chain full (16 / 16 blocks)"
+                                         : (juce::String(usedBlocks) + " / 16 blocks  •  Type to filter"),
+                                    juce::dontSendNotification);
+                headerLabel.setFont(assets.makeFont(12.0f, true));
+                headerLabel.setColour(juce::Label::textColourId,
+                                      full ? juce::Colour(0xFFFCA5A5) : PixelPalette::textSecondary);
+                addAndMakeVisible(headerLabel);
+
+                searchBox.setTextToShowWhenEmpty("Search name, category, or model (e.g. ts8, codex, 1176)...",
+                                                 PixelPalette::textMuted);
+                searchBox.setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xFF0A1411));
+                searchBox.setColour(juce::TextEditor::textColourId, PixelPalette::textPrimary);
+                searchBox.setColour(juce::TextEditor::outlineColourId, PixelPalette::emeraldWill.withAlpha(0.65f));
+                searchBox.setColour(juce::TextEditor::focusedOutlineColourId, PixelPalette::emeraldMint);
+                searchBox.setFont(assets.makeFont(13.0f, false));
+                searchBox.setEscapeAndReturnKeysConsumed(false);
+                searchBox.addListener(this);
+                addAndMakeVisible(searchBox);
+
+                listBox.setModel(this);
+                listBox.setRowHeight(36);
+                listBox.setColour(juce::ListBox::backgroundColourId, juce::Colour(0xFF0B1512));
+                listBox.setColour(juce::ListBox::outlineColourId, juce::Colour(0xFF1F3830));
+                listBox.setOutlineThickness(1);
+                addAndMakeVisible(listBox);
+
+                rebuildFilter();
+                setSize(310, 320);
+
+                juce::Component::SafePointer<juce::TextEditor> safeSearch(&searchBox);
+                juce::MessageManager::callAsync([safeSearch]
+                {
+                    if (safeSearch != nullptr && safeSearch->isShowing())
+                        safeSearch->grabKeyboardFocus();
+                });
+            }
+
+            void resized() override
+            {
+                auto r = getLocalBounds().reduced(8);
+                headerLabel.setBounds(r.removeFromTop(18));
+                r.removeFromTop(4);
+                searchBox.setBounds(r.removeFromTop(28));
+                r.removeFromTop(6);
+                listBox.setBounds(r);
+            }
+
+            void paint(juce::Graphics& g) override
+            {
+                g.fillAll(juce::Colour(0xFF0E1B17));
+            }
+
+            bool keyPressed(const juce::KeyPress& key) override
+            {
+                if (key == juce::KeyPress::escapeKey)
+                {
+                    closeParentCallOut();
+                    return true;
+                }
+                if (key == juce::KeyPress::downKey && !filtered.empty())
+                {
+                    const int next = std::min(static_cast<int>(filtered.size()) - 1, listBox.getSelectedRow() + 1);
+                    listBox.selectRow(next);
+                    return true;
+                }
+                if (key == juce::KeyPress::upKey && !filtered.empty())
+                {
+                    const int prev = std::max(0, listBox.getSelectedRow() - 1);
+                    listBox.selectRow(prev);
+                    return true;
+                }
+                if (key == juce::KeyPress::returnKey)
+                {
+                    triggerRow(listBox.getSelectedRow());
+                    return true;
+                }
+                return false;
+            }
+
+        private:
+            void textEditorTextChanged(juce::TextEditor&) override { rebuildFilter(); }
+            void textEditorEscapeKeyPressed(juce::TextEditor&) override { closeParentCallOut(); }
+            void textEditorReturnKeyPressed(juce::TextEditor&) override { triggerRow(listBox.getSelectedRow()); }
+
+            void rebuildFilter()
+            {
+                const auto q = searchBox.getText().trim().toLowerCase();
+                filtered.clear();
+                for (size_t i = 0; i < entries.size(); ++i)
+                {
+                    const auto& e = entries[i];
+                    if (q.isEmpty()
+                        || e.name.toLowerCase().contains(q)
+                        || e.category.toLowerCase().contains(q)
+                        || e.models.toLowerCase().contains(q))
+                    {
+                        filtered.push_back(i);
+                    }
+                }
+                listBox.updateContent();
+                if (!filtered.empty())
+                    listBox.selectRow(0);
+                else
+                    listBox.deselectAllRows();
+                listBox.repaint();
+            }
+
+            int getNumRows() override
+            {
+                return filtered.empty() ? 1 : static_cast<int>(filtered.size());
+            }
+
+            void paintListBoxItem(int row, juce::Graphics& g, int w, int h, bool selected) override
+            {
+                if (filtered.empty())
+                {
+                    g.setColour(PixelPalette::textMuted);
+                    g.setFont(assets.makeFont(12.5f, false));
+                    g.drawFittedText("No matching effects", juce::Rectangle<int>(8, 0, w - 16, h),
+                                     juce::Justification::centred, 1);
+                    return;
+                }
+                if (row < 0 || row >= static_cast<int>(filtered.size()))
+                    return;
+
+                const auto& e = entries[filtered[static_cast<size_t>(row)]];
+                if (selected && e.enabled)
+                {
+                    g.setColour(PixelPalette::emeraldWill.withAlpha(0.24f));
+                    g.fillRoundedRectangle(2.0f, 1.0f, static_cast<float>(w - 4), static_cast<float>(h - 2), 4.0f);
+                }
+
+                auto area = juce::Rectangle<int>(8, 2, w - 16, h - 4);
+                auto top  = area.removeFromTop(17);
+                g.setFont(assets.makeFont(13.0f, true));
+                g.setColour(e.enabled ? PixelPalette::textPrimary : PixelPalette::textMuted.withAlpha(0.55f));
+                g.drawFittedText(e.name, top.removeFromLeft(top.getWidth() - 88), juce::Justification::centredLeft, 1);
+
+                g.setFont(assets.makeFont(10.5f, true));
+                g.setColour(e.enabled ? PixelPalette::emeraldMint.withAlpha(0.85f) : PixelPalette::textMuted.withAlpha(0.45f));
+                g.drawFittedText(e.category, top, juce::Justification::centredRight, 1);
+
+                g.setFont(assets.makeFont(10.5f, false));
+                g.setColour(e.enabled ? PixelPalette::textSecondary : PixelPalette::textMuted.withAlpha(0.45f));
+                g.drawFittedText(e.models, area, juce::Justification::centredLeft, 1);
+            }
+
+            void listBoxItemClicked(int row, const juce::MouseEvent&) override { triggerRow(row); }
+            void listBoxItemDoubleClicked(int row, const juce::MouseEvent&) override { triggerRow(row); }
+
+            void triggerRow(int row)
+            {
+                if (filtered.empty() || row < 0 || row >= static_cast<int>(filtered.size()))
+                    return;
+                const auto& e = entries[filtered[static_cast<size_t>(row)]];
+                if (!e.enabled)
+                    return;
+                auto cb = onSelect;
+                const auto chosen = e.type;
+                closeParentCallOut();
+                if (cb) cb(chosen);
+            }
+
+            void closeParentCallOut()
+            {
+                if (auto* box = findParentComponentOfClass<juce::CallOutBox>())
+                    box->dismiss();
+            }
+
+            const PixelArtAssets& assets;
+            std::vector<InsertEntry> entries;
+            std::vector<size_t>      filtered;
+            std::function<void(ChainNodeType)> onSelect;
+            juce::Label      headerLabel;
+            juce::TextEditor searchBox;
+            juce::ListBox    listBox;
+        };
+
+        std::vector<InsertEntry> buildInsertCatalog() const
+        {
+            using N = ChainNodeType;
+            const bool chainFull = (cachedTopology.totalNodeCount() >= 16);
+            auto canAdd = [&](N t) { return !chainFull && cachedTopology.available(t) != N::None; };
+            return {
+                { N::Gate,      "Noise Gate",    "Dynamics",   "Gate, Threshold, Hold, Release, 80 Hz HPF", canAdd(N::Gate) },
+                { N::Comp,      "Compressor",    "Dynamics",   "Dyna OTA, Optical, 1176 FET, VCA Studio",   canAdd(N::Comp) },
+                { N::Pog,       "FX (Pitch)",    "Pitch / FX", "POG, PolyOctave, Whammy, Octave",           canAdd(N::Pog) },
+                { N::Wah,       "Wah",           "Filter",     "Auto-Wah, Manual Wah, Cry, Vox, Funk",      canAdd(N::Wah) },
+                { N::Bb,        "Overdrive",     "Drive",      "BB Preamp, TS8, Tube Screamer, NAM Drive",  canAdd(N::Bb) },
+                { N::AmpA,      "Amp",           "Amp & Cab",  "NAM, AC30, Fender, Marshall, Fusion ODS",   canAdd(N::AmpA) },
+                { N::CabA,      "Cab IR",        "Amp & Cab",  "Cabinet, IR WAV, 2x12 Alnico, IR Align",    canAdd(N::CabA) },
+                { N::SoloBoost, "Solo Boost",    "Utility",    "Clean Boost, Level, Solo +dB",              canAdd(N::SoloBoost) },
+                { N::Eq,        "Studio EQ",     "EQ",         "Graphic 10-Band, Parametric 6-Band, Cuts",  canAdd(N::Eq) },
+                { N::Mod,       "Modulation",    "Modulation", "Chorus, Harmonic Trem, Optical Trem, MicroPitch, Phaser", canAdd(N::Mod) },
+                { N::Delay,     "Stereo Delay",  "Ambience",   "Dual Stereo, Digital, Analog BBD, Tape Echo, Multi-Head, Ping-Pong, Ducking, Reverse", canAdd(N::Delay) },
+                { N::Reverb,    "Stereo Reverb", "Ambience",   "Hall, Plate, Cloud, Shimmer, Room, Spring, Supernova, Codex", canAdd(N::Reverb) }
+            };
+        }
+
+        void showSearchableInsertPicker(juce::Rectangle<int> anchorInSelf, std::function<void(ChainNodeType)> onPick)
+        {
+            auto picker = std::make_unique<SearchableBlockPicker>(
+                assets, cachedTopology.totalNodeCount(), buildInsertCatalog(), std::move(onPick));
+            const int maxH = std::max(180, std::min(340, getHeight() - 28));
+            const int maxW = std::max(240, std::min(320, getWidth() - 24));
+            picker->setSize(maxW, maxH);
+            if (anchorInSelf.isEmpty())
+                anchorInSelf = addBlockBtn.getBounds();
+            juce::CallOutBox::launchAsynchronously(std::move(picker), anchorInSelf, this);
+        }
+
     void showInsertMenuForSeries(int stageIdx)
     {
-        auto menu = buildAddBlockMenu();
-        menu.showMenuAsync(juce::PopupMenu::Options(), [this, stageIdx](int res)
+        juce::Component::SafePointer<ChainEditorView> safe(this);
+        showSearchableInsertPicker(addBlockBtn.getBounds(), [safe, stageIdx](ChainNodeType type)
         {
-            if (res <= 0 || res >= static_cast<int>(ChainNodeType::Count)) return;
-            auto topo = cachedTopology;
-            const auto type = static_cast<ChainNodeType>(res);
+            if (safe == nullptr) return;
+            auto topo = safe->cachedTopology;
             const auto node = topo.available(type);
+            if (node == ChainNodeType::None) return;
             if (isExtra(node)) topo.kinds[extraIndex(node)] = type;
             if (topo.insertSeriesAt(node, stageIdx))
             {
                 if (isExtra(node))
                 {
-                    auto& slot = rigState.instances[extraIndex(node)];
+                    auto& slot = safe->rigState.instances[extraIndex(node)];
                     slot = std::make_shared<RigState>();
                     slot->soloBoostDb = 2.5f;
-                    slot->enableInstance(type,true);
-                    rigState.blockTrimDb[int(node)] = 0.f;
+                    slot->enableInstance(type, true);
+                    safe->rigState.blockTrimDb[int(node)] = 0.f;
                 }
-                else enableAddedNodeDefault(node);
-                selectedNode  = node;
-                selectionKind = SelectionKind::Node;
-                publishAndRefresh(topo);
+                else safe->enableAddedNodeDefault(node);
+                safe->selectedNode  = node;
+                safe->selectionKind = SelectionKind::Node;
+                safe->publishAndRefresh(topo);
             }
         });
     }
 
     void showInsertMenuForParallel(int stageIdx, bool onBottom)
     {
-        auto menu = buildAddBlockMenu();
-        menu.showMenuAsync(juce::PopupMenu::Options(), [this, stageIdx, onBottom](int res)
+        juce::Component::SafePointer<ChainEditorView> safe(this);
+        const auto anchor = inspSplitBtn.isVisible() ? inspSplitBtn.getBounds() : addBlockBtn.getBounds();
+        showSearchableInsertPicker(anchor, [safe, stageIdx, onBottom](ChainNodeType type)
         {
-            if (res <= 0 || res >= static_cast<int>(ChainNodeType::Count)) return;
-            auto topo = cachedTopology;
-            const auto type = static_cast<ChainNodeType>(res);
+            if (safe == nullptr) return;
+            auto topo = safe->cachedTopology;
             const auto node = topo.available(type);
+            if (node == ChainNodeType::None) return;
             if (isExtra(node)) topo.kinds[extraIndex(node)] = type;
             if (topo.splitStageWithParallel(stageIdx, node, onBottom))
             {
                 if (isExtra(node))
                 {
-                    auto& slot = rigState.instances[extraIndex(node)];
+                    auto& slot = safe->rigState.instances[extraIndex(node)];
                     slot = std::make_shared<RigState>();
                     slot->soloBoostDb = 2.5f;
-                    slot->enableInstance(type,true);
-                    rigState.blockTrimDb[int(node)] = 0.f;
+                    slot->enableInstance(type, true);
+                    safe->rigState.blockTrimDb[int(node)] = 0.f;
                 }
-                else enableAddedNodeDefault(node);
-                selectedNode  = node;
-                selectionKind = SelectionKind::Node;
-                publishAndRefresh(topo);
+                else safe->enableAddedNodeDefault(node);
+                safe->selectedNode  = node;
+                safe->selectionKind = SelectionKind::Node;
+                safe->publishAndRefresh(topo);
             }
         });
     }
 
     void showInsertMenuForParallelLane(int stageIdx, bool bottomLane, int laneIdx)
     {
-        auto menu = buildAddBlockMenu();
-        menu.showMenuAsync(juce::PopupMenu::Options(), [this, stageIdx, bottomLane, laneIdx](int res)
+        juce::Component::SafePointer<ChainEditorView> safe(this);
+        showSearchableInsertPicker(addBlockBtn.getBounds(), [safe, stageIdx, bottomLane, laneIdx](ChainNodeType type)
         {
-            if (res <= 0 || res >= static_cast<int>(ChainNodeType::Count)) return;
-            auto topo = cachedTopology;
-            const auto type = static_cast<ChainNodeType>(res);
+            if (safe == nullptr) return;
+            auto topo = safe->cachedTopology;
             const auto node = topo.available(type);
+            if (node == ChainNodeType::None) return;
             if (isExtra(node)) topo.kinds[extraIndex(node)] = type;
             if (topo.insertIntoParallelLane(node, stageIdx, bottomLane, laneIdx))
             {
                 if (isExtra(node))
                 {
-                    auto& slot = rigState.instances[extraIndex(node)];
+                    auto& slot = safe->rigState.instances[extraIndex(node)];
                     slot = std::make_shared<RigState>();
                     slot->soloBoostDb = 2.5f;
-                    slot->enableInstance(type,true);
-                    rigState.blockTrimDb[int(node)] = 0.f;
+                    slot->enableInstance(type, true);
+                    safe->rigState.blockTrimDb[int(node)] = 0.f;
                 }
-                else enableAddedNodeDefault(node);
-                selectedNode  = node;
-                selectionKind = SelectionKind::Node;
-                publishAndRefresh(topo);
+                else safe->enableAddedNodeDefault(node);
+                safe->selectedNode  = node;
+                safe->selectionKind = SelectionKind::Node;
+                safe->publishAndRefresh(topo);
             }
         });
     }
@@ -3098,11 +3390,16 @@ private:
                         [&mixA](float v) { mixA.store(v * 0.01f, std::memory_order_relaxed); });
                 if (curEnum == static_cast<int>(ReverbMode::Supernova) && !genericKnobs.empty())
                 {
-                    genericKnobs.back()->setCustomTextFormatter([](double knobPct) -> juce::String
-                    {
-                        const float eff = computeSupernovaEffectiveMix(static_cast<float>(knobPct * 0.01)) * 100.0f;
-                        return juce::String(juce::roundToInt(eff)) + "%";
-                    });
+                    genericKnobs.back()->setCustomTextFormatter(
+                        [](double knobPct) -> juce::String
+                        {
+                            const float eff = computeSupernovaEffectiveMix(static_cast<float>(knobPct * 0.01)) * 100.0f;
+                            return juce::String(juce::roundToInt(eff)) + "%";
+                        },
+                        [](double displayPct) -> double
+                        {
+                            return static_cast<double>(invertSupernovaEffectiveMix(static_cast<float>(displayPct * 0.01)) * 100.0f);
+                        });
                 }
                 break;
             }

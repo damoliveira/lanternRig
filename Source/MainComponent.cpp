@@ -3656,7 +3656,8 @@ void MainComponent::toggleInfiniteFreeze()
 
 bool MainComponent::keyPressed(const juce::KeyPress& key)
 {
-    if (dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent()) != nullptr)
+    if (dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent()) != nullptr
+        || juce::ModalComponentManager::getInstance()->getNumModalComponents() > 0)
         return false;
     if (key.getModifiers().isCommandDown() && !key.getModifiers().isAltDown())
     {
@@ -3666,6 +3667,11 @@ bool MainComponent::keyPressed(const juce::KeyPress& key)
             performHistory(code=='B' ? PatchHistory::toggle :
                 code=='Y' || key.getModifiers().isShiftDown() ? PatchHistory::redo : PatchHistory::undo);
             return true;
+        }
+        if (chainEditorMode && chainEditorView != nullptr && (code == 'C' || code == 'V'))
+        {
+            return (code == 'C') ? chainEditorView->copySelectedBlock()
+                                 : chainEditorView->pasteSelectedBlock();
         }
     }
 

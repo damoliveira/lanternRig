@@ -37,24 +37,32 @@ public:
 
     void setStyle(Style s) noexcept { if (style != s) { style = s; repaint(); } }
     void setValueSuffix(const juce::String& suf, int dec) { suffix = suf; decimals = dec; }
-    void setCustomTextFormatter(std::function<juce::String(double)> fmt) { customTextFormatter = std::move(fmt); }
+    void setCustomTextFormatter(std::function<juce::String(double)> fmt,
+                                std::function<double(double)> displayToRaw = {})
+    {
+        customTextFormatter = std::move(fmt);
+        customDisplayToRaw  = std::move(displayToRaw);
+    }
     void setRingColour(juce::Colour c) noexcept { ringColour = c; repaint(); }
 
     void mouseEnter(const juce::MouseEvent& e) override { hovering = true;  repaint(); juce::Slider::mouseEnter(e); }
     void mouseExit(const juce::MouseEvent& e)  override { hovering = false; repaint(); juce::Slider::mouseExit(e); }
     void mouseDown(const juce::MouseEvent& e) override
     {
-        if (!e.mods.isPopupMenu() || customTextFormatter)
+        if (!e.mods.isPopupMenu() || (customTextFormatter && !customDisplayToRaw))
         {
             dragging = true;
             repaint();
             juce::Slider::mouseDown(e);
             return;
         }
+        const auto currentText = customTextFormatter
+            ? customTextFormatter(getValue()).trimCharactersAtEnd("% ")
+            : juce::String(getValue(), decimals);
         auto* dialog = new juce::AlertWindow("Edit value",
             juce::String(getMinimum(), decimals) + " ... " + juce::String(getMaximum(), decimals) + suffix,
             juce::MessageBoxIconType::NoIcon, this);
-        dialog->addTextEditor("value", juce::String(getValue(), decimals));
+        dialog->addTextEditor("value", currentText);
         dialog->getTextEditor("value")->selectAll();
         dialog->addButton("Apply", 1, juce::KeyPress(juce::KeyPress::returnKey));
         dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
@@ -64,11 +72,14 @@ public:
                 if (!safe || result != 1) return;
                 auto input = dialog->getTextEditorContents("value").trim().replaceCharacter(',', '.');
                 auto digits = input.substring(input.startsWithChar('-') || input.startsWithChar('+') ? 1 : 0);
-                const auto value = input.getDoubleValue();
+                const auto typed = input.getDoubleValue();
                 if (digits.containsOnly("0123456789.") && digits.containsAnyOf("0123456789")
                     && digits.indexOfChar('.') == digits.lastIndexOfChar('.')
-                    && value >= safe->getMinimum() && value <= safe->getMaximum())
-                    safe->setValue(value, juce::sendNotificationSync);
+                    && typed >= safe->getMinimum() && typed <= safe->getMaximum())
+                {
+                    const double raw = safe->customDisplayToRaw ? safe->customDisplayToRaw(typed) : typed;
+                    safe->setValue(std::clamp(raw, safe->getMinimum(), safe->getMaximum()), juce::sendNotificationSync);
+                }
                 else
                     juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
                         "Invalid value", "Enter a number within the displayed range.");
@@ -96,6 +107,7 @@ private:
     juce::String suffix;
     int          decimals   { 1 };
     std::function<juce::String(double)> customTextFormatter;
+    std::function<double(double)>       customDisplayToRaw;
     bool         hovering   { false };
     bool         dragging   { false };
 };
