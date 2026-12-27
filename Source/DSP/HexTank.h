@@ -47,6 +47,12 @@ class HexTank
     bool fresh=true;
     std::array<float,2> hpState{},lpState{},coeff{},goal{},enabled{};
     float solo=0,mono=0;
+    float driftPhase=0, motionPhase=0;
+    static float wave(float t) noexcept
+    {
+        const float u=4*std::abs(t-.5f)-1;
+        return u*(1.5f-.5f*u*u);
+    }
     int audition=0;
     static constexpr float lengths[8]={.0311f,.0367f,.0419f,.0473f,.0539f,.0593f,.0661f,.0731f};
 
@@ -73,6 +79,7 @@ public:
         hpState.fill(0);
         lpState.fill(0);
         solo=mono=0;
+        driftPhase=motionPhase=0;
         audition=0;
         for(size_t i=0;i<8;++i) phase[i]=float(i)*.125f;
         fresh=true;
@@ -144,12 +151,17 @@ public:
             send[ch]=x;
         }
         float v[8],a=0,b=0;
+        driftPhase+=.073f/sr;
+        if(driftPhase>=1) driftPhase-=1;
+        const float drift=.48f*p[H::Drift]*wave(driftPhase);
         for(size_t i=0;i<8;++i)
         {
-            phase[i]+=(.055f+1.45f*p[H::Rate])*(.79f+.067f*i)/sr;
+            const float increment=(.055f+1.45f*p[H::Rate])*(.79f+.067f*i)/sr;
+            phase[i]+=increment*(1.f+((i&1) ? drift : -drift));
             if(phase[i]>=1) phase[i]-=1;
             float u=4*std::abs(phase[i]-.5f)-1;
             float wobble=u*(1.5f-.5f*u*u);
+            wobble+=p[H::Shape]*(u-wobble);
             float x=lines[i].tap(sr*(lengths[i]*size+.0017f*mod*wobble));
             const float pickup=i<4 ? 1.f : p[H::Density];
             a+=(i&1 ? -x:x)*pickup;
@@ -211,8 +223,13 @@ public:
             pitched[0]+=voice*std::sqrt(2.f*(1.f-p[k+2]));
             pitched[1]+=voice*std::sqrt(2.f*p[k+2]);
         }
-        float left=filter(tail*(a+pitched[0])+reflections*early[0],0);
-        float right=filter(tail*(b+pitched[1])+reflections*early[1],1);
+        // Modulate the wet pickup after feedback, leaving early reflections intact.
+        motionPhase+=(.04f+3.f*p[H::Speed]*p[H::Speed])/sr;
+        if(motionPhase>=1) motionPhase-=1;
+        const float pulse=1.f-.42f*p[H::Pulse]*(1.f-wave(motionPhase));
+        const float pan=.85f*p[H::Orbit]*wave(motionPhase<.75f ? motionPhase+.25f : motionPhase-.75f);
+        float left=filter(tail*(a+pitched[0])*pulse*(1.f-pan)+reflections*early[0],0);
+        float right=filter(tail*(b+pitched[1])*pulse*(1.f+pan)+reflections*early[1],1);
         float mid=.5f*(left+right),side=.8f*p[H::Width]*(left-right)*(1.f-mono);
         // Linked soft knee only on loud wet peaks. Keep stereo balance.
         const float peak=std::abs(mid)+std::abs(side);

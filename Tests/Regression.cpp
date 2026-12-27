@@ -1623,9 +1623,39 @@ void reverbTailLevels()
     }
 }
 
+double measureHex(HexSettings settings)
+{
+    HexTank tank;
+    tank.prepare(48000);
+    double energy=0;
+    const auto start=juce::Time::getMillisecondCounterHiRes();
+    for(int n=0;n<144000;)
+    {
+        const int count=std::min(144000-n,1+(n*37+17)%257);
+        tank.setTargets(settings,1,.85f);
+        for(int i=0;i<count;++i,++n)
+        {
+            float l=n%383==0 ? .6f : 0.f,r=l;
+            tank.process(l,r,1,n>=48000 && n<96000 ? 1.f:0.f);
+            check(std::abs(l)<=1.301f && std::abs(r)<=1.301f,"HEX stress peak");
+            energy+=l*l+r*r;
+        }
+    }
+    std::cout<<"HEX 3s / 48 kHz: "<<juce::Time::getMillisecondCounterHiRes()-start<<" ms, energy "<<energy<<std::endl;
+    check(energy>0,"HEX stress silence");
+    return energy;
+}
+
 void hexRegression()
 {
     using H=HexSettings;
+    H stress;
+    measureHex(stress);
+    stress.values[H::LevelA]=stress.values[H::LevelB]=1;
+    stress.values[H::RegenA]=stress.values[H::RegenB]=1;
+    const auto reference=measureHex(stress);
+    std::fill(stress.values.begin()+H::Drift,stress.values.end(),1.f);
+    check(std::abs(measureHex(stress)-reference)>1,"HEX motion audible");
     for (int semitones : {-12,0,7,12,19,24})
     {
         HexPitch voice;
@@ -1647,12 +1677,19 @@ void hexRegression()
     s.hex.values[H::LowCut]=.4f;
     s.hex.values[H::HighCut]=.6f;
     s.hex.values[H::LevelB]=.41f;
+    s.hex.values[H::Orbit]=.8f;
     auto fav=blockSettings::capture(s,ChainNodeType::Reverb);
     check(blockSettings::apply(s,ChainNodeType::Reverb2,fav)
           && s.reverb2Mode==int(ReverbMode::Hex) && s.hex2.values[H::Size]==.22f,"HEX favorite cross slot");
     s.hex2.values[H::Size]=.89f;
     check(s.hex2.values[H::HighCut]==.6f,"HEX favorite filters");
     check(s.hex2.values[H::LevelB]==.41f,"HEX voice copy");
+    check(s.hex2.values[H::Orbit]==.8f,"HEX motion copy");
+    for(size_t i=H::Drift;i<H::Count;++i)
+        fav.getDynamicObject()->removeProperty(H::keys[i]);
+    RigState v3;
+    check(blockSettings::apply(v3,ChainNodeType::Reverb,fav) && v3.hex.values[H::Orbit]==0
+          && v3.hex.values[H::LevelB]==.41f,"HEX v3 favorite");
     for(size_t i=H::PitchA;i<H::Count;++i)
         fav.getDynamicObject()->removeProperty(H::keys[i]);
     fav.getDynamicObject()->removeProperty("hexLowCut");
@@ -1672,6 +1709,9 @@ void hexRegression()
     check(sc.hex.values[H::LowCut]==.4f && preset.hex2.values[H::HighCut]==.6f,"HEX filter persistence");
     check(sc.hex.values[H::LevelB]==.41f && preset.hex2.values[H::LevelB]==.41f,"HEX pitch persistence");
     auto legacy=sc.hex.encode();
+    check(sc.hex.values[H::Orbit]==.8f && preset.hex2.values[H::Orbit]==.8f,"HEX motion persistence");
+    legacy.getDynamicObject()->setProperty("version",3);
+    check(H::decode(legacy).values[H::Orbit]==0,"HEX v3 motion neutral");
     legacy.getDynamicObject()->setProperty("version",2);
     check(H::decode(legacy).values[H::LevelB]==0 && old.hex.values[H::LevelB]==0,"legacy HEX voices silent");
     check(SceneSnapshot::fromJsonVar(data,sc) && sc.hex.values==H{}.values,"HEX legacy defaults");
@@ -2219,9 +2259,17 @@ int main(int argc, char** argv)
             if(state.hex.read().values!=horizon.values || state.reverbMix.load()!=.61f) return 5;
             click("A");
             if(state.hex.read().values!=original.values || state.reverbMix.load()!=mix) return 6;
-            for(auto page:{"space","pitch"})
+            for(auto page:{"space","pitch","motion"})
             {
                 if(juce::String(page)=="pitch") { click("PITCH"); click("AURORA"); }
+                if(juce::String(page)=="motion")
+                {
+                    click("MOTION"); click("TIDAL");
+                    const auto tidal=state.hex.read();
+                    if(tidal.values[worship::HexSettings::Orbit]!=.52f) return 7;
+                    click("B"); click("VORTEX"); click("RESET MOTION"); click("A");
+                    if(state.hex.read().values!=tidal.values) return 8;
+                }
                 const auto image=panel.createComponentSnapshot(panel.getLocalBounds());
                 auto file=juce::File(argv[2]).getChildFile(juce::String(page)+".png");
                 if(file.exists()) return 2;

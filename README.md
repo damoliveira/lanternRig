@@ -45,6 +45,10 @@ Em **Reverb → HEX → HEX +**, escolha o espaço e depois as vozes. Comece com
 |---|---|
 | ![Editor do espaço e da cauda](Assets/hex_space.png) | ![Editor das duas vozes de pitch](Assets/hex_pitch.png) |
 
+Em **MOTION**, comece com **Breeze** para movimento discreto, **Tidal** para pulsação lenta ou **Vortex** para deslocamento estéreo intenso. Com MOD aberto, Drift varia a velocidade das linhas e Shape aproxima a onda de um triângulo. Speed regula a velocidade de Pulse (volume) e Orbit (panorama). **Reset Motion** restaura apenas esses cinco parâmetros.
+
+![Movimento da cauda do HEX com Tidal](Assets/hex_motion.png)
+
 ## Experimente uma transição de palco
 
 Use um preset com delay e reverb e abra **MIDI / + → Ambient Engine**.

@@ -13,7 +13,7 @@ class HexPanel final : public ReverbEditor, private juce::Timer
     Snapshot initial{}, alternate{};
     Key compareA,compareB,copy;
     std::array<Dial,H::Count+4> dials;
-    Key space,pitch,power,done,freeze,trails,solo,mono;
+    Key space,pitch,motion,power,done,freeze,trails,solo,mono;
     std::array<Key,4> presets;
     juce::Rectangle<int> panel;
     juce::String hint;
@@ -21,7 +21,8 @@ class HexPanel final : public ReverbEditor, private juce::Timer
     std::atomic<bool>& held() { return second ? state.reverb2Freeze:state.reverbFreeze; }
     std::atomic<bool>& trailing() { return second ? state.reverb2Trails:state.reverbTrails; }
     static constexpr const char* labels[H::Count]={"Size","Density","Diffusion","Early","Rise","Tail","Width","Rate","Low decay","High decay","Low Cut","High Cut",
-        "Pitch","Level","Pan","Brightness","Regen","Pitch","Level","Pan","Brightness","Regen"};
+        "Pitch","Level","Pan","Brightness","Regen","Pitch","Level","Pan","Brightness","Regen",
+        "Drift","Shape","Speed","Pulse","Orbit"};
     static constexpr const char* tips[H::Count]={
         "Dimensões do espaço","Quantidade de energia nas linhas secundárias",
         "Dispersão das reflexões","Volume das primeiras reflexões","Crescimento do campo difuso",
@@ -30,10 +31,15 @@ class HexPanel final : public ReverbEditor, private juce::Timer
         "Duração relativa dos graves","Duração relativa dos agudos",
         "Corta graves do efeito. Mínimo desliga.","Corta agudos do efeito. Máximo desliga.",
         "Intervalo em semitons","Zero silencia a voz A","Esquerda / direita","Brilho da voz A","Realimentação da voz A",
-        "Intervalo em semitons","Zero silencia a voz B","Esquerda / direita","Brilho da voz B","Realimentação da voz B"};
+        "Intervalo em semitons","Zero silencia a voz B","Esquerda / direita","Brilho da voz B","Realimentação da voz B",
+        "Varia lentamente a velocidade de linhas alternadas. Requer MOD.",
+        "De onda suave a triangular. Requer MOD.","Velocidade de PULSE e ORBIT.",
+        "Pulsação de volume na cauda e nas vozes.","Movimento da cauda entre esquerda e direita."};
 
     static juce::String display(size_t i,double v)
     {
+        if(i==H::Speed) return juce::String(.04+3*v*v,2)+" Hz";
+        if(i==H::Rate) return juce::String(.055+1.45*v,2)+" Hz";
         if(i==H::LowCut || i==H::HighCut)
             return v<=0 ? juce::String("Off") : juce::String(juce::roundToInt(i==H::LowCut ? 120+880*v : 20000-18500*v))+" Hz";
         if(i==H::PitchA || i==H::PitchB)
@@ -90,8 +96,8 @@ class HexPanel final : public ReverbEditor, private juce::Timer
             if(d.isVisible() && d.isMouseOverOrDragging()) next=d.tip;
             if(!d.isMouseButtonDown()) d.setValue(d.source->load(),juce::dontSendNotification);
         }
-        if(copy.isMouseOver()) next="Copia os 26 knobs para a outra versão e substitui os ajustes dela.";
-        if(compareA.isMouseOver() || compareB.isMouseOver()) next="Ao fechar, só a versão ativa fica no bloco. Use SAVE para gravar.";
+        if(copy.isMouseOver()) next=juce::String::fromUTF8("Copia todos os knobs para a outra versão e substitui os ajustes dela.");
+        if(compareA.isMouseOver() || compareB.isMouseOver()) next=juce::String::fromUTF8("Ao fechar, só a versão ativa fica no bloco. Use SAVE para gravar.");
         if(next!=hint) {hint=next; repaint();}
     }
     void timerCallback() override
@@ -99,20 +105,29 @@ class HexPanel final : public ReverbEditor, private juce::Timer
         if((second ? state.reverb2Mode:state.reverbMode).load()!=int(ReverbMode::Hex)) dismiss();
         else sync();
     }
-    void page(bool voices)
+    void page(bool voices,bool moving=false)
     {
-        space.setToggleState(!voices,juce::dontSendNotification);
+        space.setToggleState(!voices && !moving,juce::dontSendNotification);
+        motion.setToggleState(moving,juce::dontSendNotification);
         pitch.setToggleState(voices,juce::dontSendNotification);
         const char* rooms[]={"CHAMBER","HALO","HORIZON","ORIGINAL"};
         const char* layers[]={"OCTAVES","FIFTHS","AURORA","MUTE VOICES"};
-        for(size_t i=0;i<4;++i) presets[i].setButtonText(voices ? layers[i]:rooms[i]);
+        const char* moves[]={"BREEZE","TIDAL","VORTEX","RESET MOTION"};
+        for(size_t i=0;i<4;++i) presets[i].setButtonText(moving ? moves[i] : voices ? layers[i]:rooms[i]);
         resized();
         repaint();
     }
     void preset(int index)
     {
         H value=controls.read();
-        if(pitch.getToggleState())
+        if(motion.getToggleState())
+        {
+            static constexpr float moves[4][5]={
+                {.30f,.08f,.15f,.06f,.18f},{.54f,.18f,.28f,.43f,.52f},
+                {.88f,.65f,.51f,.32f,.90f},{0,0,.30f,0,0}};
+            std::copy_n(moves[index],5,value.values.begin()+H::Drift);
+        }
+        else if(pitch.getToggleState())
         {
             static constexpr float voices[3][10]={
                 {24.f/36,.45f,.32f,.58f,.21f, 0,.24f,.68f,.36f,.09f},
@@ -146,6 +161,7 @@ public:
         };
         button(space,"SPACE",[this]{page(false);});
         button(pitch,"PITCH",[this]{page(true);});
+        button(motion,"MOTION",[this]{page(false,true);});
         button(done,"DONE",[this]{dismiss();});
         button(power,"ON",[this]{enabled()=!enabled().load(); changed();});
         button(compareA,"A",[this]{selectVersion(false);});
@@ -161,15 +177,15 @@ public:
         mono.setClickingTogglesState(true);
         for(int i=0;i<4;++i) button(presets[size_t(i)],"",[this,i]
         {
-            if(i==3 && !pitch.getToggleState()) restore(initial);
+            if(i==3 && space.getToggleState()) restore(initial);
             else preset(i);
         });
-        auto dial=[this](size_t i,std::atomic<float>& v,juce::String name,juce::String tip,double def)
+        auto dial=[this](size_t i,std::atomic<float>& v,juce::String name,const char* tip,double def)
         {
             auto& d=dials[i];
             d.source=&v;
             d.label=name.toUpperCase();
-            d.tip=tip;
+            d.tip=juce::String::fromUTF8(tip);
             d.setName(name);
             d.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
             d.setTextBoxStyle(juce::Slider::NoTextBox,true,0,0);
@@ -195,8 +211,9 @@ public:
     {
         panel=getLocalBounds().withSizeKeepingCentre(856,570);
         int x=panel.getX(),y=panel.getY();
-        space.setBounds(x+220,y+26,104,34);
-        pitch.setBounds(x+329,y+26,104,34);
+        space.setBounds(x+174,y+26,84,34);
+        pitch.setBounds(x+263,y+26,84,34);
+        motion.setBounds(x+352,y+26,90,34);
         compareA.setBounds(x+459,y+26,44,34);
         compareB.setBounds(x+508,y+26,44,34);
         copy.setBounds(x+557,y+26,84,34);
@@ -210,9 +227,11 @@ public:
                           H::Width,H::Rate,H::Bass,H::Treble,H::LowCut,H::HighCut,main+1};
         const int layers[]={H::PitchA,H::LevelA,H::PanA,H::BrightA,H::RegenA,main,main+1,
                             H::PitchB,H::LevelB,H::PanB,H::BrightB,H::RegenB,main+2,main+3};
+        const int movement[]={main+2,H::Rate,H::Drift,H::Shape,H::Diffusion,H::Density,H::Size,
+                              H::Speed,H::Pulse,H::Orbit,H::Width,H::Tail,main+1,main+3};
         for(int i=0;i<14;++i)
         {
-            auto& d=dials[size_t(voices ? layers[i]:room[i])];
+            auto& d=dials[size_t(motion.getToggleState() ? movement[i] : voices ? layers[i]:room[i])];
             d.index=i<7 ? 0:7;
             d.setBounds(x+28+(i%7)*115,y+209+(i/7)*150,110,124);
             d.setVisible(true);
@@ -236,16 +255,17 @@ public:
         g.drawText("STEREO REVERB",32,60,190,20,juce::Justification::centredLeft);
         bool voices=pitch.getToggleState();
         g.setColour(ice());
-        g.drawText(voices ? "VOICE A" : "SPACE",30,183,180,20,juce::Justification::centredLeft);
+        const bool moving=motion.getToggleState();
+        g.drawText(moving ? "MODULATION" : voices ? "VOICE A" : "SPACE",30,183,180,20,juce::Justification::centredLeft);
         g.setColour(gold());
-        g.drawText(voices ? "VOICE B" : "TAIL & MOTION",30,333,180,20,juce::Justification::centredLeft);
+        g.drawText(moving ? "STEREO FLOW" : voices ? "VOICE B" : "TAIL & MOTION",30,333,180,20,juce::Justification::centredLeft);
         g.setColour(Colour(0xff35435a));
         g.fillRect(155,193,672,1);
         g.fillRect(155,343,672,1);
         g.fillRect(28,495,800,1);
         g.setColour(Colour(0xffb9ccdc));
         g.setFont(font(14));
-        g.drawFittedText(hint.isEmpty() ? (voices ? "Suba LEVEL para ouvir as vozes. SAVE grava o ajuste." : "Duplo clique restaura o knob. ORIGINAL recupera o HEX de abertura.") : hint,
+        g.drawFittedText(hint.isEmpty() ? juce::String::fromUTF8(moving ? "MOD controla a modulação interna. SPEED move PULSE e ORBIT." : voices ? "Suba LEVEL para ouvir as vozes. SAVE grava o ajuste." : "Duplo clique restaura o knob. ORIGINAL recupera o HEX de abertura.") : hint,
                          30,504,348,46,juce::Justification::centredLeft,2);
     }
     void mouseDown(const juce::MouseEvent& e) override { if(!panel.contains(e.getPosition())) dismiss(); }
