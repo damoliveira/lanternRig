@@ -189,10 +189,10 @@ Em Shimmer, combine Pitch A e B, equilibre as vozes com Balance e regule Regen e
 > Para comparar Cloud e Codex, use uma cena por modelo com o mesmo acorde e volumes próximos. Julgue tanto o ataque quanto os segundos de silêncio depois da última nota.
 
 ## HEX Reverb
-Escolha HEX em MODE no bloco Reverb e abra HEX +. Os doze controles extras ajustam a forma do espaço. Os knobs do bloco continuam ativos.
+Escolha HEX em MODE no bloco Reverb e abra HEX +. Use SPACE para o ambiente e PITCH para as duas vozes da cauda.
 
 ### Escolha o ponto de partida
-Chamber tem reflexões próximas. Halo abre uma camada estéreo densa. Horizon faz a cauda crescer devagar. Original recupera os doze ajustes ativos ao abrir o painel. Esses botões preservam o Mix e o Decay do bloco.
+Chamber tem reflexões próximas. Halo abre uma camada estéreo densa. Horizon faz a cauda crescer devagar. Original recupera os ajustes de espaço e pitch ativos ao abrir o painel. Esses botões preservam o Mix e o Decay do bloco.
 
 ### Desenhe o ataque
 Size altera o tamanho do espaço. Density muda a contribuição das linhas secundárias. Diffusion espalha o ataque. Early controla o nível das primeiras reflexões. Para ouvi-las isoladas, zere Tail e teste com Mix em 100%.
@@ -200,8 +200,8 @@ Size altera o tamanho do espaço. Density muda a contribuição das linhas secun
 ### Modele a cauda
 Tail Solo isola a cauda ao vivo. Ajuste Tail para o volume e Rise para o crescimento. PRE-DLY atrasa o efeito. Low decay e High decay regulam a duração dos graves e agudos. TONE amortece o brilho. Low Cut e High Cut filtram o efeito em Hz. Leve cada controle ao extremo marcado Off para desativar.
 
-### Abra o estéreo e salve
-Width regula a largura, Rate a velocidade e MOD a profundidade. Wet Mono centraliza apenas o efeito. Wet Mono e Tail Solo afetam a saída ao vivo e desligam ao fechar o painel. Use SAVE ou clique com o botão direito no bloco e escolha Save favorite.
+### Adicione vozes e salve
+Em PITCH, escolha Octaves, Fifths ou Aurora. Cada voz tem intervalo de -12 a +24 semitons, Level, Pan, Brightness e Regen. PRE-DELAY, DECAY, MOD e MIX são comuns ao bloco. Mute Voices zera os dois níveis. Tail Solo e Wet Mono afetam a saída ao vivo até fechar o painel. Use SAVE para gravar.
 
 > Para uma base ampla, teste Horizon com PRE-DLY em 35 ms, DECAY em 72%, MOD em 25% e Mix em 32%. Se a troca de acordes embolar, reduza Low decay antes de baixar Tail.
 

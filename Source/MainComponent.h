@@ -637,7 +637,7 @@ private:
     juce::ComboBox     reverbModeBox;
     juce::TextButton   codexButton { "CODEX +" };
     std::shared_ptr<RigState> codexInstance;
-    std::unique_ptr<CodexPanel> codexPanel;
+    std::unique_ptr<ReverbEditor> codexPanel;
     FreezePadButton    reverbFreezeButton     { "FREEZE / PAD" };
     juce::TextButton   reverbFreezeModeButton { "LATCH" };
     juce::Label        reverbDuckLabel;

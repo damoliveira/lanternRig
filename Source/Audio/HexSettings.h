@@ -9,15 +9,19 @@ namespace worship
 {
 struct HexSettings
 {
-    enum Index : size_t { Size, Density, Diffusion, Early, Rise, Tail, Width, Rate, Bass, Treble, LowCut, HighCut, Count };
+    enum Index : size_t { Size, Density, Diffusion, Early, Rise, Tail, Width, Rate, Bass, Treble, LowCut, HighCut,
+        PitchA, LevelA, PanA, BrightA, RegenA, PitchB, LevelB, PanB, BrightB, RegenB, Count };
     static constexpr const char* keys[Count]={"hexSize","hexDensity","hexDiffusion","hexEarly","hexRise",
-                                               "hexTail","hexWidth","hexRate","hexBass","hexTreble","hexLowCut","hexHighCut"};
-    std::array<float,Count> values{.65f,.80f,.73f,.35f,.28f,.68f,.64f,.22f,.45f,.55f};
+                                               "hexTail","hexWidth","hexRate","hexBass","hexTreble","hexLowCut","hexHighCut",
+        "hexPitchA","hexLevelA","hexPanA","hexBrightA","hexRegenA",
+        "hexPitchB","hexLevelB","hexPanB","hexBrightB","hexRegenB"};
+    std::array<float,Count> values{.65f,.80f,.73f,.35f,.28f,.68f,.64f,.22f,.45f,.55f,0,0,
+        24.f/36,0,.35f,.55f,.25f,31.f/36,0,.65f,.52f,.18f};
 
     juce::var encode() const
     {
         auto* obj=new juce::DynamicObject();
-        obj->setProperty("version",2);
+        obj->setProperty("version",3);
         for (size_t i=0;i<Count;++i) obj->setProperty(keys[i],values[i]);
         return juce::var(obj);
     }
@@ -25,8 +29,8 @@ struct HexSettings
     {
         HexSettings result;
         const int version=int(v.getProperty("version",0));
-        if (version!=1 && version!=2) return result;
-        for (size_t i=0;i<(version==1 ? LowCut : Count);++i)
+        if (version<1 || version>3) return result;
+        for (size_t i=0;i<(version==1 ? LowCut : version==2 ? PitchA : Count);++i)
         {
             float x=float(v.getProperty(keys[i],result.values[i]));
             if (std::isfinite(x)) result.values[i]=std::clamp(x,0.f,1.f);

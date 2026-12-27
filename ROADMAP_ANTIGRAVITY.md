@@ -111,7 +111,7 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 - [x] Spillover entre presets com ambiência no fim da cadeia. Validar em ensaio com interface de áudio e pedaleira.
 - [x] Ambient Engine com macro por cena, Scene Morph, Freeze e Ducking. Indicadores de LFO do delay, repetições, caudas e redução global.
 
-## HEX Reverb • versão 2
+## HEX Reverb • versão 3
 
 Objetivo: permitir que o guitarrista construa, compare e salve um reverb próprio. HEX é o nome de trabalho. A quantidade de motores e o formato do editor ainda estão em aberto. Preservar o Codex atual como referência sonora.
 
@@ -122,6 +122,10 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 - [ ] Antigravity — após definição dos controles, revisar nomes, unidades, dicas e tamanhos do editor. Escrever guia com exemplos de ajustes e conferir a navegação.
 
 ## Diário de continuidade
+
+### HEX v3 • editor e vozes
+
+SPACE e PITCH usam os mesmos knobs, botões e fundo do CODEX +. Duas vozes com regeneração local recebem a cauda antes dos cortes. As versões antigas abrem sem vozes. Testes de afinação com -12, 0, +7, +12, +19 e +24 semitons. As imagens do README são geradas pelo comando preview-hex do LanternRigTests. Conferir na pedaleira a carga de CPU, as transições por expressão e a escuta em estéreo.
 
 ### HEX Reverb • filtros e escuta
 

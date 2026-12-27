@@ -1,6 +1,7 @@
 #pragma once
 #include "Audio/HexSettings.h"
 #include <vector>
+#include "DSP/HexPitch.h"
 
 namespace worship
 {
@@ -40,6 +41,8 @@ class HexTank
     std::array<float,8> low{},phase{},gain{},lowGain{},highGain{};
     std::array<float,H::Count> p{};
     HexSettings target;
+    std::array<HexPitch,2> voices;
+    std::array<bool,2> active{};
     float sr=48000,alpha=0,split=0,toneCoeff=0,toneTarget=0;
     bool fresh=true;
     std::array<float,2> hpState{},lpState{},coeff{},goal{},enabled{};
@@ -51,6 +54,7 @@ public:
     void prepare(double rate)
     {
         sr=float(rate);
+        for(auto& voice:voices) voice.prepare(sr);
         alpha=1.f-std::exp(-1.f/(sr*.025f));
         split=1.f-std::exp(-6.2831853f*900.f/sr);
         for(auto& l:lines) l.prepare(int(sr*.12f));
@@ -64,6 +68,8 @@ public:
         for(auto& l:input) l.valid=0;
         for(auto& l:scatter) l.valid=0;
         low.fill(0);
+        active.fill(false);
+        for(auto& voice:voices) voice.reset();
         hpState.fill(0);
         lpState.fill(0);
         solo=mono=0;
@@ -75,6 +81,11 @@ public:
     void setTargets(H s,float decay,float tone,int listen=0) noexcept
     {
         target=s;
+        for(size_t j=0;j<2;++j)
+        {
+            size_t k=j ? H::PitchB:H::PitchA;
+            voices[j].tune(s.values[k],s.values[k+3]);
+        }
         audition=listen;
         // Trapezoidal one-pole filters, outside the feedback paths.
         for (size_t j=0;j<2;++j)
@@ -185,8 +196,23 @@ public:
             return x;
         };
         const float reflections=p[H::Early]*(1.f-solo);
-        float left=filter(tail*a+reflections*early[0],0);
-        float right=filter(tail*b+reflections*early[1],1);
+        float pitched[2]{};
+        for(size_t j=0;j<2;++j)
+        {
+            size_t k=j ? H::PitchB:H::PitchA;
+            if(p[k+1]<.00001f)
+            {
+                if(active[j]) voices[j].reset();
+                active[j]=false;
+                continue;
+            }
+            active[j]=true;
+            float voice=voices[j].process(.5f*(a+b),p[k+4])*p[k+1];
+            pitched[0]+=voice*std::sqrt(2.f*(1.f-p[k+2]));
+            pitched[1]+=voice*std::sqrt(2.f*p[k+2]);
+        }
+        float left=filter(tail*(a+pitched[0])+reflections*early[0],0);
+        float right=filter(tail*(b+pitched[1])+reflections*early[1],1);
         float mid=.5f*(left+right),side=.8f*p[H::Width]*(left-right)*(1.f-mono);
         // Linked soft knee only on loud wet peaks. Keep stereo balance.
         const float peak=std::abs(mid)+std::abs(side);

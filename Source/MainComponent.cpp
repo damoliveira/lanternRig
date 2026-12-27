@@ -2738,7 +2738,7 @@ void MainComponent::loadPresetByIndex(int index, const PresetData* revision)
     ++patchGeneration;
     morph.stop();
     morphUiDue=0;
-    if (codexInstance)
+    if (codexInstance || dynamic_cast<HexPanel*>(codexPanel.get()))
     {
         codexPanel.reset();
         codexInstance.reset();
@@ -4595,24 +4595,12 @@ void MainComponent::updateDelayModeVisuals()
 void MainComponent::openCodex(bool second, std::shared_ptr<RigState> instance)
 {
     codexPanel.reset();
-    auto& live=instance ? *instance : rigState;
-    if ((second ? live.reverb2Mode : live.reverbMode).load()==int(ReverbMode::Hex))
-    {
-        auto safe=juce::Component::SafePointer<MainComponent>(this);
-        auto panel=std::make_unique<HexPanel>(
-            [safe,instance,second,generation=patchGeneration]() -> HexControls*
-            {
-                if (!safe || safe->patchGeneration!=generation) return nullptr;
-                auto& s=instance ? *instance : safe->rigState;
-                if ((second ? s.reverb2Mode : s.reverbMode).load()!=int(ReverbMode::Hex)) return nullptr;
-                return second ? &s.hex2 : &s.hex;
-            },[safe]{ if(safe) safe->markPatchDirty(); });
-        auto pos=getMouseXYRelative();
-        juce::CallOutBox::launchAsynchronously(std::move(panel),{pos.x,pos.y,1,1},this);
-        return;
-    }
     codexInstance = std::move(instance);
-    codexPanel = std::make_unique<CodexPanel>(codexInstance ? *codexInstance : rigState, second);
+    auto& live=codexInstance ? *codexInstance : rigState;
+    if ((second ? live.reverb2Mode : live.reverbMode).load()==int(ReverbMode::Hex))
+        codexPanel=std::make_unique<HexPanel>(live,second);
+    else
+        codexPanel=std::make_unique<CodexPanel>(live,second);
     codexPanel->onEdit = [this] { markPatchDirty(); };
     codexPanel->onClose = [this]
     {

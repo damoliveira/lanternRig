@@ -25,6 +25,7 @@
 #include "DSP/StereoDelay.h"
 #include "DSP/StereoModulation.h"
 #include "UI/CodexPanel.h"
+#include "UI/HexPanel.h"
 #include "UI/BpmField.h"
 #include <cmath>
 #include <iostream>
@@ -1625,16 +1626,35 @@ void reverbTailLevels()
 void hexRegression()
 {
     using H=HexSettings;
+    for (int semitones : {-12,0,7,12,19,24})
+    {
+        HexPitch voice;
+        voice.prepare(48000);
+        voice.tune((semitones+12)/36.f,.8f);
+        int crossings=0;
+        float prev=0;
+        for(int i=0;i<60000;++i)
+        {
+            float y=voice.process(.15f*std::sin(6.2831853f*400*i/48000.f),0);
+            if(i>=12000 && y>0 && prev<=0) ++crossings;
+            prev=y;
+        }
+        check(std::abs(crossings-400*std::exp2(semitones/12.f))<4,"HEX pitch frequency");
+    }
     RigState s;
     s.reverbMode=int(ReverbMode::Hex);
     s.hex.values[H::Size]=.22f;
     s.hex.values[H::LowCut]=.4f;
     s.hex.values[H::HighCut]=.6f;
+    s.hex.values[H::LevelB]=.41f;
     auto fav=blockSettings::capture(s,ChainNodeType::Reverb);
     check(blockSettings::apply(s,ChainNodeType::Reverb2,fav)
           && s.reverb2Mode==int(ReverbMode::Hex) && s.hex2.values[H::Size]==.22f,"HEX favorite cross slot");
     s.hex2.values[H::Size]=.89f;
     check(s.hex2.values[H::HighCut]==.6f,"HEX favorite filters");
+    check(s.hex2.values[H::LevelB]==.41f,"HEX voice copy");
+    for(size_t i=H::PitchA;i<H::Count;++i)
+        fav.getDynamicObject()->removeProperty(H::keys[i]);
     fav.getDynamicObject()->removeProperty("hexLowCut");
     fav.getDynamicObject()->removeProperty("hexHighCut");
     RigState old;
@@ -1650,6 +1670,10 @@ void hexRegression()
           && preset.hex2.values[H::Size]==.89f && preset.reverbMode==int(ReverbMode::Hex),"HEX preset");
     data.getDynamicObject()->removeProperty("hex");
     check(sc.hex.values[H::LowCut]==.4f && preset.hex2.values[H::HighCut]==.6f,"HEX filter persistence");
+    check(sc.hex.values[H::LevelB]==.41f && preset.hex2.values[H::LevelB]==.41f,"HEX pitch persistence");
+    auto legacy=sc.hex.encode();
+    legacy.getDynamicObject()->setProperty("version",2);
+    check(H::decode(legacy).values[H::LevelB]==0 && old.hex.values[H::LevelB]==0,"legacy HEX voices silent");
     check(SceneSnapshot::fromJsonVar(data,sc) && sc.hex.values==H{}.values,"HEX legacy defaults");
     HexTank tank;
     tank.prepare(48000);
@@ -2163,6 +2187,32 @@ int main(int argc, char** argv)
                 for (const auto& file : files) compareNam(file);
             }
             else compareNam(path);
+            return 0;
+        }
+        if (argc==3 && juce::String(argv[1])=="preview-hex")
+        {
+            juce::ScopedJuceInitialiser_GUI gui;
+            worship::RigState state;
+            state.reverbMode=int(worship::ReverbMode::Hex);
+            state.reverbEnabled=true;
+            worship::HexPanel panel(state,false);
+            panel.setBounds(0,0,856,570);
+            auto click=[&](juce::String name)
+            {
+                for(auto* child:panel.getChildren())
+                    if(auto* b=dynamic_cast<juce::TextButton*>(child); b && b->getButtonText()==name)
+                    { b->onClick(); return; }
+                throw std::runtime_error("missing HEX button");
+            };
+            for(auto page:{"space","pitch"})
+            {
+                if(juce::String(page)=="pitch") { click("PITCH"); click("AURORA"); }
+                const auto image=panel.createComponentSnapshot(panel.getLocalBounds());
+                auto file=juce::File(argv[2]).getChildFile(juce::String(page)+".png");
+                if(file.exists()) return 2;
+                auto stream=file.createOutputStream();
+                if(!stream || !juce::PNGImageFormat().writeImageToStream(image,*stream)) return 1;
+            }
             return 0;
         }
         if (argc == 3 && juce::String(argv[1]) == "preview-codex")

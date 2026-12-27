@@ -321,6 +321,18 @@ inline bool apply(RigState& s, Node node, const juce::var& data, bool separateWh
     const auto mode = data.getProperty("Mode", 0);
     if (mode.isDouble() && !(double(mode) >= 0 && double(mode) <= 255)) return false;
     const int model = int(mode);
+    if ((node==Node::Reverb || node==Node::Reverb2) && model==int(ReverbMode::Hex)
+        && !data.hasProperty("hexPitchA"))
+    {
+        auto upgraded=data.clone();
+        const HexSettings defaults;
+        for(size_t i=HexSettings::PitchA;i<HexSettings::Count;++i)
+        {
+            if(data.hasProperty(HexSettings::keys[i])) return false;
+            upgraded.getDynamicObject()->setProperty(HexSettings::keys[i],defaults.values[i]);
+        }
+        return apply(s,node,upgraded,separateWhammy,asset);
+    }
     const bool legacyHex=(node==Node::Reverb || node==Node::Reverb2) && model==int(ReverbMode::Hex)
         && !data.hasProperty("hexLowCut") && !data.hasProperty("hexHighCut");
     bool valid = true;
