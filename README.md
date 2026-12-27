@@ -37,6 +37,8 @@ Cada cadeia nova tem **16 vagas no total**, contando os dois ramos de cada divis
 
 ## HEX Reverb
 
+Use **A > B** para copiar o timbre, selecione **B** e experimente uma variação. Alterne **A** e **B** enquanto toca. Ao fechar o HEX +, só a versão ativa fica no bloco. Use **SAVE** para gravá-la.
+
 Em **Reverb → HEX → HEX +**, escolha o espaço e depois as vozes. Comece com **Horizon** em Space e **Aurora** em Pitch. Compare usando **Mute Voices**. O botão silencia as duas camadas adicionais e preserva a configuração do espaço.
 
 | Space | Pitch |

@@ -192,7 +192,9 @@ Em Shimmer, combine Pitch A e B, equilibre as vozes com Balance e regule Regen e
 Escolha HEX em MODE no bloco Reverb e abra HEX +. Use SPACE para o ambiente e PITCH para as duas vozes da cauda.
 
 ### Escolha o ponto de partida
-Chamber tem reflexões próximas. Halo abre uma camada estéreo densa. Horizon faz a cauda crescer devagar. Original recupera os ajustes de espaço e pitch ativos ao abrir o painel. Esses botões preservam o Mix e o Decay do bloco.
+Chamber aproxima as reflexões, Halo abre o estéreo e Horizon cresce devagar. Original restaura os 26 knobs de abertura na versão ativa.
+
+A e B começam iguais. Use A > B para substituir B por uma cópia de A. Selecione B, ajuste as vozes e alterne A e B. Ao fechar, só a versão ativa permanece. Use SAVE para gravar.
 
 ### Desenhe o ataque
 Size altera o tamanho do espaço. Density muda a contribuição das linhas secundárias. Diffusion espalha o ataque. Early controla o nível das primeiras reflexões. Para ouvi-las isoladas, zere Tail e teste com Mix em 100%.

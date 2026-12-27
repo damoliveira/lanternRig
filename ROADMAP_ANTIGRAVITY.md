@@ -123,6 +123,10 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 
 ## Diário de continuidade
 
+### HEX • comparação A/B
+
+O HEX + compara 26 controles por instância do editor. A cópia substitui a versão inativa. ORIGINAL restaura os 26 valores de abertura na versão selecionada. O comando preview-hex testa troca, cópia e restauração. Ainda falta validar em hardware, conferir reabertura após salvar e testar cópia entre blocos com vozes ativas.
+
 ### HEX v3 • editor e vozes
 
 SPACE e PITCH usam os mesmos knobs, botões e fundo do CODEX +. Duas vozes com regeneração local recebem a cauda antes dos cortes. As versões antigas abrem sem vozes. Testes de afinação com -12, 0, +7, +12, +19 e +24 semitons. As imagens do README são geradas pelo comando preview-hex do LanternRigTests. Conferir na pedaleira a carga de CPU, as transições por expressão e a escuta em estéreo.

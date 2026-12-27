@@ -2204,6 +2204,21 @@ int main(int argc, char** argv)
                     { b->onClick(); return; }
                 throw std::runtime_error("missing HEX button");
             };
+            const auto original=state.hex.read();
+            const float mix=state.reverbMix.load();
+            click("HORIZON");
+            state.reverbMix=.61f;
+            const auto horizon=state.hex.read();
+            click("B");
+            if(state.hex.read().values!=original.values || state.reverbMix.load()!=mix) return 3;
+            click("A");
+            if(state.hex.read().values!=horizon.values || state.reverbMix.load()!=.61f) return 4;
+            click("A > B");
+            click("ORIGINAL");
+            click("B");
+            if(state.hex.read().values!=horizon.values || state.reverbMix.load()!=.61f) return 5;
+            click("A");
+            if(state.hex.read().values!=original.values || state.reverbMix.load()!=mix) return 6;
             for(auto page:{"space","pitch"})
             {
                 if(juce::String(page)=="pitch") { click("PITCH"); click("AURORA"); }

@@ -9,7 +9,9 @@ class HexPanel final : public ReverbEditor, private juce::Timer
     RigState& state;
     bool second;
     HexControls& controls;
-    H initial;
+    using Snapshot=std::array<float,H::Count+4>;
+    Snapshot initial{}, alternate{};
+    Key compareA,compareB,copy;
     std::array<Dial,H::Count+4> dials;
     Key space,pitch,power,done,freeze,trails,solo,mono;
     std::array<Key,4> presets;
@@ -48,6 +50,27 @@ class HexPanel final : public ReverbEditor, private juce::Timer
         if(i==H::Count+1) return juce::String(.4+21*v*v,1)+" s";
         return juce::String(juce::roundToInt(100*v))+"%";
     }
+    Snapshot capture() const
+    {
+        Snapshot values{};
+        for(size_t i=0;i<values.size();++i) values[i]=dials[i].source->load();
+        return values;
+    }
+    void restore(const Snapshot& values)
+    {
+        for(size_t i=0;i<values.size();++i) dials[i].source->store(values[i]);
+        changed();
+    }
+    void selectVersion(bool b)
+    {
+        if(compareB.getToggleState()==b) return;
+        compareA.setToggleState(!b,juce::dontSendNotification);
+        compareB.setToggleState(b,juce::dontSendNotification);
+        copy.setButtonText(b ? "B > A":"A > B");
+        auto current=capture();
+        current.swap(alternate);
+        restore(current);
+    }
     void changed() { if(onEdit) onEdit(); sync(); repaint(); }
     void dismiss()
     {
@@ -67,6 +90,8 @@ class HexPanel final : public ReverbEditor, private juce::Timer
             if(d.isVisible() && d.isMouseOverOrDragging()) next=d.tip;
             if(!d.isMouseButtonDown()) d.setValue(d.source->load(),juce::dontSendNotification);
         }
+        if(copy.isMouseOver()) next="Copia os 26 knobs para a outra versão e substitui os ajustes dela.";
+        if(compareA.isMouseOver() || compareB.isMouseOver()) next="Ao fechar, só a versão ativa fica no bloco. Use SAVE para gravar.";
         if(next!=hint) {hint=next; repaint();}
     }
     void timerCallback() override
@@ -109,7 +134,7 @@ class HexPanel final : public ReverbEditor, private juce::Timer
 
 public:
     HexPanel(RigState& s,bool slotB)
-        : state(s),second(slotB),controls(second ? s.hex2:s.hex),initial(controls.read())
+        : state(s),second(slotB),controls(second ? s.hex2:s.hex)
     {
         setWantsKeyboardFocus(true);
         auto button=[this](Key& k,const char* name,std::function<void()> click)
@@ -123,6 +148,10 @@ public:
         button(pitch,"PITCH",[this]{page(true);});
         button(done,"DONE",[this]{dismiss();});
         button(power,"ON",[this]{enabled()=!enabled().load(); changed();});
+        button(compareA,"A",[this]{selectVersion(false);});
+        button(compareB,"B",[this]{selectVersion(true);});
+        compareA.setToggleState(true,juce::dontSendNotification);
+        button(copy,"A > B",[this]{alternate=capture();});
         button(freeze,"FREEZE",[this]{held()=!held().load(); changed();});
         button(trails,"TRAILS",[this]{trailing()=!trailing().load(); changed();});
         auto monitor=[this]{controls.listen->store(int(solo.getToggleState())+2*int(mono.getToggleState()));};
@@ -132,7 +161,7 @@ public:
         mono.setClickingTogglesState(true);
         for(int i=0;i<4;++i) button(presets[size_t(i)],"",[this,i]
         {
-            if(i==3 && !pitch.getToggleState()) {controls.set(initial);changed();}
+            if(i==3 && !pitch.getToggleState()) restore(initial);
             else preset(i);
         });
         auto dial=[this](size_t i,std::atomic<float>& v,juce::String name,juce::String tip,double def)
@@ -156,6 +185,7 @@ public:
         dial(H::Count+1,second?s.reverb2Decay:s.reverbDecay,"Decay","Duração base da cauda.",.72);
         dial(H::Count+2,second?s.reverb2Mod:s.reverbMod,"Mod","Profundidade do movimento.",.25);
         dial(H::Count+3,second?s.reverb2Mix:s.reverbMix,"Mix","Mistura do efeito com a guitarra.",.32);
+        initial=alternate=capture();
         page(false);
         sync();
         startTimerHz(12);
@@ -165,8 +195,11 @@ public:
     {
         panel=getLocalBounds().withSizeKeepingCentre(856,570);
         int x=panel.getX(),y=panel.getY();
-        space.setBounds(x+295,y+26,112,34);
-        pitch.setBounds(x+412,y+26,112,34);
+        space.setBounds(x+220,y+26,104,34);
+        pitch.setBounds(x+329,y+26,104,34);
+        compareA.setBounds(x+459,y+26,44,34);
+        compareB.setBounds(x+508,y+26,44,34);
+        copy.setBounds(x+557,y+26,84,34);
         power.setBounds(x+667,y+26,68,34);
         done.setBounds(x+742,y+26,86,34);
         for(int i=0;i<4;++i) presets[size_t(i)].setBounds(x+28+i*202,y+145,194,31);
