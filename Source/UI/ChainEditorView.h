@@ -56,40 +56,12 @@ public:
     ChainEditorView(const PixelArtAssets& artAssets, AudioEngine& engine, RigState& state)
         : assets(artAssets), audioEngine(engine), rigState(state)
     {
-        auto setupToolBtn = [this](juce::TextButton& btn, const juce::String& txt,
-                                   juce::Colour bg, juce::Colour fg, std::function<void()> cb)
-        {
-            btn.setButtonText(txt);
-            btn.setWantsKeyboardFocus(false);
-            btn.setColour(juce::TextButton::buttonColourId, bg);
-            btn.setColour(juce::TextButton::textColourOffId, fg);
-            btn.onClick = std::move(cb);
-            addAndMakeVisible(btn);
-        };
-
-        setupToolBtn(addBlockBtn, "+ Add Block", juce::Colour(0xFF14532D), PixelPalette::ts8Glow,
-                     [this] { showInsertMenuForSeries(cachedTopology.stageCount); });
-        setupToolBtn(tplMultiBtn, "Multi-Split", juce::Colour(0xFF123029), PixelPalette::inputCyan,
-                     [this]
-                     {
-                         auto topo = ChainTopology::makeReferenceMultiSplit();
-                         rigState.modEnabled.store(true, std::memory_order_relaxed);
-                         rigState.modMode.store(static_cast<int>(ModMode::StereoChorus), std::memory_order_relaxed);
-                         rigState.mod2Enabled.store(true, std::memory_order_relaxed);
-                         rigState.mod2Mode.store(static_cast<int>(ModMode::Phaser), std::memory_order_relaxed);
-                         rigState.delayEnabled.store(true, std::memory_order_relaxed);
-                         rigState.reverbEnabled.store(true, std::memory_order_relaxed);
-                         rigState.delay2Enabled.store(true, std::memory_order_relaxed);
-                         publishAndRefresh(topo);
-                     });
-        setupToolBtn(tplSeriesBtn, "Series", juce::Colour(0xFF172621), PixelPalette::textSecondary,
-                     [this]
-                     {
-                         auto topo = ChainTopology::makeDefaultSeries(rigState.driveOrderBbFirst.load(std::memory_order_relaxed));
-                         rigState.ampBEnabled.store(false, std::memory_order_relaxed);
-                         rigState.cabBEnabled.store(false, std::memory_order_relaxed);
-                         publishAndRefresh(topo);
-                     });
+        addBlockBtn.setButtonText("+ Add Block");
+        addBlockBtn.setWantsKeyboardFocus(false);
+        addBlockBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF14532D));
+        addBlockBtn.setColour(juce::TextButton::textColourOffId, PixelPalette::ts8Glow);
+        addBlockBtn.onClick = [this] { showInsertMenuForSeries(cachedTopology.stageCount); };
+        addAndMakeVisible(addBlockBtn);
 
         // Bottom Center-Stage Sub-Header (Category + Model Name | Model selector | Right LIGADO Pill)
         inspCatLabel.setFont(assets.makeFont(12.5f, true));
@@ -455,10 +427,6 @@ public:
         canvasBounds = b.removeFromTop(canvasH);
 
         auto bar = canvasBounds.reduced(10, 5).removeFromTop(24);
-        tplSeriesBtn.setBounds(bar.removeFromRight(58));
-        bar.removeFromRight(4);
-        tplMultiBtn.setBounds(bar.removeFromRight(80));
-        bar.removeFromRight(8);
         addBlockBtn.setBounds(bar.removeFromRight(94));
 
         // Bottom Footswitch Dock is now unified in MainComponent across BOTH CHAIN & BOARD views!
@@ -3711,8 +3679,6 @@ private:
     TunerResult           lastTunerResult;
 
     juce::TextButton      addBlockBtn;
-    juce::TextButton      tplMultiBtn;
-    juce::TextButton      tplSeriesBtn;
 
     juce::Label           inspCatLabel;
     juce::Label           inspTitleLabel;
