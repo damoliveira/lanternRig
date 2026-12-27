@@ -31,6 +31,25 @@ public:
     void anotherInstanceStarted(const juce::String&) override {}
 
 private:
+    // Keep the editor's minimum layout usable on small or high-DPI desktops.
+    class EditorHost final : public juce::Component
+    {
+    public:
+        EditorHost() { addAndMakeVisible(editor); }
+
+        void resized() override
+        {
+            if (getLocalBounds().isEmpty()) return;
+            const float scale = juce::jmin(1.0f, getWidth() / 1100.0f, getHeight() / 680.0f);
+            editor.setTransform(juce::AffineTransform::scale(scale));
+            editor.setBounds(0, 0, juce::roundToInt(getWidth() / scale),
+                                   juce::roundToInt(getHeight() / scale));
+        }
+
+    private:
+        MainComponent editor;
+    };
+
     class MainWindow final : public juce::DocumentWindow
     {
     public:
@@ -51,11 +70,18 @@ private:
                     setIcon(iconImg);
             }
 
-            setContentOwned(new MainComponent(), true);
-
+            setContentOwned(new EditorHost(), false);
             setResizable(true, true);
-            setResizeLimits(1100, 680, 3840, 2160);
-            centreWithSize(getWidth(), getHeight());
+            const auto& displays = juce::Desktop::getInstance().getDisplays();
+            const auto* display = displays.getDisplayForPoint(juce::Desktop::getMousePosition());
+            const auto area = display ? display->userArea : juce::Rectangle<int>(1480, 916);
+            // Leave room for the native title bar when restoring from maximised.
+            const int w = juce::jlimit(1, 1480, area.getWidth() * 9 / 10);
+            const int h = juce::jlimit(1, 916, area.getHeight() * 9 / 10);
+            setResizeLimits(juce::jmin(640, w), juce::jmin(400, h), 32768, 32768);
+            setBounds(area.withSizeKeepingCentre(w, h));
+            // With a native Windows title bar JUCE uses SW_SHOWMAXIMIZED.
+            setFullScreen(true);
             setVisible(true);
 
             // Apply restored Corps / Lantern-or-Ring icon to native Win32 HWND + Taskbar immediately
