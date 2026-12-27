@@ -1628,10 +1628,17 @@ void hexRegression()
     RigState s;
     s.reverbMode=int(ReverbMode::Hex);
     s.hex.values[H::Size]=.22f;
+    s.hex.values[H::LowCut]=.4f;
+    s.hex.values[H::HighCut]=.6f;
     auto fav=blockSettings::capture(s,ChainNodeType::Reverb);
     check(blockSettings::apply(s,ChainNodeType::Reverb2,fav)
           && s.reverb2Mode==int(ReverbMode::Hex) && s.hex2.values[H::Size]==.22f,"HEX favorite cross slot");
     s.hex2.values[H::Size]=.89f;
+    check(s.hex2.values[H::HighCut]==.6f,"HEX favorite filters");
+    fav.getDynamicObject()->removeProperty("hexLowCut");
+    fav.getDynamicObject()->removeProperty("hexHighCut");
+    RigState old;
+    check(blockSettings::apply(old,ChainNodeType::Reverb,fav) && old.hex.values[H::HighCut]==0,"HEX v1 favorite");
     SceneSnapshot sc;
     auto data=SceneSnapshot::captureFromState(s,"HEX",CtrlColor::Gold).toJsonVar();
     check(SceneSnapshot::fromJsonVar(data,sc) && sc.hex.values[H::Size]==.22f
@@ -1642,9 +1649,42 @@ void hexRegression()
     check(PresetManager::fromJsonVar(juce::JSON::parse(juce::JSON::toString(json)),preset)
           && preset.hex2.values[H::Size]==.89f && preset.reverbMode==int(ReverbMode::Hex),"HEX preset");
     data.getDynamicObject()->removeProperty("hex");
+    check(sc.hex.values[H::LowCut]==.4f && preset.hex2.values[H::HighCut]==.6f,"HEX filter persistence");
     check(SceneSnapshot::fromJsonVar(data,sc) && sc.hex.values==H{}.values,"HEX legacy defaults");
     HexTank tank;
     tank.prepare(48000);
+    auto band=[&](float frequency,float hp,float lp)
+    {
+        tank.reset();
+        H settings;
+        settings.values[H::LowCut]=hp;
+        settings.values[H::HighCut]=lp;
+        settings.values[H::Tail]=0;
+        tank.setTargets(settings,.5f,.5f,2);
+        double energy=0;
+        for(int i=0;i<12000;++i)
+        {
+            float l=.1f*std::sin(6.2831853f*frequency*i/48000.f),r=l;
+            tank.process(l,r,0,0);
+            if(i>4800) { check(l==r,"HEX wet mono"); energy+=l*l; }
+        }
+        return energy;
+    };
+    check(band(140,1,0)<.1*band(140,0,0) && band(9000,0,1)<.1*band(9000,0,0),"HEX low/high cut");
+    s.reverbEnabled=true;
+    s.reverbMix=0;
+    s.hex.values[H::Tail]=0;
+    StereoReverb audition;
+    audition.prepare(48000,128);
+    for(int block=0;block<180;++block)
+    {
+        s.hex.listen->store(block>=40 && block<120 ? 1 : 0);
+        float l[128],r[128];
+        std::fill_n(l,128,.1f); std::fill_n(r,128,-.1f);
+        audition.processStereo(l,r,128,s);
+        if(block==110) check(std::abs(l[127])<1.e-5f,"HEX solo excludes dry and early");
+        if(block==179) check(l[127]==.1f && r[127]==-.1f,"HEX solo release restores dry");
+    }
     for(int test=0;test<4;++test)
     {
         tank.reset();

@@ -767,7 +767,10 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
     const bool needCodex = mode == ReverbMode::Codex || codexBlend.getCurrentValue() > 0.0f;
     const bool needHex=isHex || hexBlend.getCurrentValue()>0.f;
     if (needHex)
-        hexTank.setTargets((secondarySlot ? state.hex2 : state.hex).read(),decayN,toneN);
+    {
+        const auto& hex=secondarySlot ? state.hex2 : state.hex;
+        hexTank.setTargets(hex.read(),decayN,toneN,isHex && enabled ? hex.listen->load() : 0);
+    }
     const bool needFdn = (!isHex && mode != ReverbMode::Spring && mode != ReverbMode::Supernova && mode != ReverbMode::Codex)
                       || (springBlendSmooth.getCurrentValue() < 0.999f && supernovaBlendSmooth.getCurrentValue() < 0.999f
                           && codexBlend.getCurrentValue() < 0.999f && hexBlend.getCurrentValue()<.999f);
@@ -1356,8 +1359,9 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
 
         // Preserve floating-point headroom through the chain. The amp/cab may
         // exceed unity here; AudioEngine limits the output after master gain.
-        const float normDry = 1.0f - enabledGain * std::max(0.0f, (mixVal - 0.5f) * 2.0f);
-        const float normWet = (mixVal <= 0.5f) ? (mixVal * 2.0f) : 1.0f;
+        const float solo=needHex ? hexTank.soloGain()*hexBlend.getCurrentValue()*enabledGain : 0.f;
+        const float normDry = (1.f-solo)*(1.0f - enabledGain * std::max(0.0f, (mixVal - 0.5f) * 2.0f));
+        const float normWet = mixVal<=.5f ? 2.f*mixVal+solo*(1.f-2.f*mixVal) : 1.f;
 
         const float macro=smartGain ? smartGain->wet(i) : 1.f;
         wetL*=macro;

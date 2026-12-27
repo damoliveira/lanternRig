@@ -321,10 +321,13 @@ inline bool apply(RigState& s, Node node, const juce::var& data, bool separateWh
     const auto mode = data.getProperty("Mode", 0);
     if (mode.isDouble() && !(double(mode) >= 0 && double(mode) <= 255)) return false;
     const int model = int(mode);
+    const bool legacyHex=(node==Node::Reverb || node==Node::Reverb2) && model==int(ReverbMode::Hex)
+        && !data.hasProperty("hexLowCut") && !data.hasProperty("hexHighCut");
     bool valid = true;
     fields(s, node, [&](const char* key, auto& value, double lo, double hi)
     {
-        const auto v = data.getProperty(key, juce::var());
+        const auto v = data.getProperty(key, legacyHex && (juce::String(key)=="hexLowCut" || juce::String(key)=="hexHighCut")
+                                              ? juce::var(0) : juce::var());
         const double number = double(v);
         if (!(v.isBool() || v.isInt() || v.isDouble() || v.isInt64())
             || !(number >= lo - 0.00001 && number <= hi + 0.00001)

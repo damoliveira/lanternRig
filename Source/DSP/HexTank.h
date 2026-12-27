@@ -42,6 +42,9 @@ class HexTank
     HexSettings target;
     float sr=48000,alpha=0,split=0,toneCoeff=0,toneTarget=0;
     bool fresh=true;
+    std::array<float,2> hpState{},lpState{},coeff{},goal{},enabled{};
+    float solo=0,mono=0;
+    int audition=0;
     static constexpr float lengths[8]={.0311f,.0367f,.0419f,.0473f,.0539f,.0593f,.0661f,.0731f};
 
 public:
@@ -61,12 +64,27 @@ public:
         for(auto& l:input) l.valid=0;
         for(auto& l:scatter) l.valid=0;
         low.fill(0);
+        hpState.fill(0);
+        lpState.fill(0);
+        solo=mono=0;
+        audition=0;
         for(size_t i=0;i<8;++i) phase[i]=float(i)*.125f;
         fresh=true;
     }
-    void setTargets(H s,float decay,float tone) noexcept
+    float soloGain() const noexcept { return solo; }
+    void setTargets(H s,float decay,float tone,int listen=0) noexcept
     {
         target=s;
+        audition=listen;
+        // Trapezoidal one-pole filters, outside the feedback paths.
+        for (size_t j=0;j<2;++j)
+        {
+            const float amount=s.values[H::LowCut+j];
+            const float hz=j==0 ? 120.f+880.f*amount : 20000.f-18500.f*amount;
+            const float k=std::tan(3.14159265f*std::min(.47f,hz/sr));
+            goal[j]=k/(1.f+k);
+            if (fresh) { coeff[j]=goal[j]; enabled[j]=amount>0 ? 1.f:0.f; }
+        }
         toneTarget=1.f-std::exp(-6.2831853f*(1600.f+13400.f*tone*tone)/sr);
         const float size=.45f+s.values[H::Size];
         const float rt=.4f+21.f*decay*decay;
@@ -147,8 +165,29 @@ public:
             lines[i].push(x/(1.f+.012f*std::abs(x)));
         }
         const float tail=1.92f*p[H::Tail];
-        float left=tail*a+p[H::Early]*early[0],right=tail*b+p[H::Early]*early[1];
-        float mid=.5f*(left+right),side=.8f*p[H::Width]*(left-right);
+        const float step=1.f/(sr*.02f);
+        solo+=std::clamp(float(audition&1)-solo,-step,step);
+        mono+=std::clamp(float((audition>>1)&1)-mono,-step,step);
+        for(size_t j=0;j<2;++j)
+        {
+            coeff[j]+=alpha*(goal[j]-coeff[j]);
+            const float on=target.values[H::LowCut+j]>0.f ? 1.f : 0.f;
+            enabled[j]+=std::clamp(on-enabled[j],-step,step);
+        }
+        auto filter=[&](float x,size_t ch)
+        {
+            const float lo=coeff[0]*(x-hpState[ch]);
+            x-=enabled[0]*(hpState[ch]+lo);
+            hpState[ch]+=2*lo;
+            const float hi=coeff[1]*(x-lpState[ch]);
+            x+=enabled[1]*(lpState[ch]+hi-x);
+            lpState[ch]+=2*hi;
+            return x;
+        };
+        const float reflections=p[H::Early]*(1.f-solo);
+        float left=filter(tail*a+reflections*early[0],0);
+        float right=filter(tail*b+reflections*early[1],1);
+        float mid=.5f*(left+right),side=.8f*p[H::Width]*(left-right)*(1.f-mono);
         // Linked soft knee only on loud wet peaks. Keep stereo balance.
         const float peak=std::abs(mid)+std::abs(side);
         const float over=std::max(0.f,peak-.8f);

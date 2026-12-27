@@ -111,17 +111,21 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 - [x] Spillover entre presets com ambiência no fim da cadeia. Validar em ensaio com interface de áudio e pedaleira.
 - [x] Ambient Engine com macro por cena, Scene Morph, Freeze e Ducking. Indicadores de LFO do delay, repetições, caudas e redução global.
 
-## HEX Reverb • versão 1
+## HEX Reverb • versão 2
 
 Objetivo: permitir que o guitarrista construa, compare e salve um reverb próprio. HEX é o nome de trabalho. A quantidade de motores e o formato do editor ainda estão em aberto. Preservar o Codex atual como referência sonora.
 
 - [x] Codex — criar uma estrutura de parâmetros versionada para os dois slots e um motor experimental independente. Começar com tamanho, densidade, difusão, reflexões iniciais, pré-delay, tempo de crescimento e volume da cauda separado do Mix. Medir ataque e cauda isolados.
-- [ ] Codex — expor decay por faixa, amortecimento, filtros, largura, profundidade e velocidade de modulação. Permitir ouvir a cauda sozinha e conferir a soma mono. Manter limites de realimentação e transições suaves.
+- [x] Codex — expor decay por faixa, amortecimento, filtros, largura, profundidade e velocidade de modulação. Permitir ouvir a cauda sozinha e conferir a soma mono. Manter limites de realimentação e transições suaves.
 - [ ] Codex — vozes de pitch com intervalos, níveis, panorama, brilho e regeneração. Testar uníssono, oitavas, quintas, Freeze, troca de cena e blocos irregulares nos dois slots. Verificar CPU e estabilidade nos extremos antes de expandir.
 - [ ] Codex — salvar e restaurar a configuração completa em favoritos, presets e cenas. Incluir comparação A/B, cópia entre slots e leitura de versões antigas. Testar após reiniciar.
 - [ ] Antigravity — após definição dos controles, revisar nomes, unidades, dicas e tamanhos do editor. Escrever guia com exemplos de ajustes e conferir a navegação.
 
 ## Diário de continuidade
+
+### HEX Reverb • filtros e escuta
+
+HEX v2 salva Low Cut e High Cut no preset, favoritos e cenas. Arquivos v1 usam os dois filtros desligados. Tail Solo e Wet Mono são temporários e afetam a saída do bloco, inclusive ao vivo. Fechar o painel restaura a mistura. Validar em fones e com guitarra. A próxima etapa é a seção de pitch.
 
 ### HEX Reverb • primeira versão
 
