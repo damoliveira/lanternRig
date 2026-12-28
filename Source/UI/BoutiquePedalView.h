@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include "Audio/RigState.h"
+#include "UI/CorpsThemeManager.h"
 #include "UI/PixelArtAssets.h"
 #include "UI/RealisticAmpHeadView.h"
 
@@ -112,6 +113,9 @@ public:
         juce::String pngFileName;
         juce::String brandTitle;
         juce::String subTitle;
+        CorpsId        artCorps       { CorpsId::Green };
+        CorpsIconShape artShape       { CorpsIconShape::Lantern };
+        float          artOpacity     { 0.34f };
         bool         lightChassis { false }; // true on pearl-white chassis -> dark ink text
         juce::Colour inkColour    { 0xFFF5EFE6 };
         juce::Colour accentColour { 0xFFF59E0B };
@@ -123,6 +127,7 @@ public:
         std::function<void(bool)> writeToggle;
         std::function<bool()>     readEnabled;
         std::function<void(bool)> writeEnabled;
+        std::function<juce::String()> readDynamicSub;
     };
 
     BoutiqueStompboxPedal(const PixelArtAssets& artAssets, Spec pedalSpec, std::function<void()> onEditedCb)
@@ -293,26 +298,71 @@ public:
             g.fillRoundedRectangle(bodyBounds.toFloat(), 10.0f);
         }
 
-        // Crisp Boutique Silkscreen Branding centered cleanly inside brandSlotBounds (ZERO overlap!)
+        // 1. Stylized Boutique Pinstripe Border & 4 Corner Enclosure Screws
+        {
+            const auto frame = bodyBounds.toFloat().reduced(7.0f, 7.0f);
+            g.setColour(spec.inkColour.withAlpha(spec.lightChassis ? 0.24f : 0.20f));
+            g.drawRoundedRectangle(frame, 8.0f, 1.1f);
+            g.setColour(spec.inkColour.withAlpha(spec.lightChassis ? 0.12f : 0.10f));
+            g.drawRoundedRectangle(frame.reduced(3.0f), 6.0f, 0.8f);
+
+            auto drawScrew = [&](float sx, float sy)
+            {
+                const float sr = 3.2f;
+                juce::ColourGradient sg(juce::Colour(0xFFE5EAEE), sx - sr, sy - sr,
+                                        juce::Colour(0xFF474E56), sx + sr, sy + sr, false);
+                g.setGradientFill(sg);
+                g.fillEllipse(sx - sr, sy - sr, sr * 2.0f, sr * 2.0f);
+                g.setColour(juce::Colours::black.withAlpha(0.55f));
+                g.drawEllipse(sx - sr, sy - sr, sr * 2.0f, sr * 2.0f, 0.7f);
+                g.drawLine(sx - sr * 0.55f, sy - sr * 0.35f, sx + sr * 0.55f, sy + sr * 0.35f, 0.8f);
+            };
+            drawScrew(bodyBounds.getX() + 12.0f,      bodyBounds.getY() + 12.0f);
+            drawScrew(bodyBounds.getRight() - 12.0f,  bodyBounds.getY() + 12.0f);
+            drawScrew(bodyBounds.getX() + 12.0f,      bodyBounds.getBottom() - 12.0f);
+            drawScrew(bodyBounds.getRight() - 12.0f,  bodyBounds.getBottom() - 12.0f);
+        }
+
+        // 2. Stylized Lantern / Power Ring Centerpiece Graphic printed onto the pedal face!
+        const auto& corpsArt = CorpsThemeManager::instance().getIcon256(spec.artCorps, spec.artShape);
+        if (corpsArt.isValid() && brandSlotBounds.getHeight() >= 22)
+        {
+            juce::Graphics::ScopedSaveState ss(g);
+            g.setOpacity(spec.artOpacity);
+            g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+            const int artSide = std::clamp(std::min(bodyBounds.getWidth() - 56, brandSlotBounds.getHeight() + 44), 56, 118);
+            const int ax = bodyBounds.getCentreX() - artSide / 2;
+            const int ay = brandSlotBounds.getCentreY() - artSide / 2 - 4;
+            g.drawImageWithin(corpsArt, ax, ay, artSide, artSide,
+                              juce::RectanglePlacement::centred | juce::RectanglePlacement::onlyReduceInSize, false);
+        }
+
+        // 3. Crisp Boutique Silkscreen Nameplate Ribbon (ZERO overlap!)
         if (brandSlotBounds.getHeight() >= 22)
         {
             auto bArea = brandSlotBounds;
-            g.setColour(spec.inkColour.withAlpha(0.30f));
-            g.fillRect(bArea.getX() + 14, bArea.getY(), bArea.getWidth() - 28, 1);
-
             const bool showSub = bArea.getHeight() >= 36;
-            const int totalTextH = showSub ? 36 : 22;
-            auto centered = bArea.withSizeKeepingCentre(bArea.getWidth(), totalTextH);
-            auto titleRect = centered.removeFromTop(22);
-            g.setFont(juce::Font(juce::FontOptions("Georgia", 19.0f, juce::Font::bold)));
-            g.setColour(spec.inkColour.withAlpha(0.95f));
+            const int ribbonH = showSub ? 40 : 24;
+            auto ribbon = bArea.withSizeKeepingCentre(bArea.getWidth() - 8, ribbonH).toFloat();
+
+            // Subtle translucent ribbon backing so typography pops cleanly over the Lantern/Ring graphic!
+            g.setColour(spec.lightChassis ? juce::Colour(0xCCEEF2F0) : juce::Colour(0xAA0C0F13));
+            g.fillRoundedRectangle(ribbon, 6.0f);
+            g.setColour(spec.inkColour.withAlpha(0.38f));
+            g.drawRoundedRectangle(ribbon, 6.0f, 1.0f);
+
+            auto inner = ribbon.toNearestInt().reduced(6, 2);
+            auto titleRect = inner.removeFromTop(21);
+            g.setFont(juce::Font(juce::FontOptions("Georgia", 16.5f, juce::Font::bold)));
+            g.setColour(spec.inkColour.withAlpha(0.98f));
             g.drawFittedText(spec.brandTitle, titleRect, juce::Justification::centred, 1, 0.72f);
 
             if (showSub)
             {
-                g.setFont(assets.makeMonoFont(9.2f, true));
-                g.setColour(spec.inkColour.withAlpha(0.75f));
-                g.drawFittedText(spec.subTitle, centered, juce::Justification::centred, 1, 0.72f);
+                const juce::String sub = spec.readDynamicSub ? spec.readDynamicSub() : spec.subTitle;
+                g.setFont(assets.makeMonoFont(9.5f, true));
+                g.setColour(spec.inkColour.withAlpha(0.80f));
+                g.drawFittedText(sub, inner, juce::Justification::centred, 1, 0.72f);
             }
         }
 
@@ -373,15 +423,23 @@ public:
                              std::function<void()> onRigEditedCb)
         : assets(artAssets), rigState(state), onRigEdited(std::move(onRigEditedCb))
     {
-        // Pedal 1: LANTERN KOMP (Anodized Crimson Brushed Aluminum)
+        // Pedal 1: COMPRESSOR (Anodized Crimson Brushed Aluminum + Red Lantern Art)
         {
             BoutiqueStompboxPedal::Spec s;
             s.pngFileName  = "pedal_comp_crimson.png";
-            s.brandTitle   = "LANTERN KOMP";
-            s.subTitle     = "STUDIO COMPRESSOR";
+            s.brandTitle   = "COMPRESSOR";
+            s.subTitle     = "DYNA / OTA";
+            s.artCorps     = CorpsId::Red;
+            s.artShape     = CorpsIconShape::Lantern;
+            s.artOpacity   = 0.42f;
             s.lightChassis = false;
             s.inkColour    = juce::Colour(0xFFF6E7D4);
             s.ledColour    = juce::Colour(0xFFF59E0B);
+            s.readDynamicSub = [this]() -> juce::String
+            {
+                static const char* kComp[4] = { "DYNA / OTA", "OPTICAL", "1176 FET", "VCA STUDIO" };
+                return kComp[std::clamp(rigState.compType.load(std::memory_order_relaxed), 0, 3)];
+            };
             s.knobs = {
                 { "SUST",   0.0, 100.0, 42.0, "%", 0,
                   [this] { return rigState.compSustain.load(std::memory_order_relaxed) * 100.0f; },
@@ -406,12 +464,15 @@ public:
             addAndMakeVisible(*pedals[0]);
         }
 
-        // Pedal 2: OKTO PRISM (Satin Vermilion Matte Red)
+        // Pedal 2: POG OCTAVE (Satin Vermilion Matte Red + Violet Ring Art)
         {
             BoutiqueStompboxPedal::Spec s;
             s.pngFileName  = "pedal_pog_red.png";
-            s.brandTitle   = "OKTO PRISM";
+            s.brandTitle   = "POG OCTAVE";
             s.subTitle     = "POLYPHONIC OCTAVE";
+            s.artCorps     = CorpsId::Violet;
+            s.artShape     = CorpsIconShape::Ring;
+            s.artOpacity   = 0.45f;
             s.lightChassis = false;
             s.inkColour    = juce::Colour(0xFFFFF5F0);
             s.ledColour    = juce::Colour(0xFFFF3B30);
@@ -436,14 +497,17 @@ public:
             addAndMakeVisible(*pedals[1]);
         }
 
-        // Pedal 3: EMERALD DRIVE (Anodized Metallic Green Overdrive)
+        // Pedal 3: TS8 OVERDRIVE (Anodized Metallic Green + Green Lantern Art)
         {
             BoutiqueStompboxPedal::Spec s;
             s.pngFileName  = "pedal_od_green.png";
-            s.brandTitle   = "EMERALD OD";
-            s.subTitle     = "TS8 OVERDRIVE";
+            s.brandTitle   = "TS8 OVERDRIVE";
+            s.subTitle     = "WILLPOWER DRIVE";
+            s.artCorps     = CorpsId::Green;
+            s.artShape     = CorpsIconShape::Lantern;
+            s.artOpacity   = 0.48f;
             s.lightChassis = false;
-            s.inkColour    = juce::Colour(0xFF141E0E);
+            s.inkColour    = juce::Colour(0xFF121C0D);
             s.ledColour    = juce::Colour(0xFF22C55E);
             s.knobs = {
                 { "DRIVE", 0.0, 100.0, 0.0, "%", 0,
@@ -467,15 +531,23 @@ public:
             addAndMakeVisible(*pedals[2]);
         }
 
-        // Pedal 4: SKYBIRD MOD (Satin Pearl-White Modulation)
+        // Pedal 4: STEREO MOD (Satin Pearl-White + Vibrant Blue Ring Art)
         {
             BoutiqueStompboxPedal::Spec s;
             s.pngFileName  = "pedal_mod_white.png";
-            s.brandTitle   = "SKYBIRD MOD";
-            s.subTitle     = "STEREO MODULATION";
+            s.brandTitle   = "STEREO MOD";
+            s.subTitle     = "STEREO CHORUS";
+            s.artCorps     = CorpsId::Blue;
+            s.artShape     = CorpsIconShape::Ring;
+            s.artOpacity   = 0.56f;
             s.lightChassis = true;
-            s.inkColour    = juce::Colour(0xFF14424A);
+            s.inkColour    = juce::Colour(0xFF123B46);
             s.ledColour    = juce::Colour(0xFF0EA5E9);
+            s.readDynamicSub = [this]() -> juce::String
+            {
+                static const char* kMod[5] = { "STEREO CHORUS", "HARMONIC TREM", "OPTICAL TREM", "MICROPITCH", "PHASER" };
+                return kMod[std::clamp(rigState.modMode.load(std::memory_order_relaxed), 0, 4)];
+            };
             s.knobs = {
                 { "RATE",  0.1, 10.0, 1.4, " Hz", 1,
                   [this] { return rigState.modRateHz.load(std::memory_order_relaxed); },
