@@ -322,11 +322,12 @@ inline bool apply(RigState& s, Node node, const juce::var& data, bool separateWh
     if (mode.isDouble() && !(double(mode) >= 0 && double(mode) <= 255)) return false;
     const int model = int(mode);
     if ((node==Node::Reverb || node==Node::Reverb2) && model==int(ReverbMode::Hex)
-        && (!data.hasProperty("hexPitchA") || !data.hasProperty("hexDrift")))
+        && (!data.hasProperty("hexPitchA") || !data.hasProperty("hexDrift") || !data.hasProperty("hexDrive")))
     {
         auto upgraded=data.clone();
         const HexSettings defaults;
-        const auto first=data.hasProperty("hexPitchA") ? HexSettings::Drift : HexSettings::PitchA;
+        const auto first=!data.hasProperty("hexPitchA") ? HexSettings::PitchA
+                       : !data.hasProperty("hexDrift") ? HexSettings::Drift : HexSettings::Drive;
         for(size_t i=first;i<HexSettings::Count;++i)
         {
             if(data.hasProperty(HexSettings::keys[i])) return false;

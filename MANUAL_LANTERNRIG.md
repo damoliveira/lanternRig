@@ -189,10 +189,10 @@ Em Shimmer, combine Pitch A e B, equilibre as vozes com Balance e regule Regen e
 > Para comparar Cloud e Codex, use uma cena por modelo com o mesmo acorde e volumes próximos. Julgue tanto o ataque quanto os segundos de silêncio depois da última nota.
 
 ## HEX Reverb
-Abra Reverb → HEX → HEX +. Use SPACE para o ambiente, PITCH para as vozes e MOTION para o movimento.
+Abra Reverb → HEX → HEX +. Use SPACE, PITCH, MOTION e TEXTURE para criar seu ambiente.
 
 ### Escolha o ponto de partida
-Chamber aproxima as reflexões, Halo abre o estéreo e Horizon cresce devagar. Original restaura os 31 knobs de abertura na versão ativa.
+Chamber aproxima as reflexões, Halo abre o estéreo e Horizon cresce devagar. Original restaura os 36 knobs de abertura na versão ativa.
 
 A e B começam iguais. Clique em B, ajuste as vozes e alterne A e B. COPY > B substitui B por A. Reabrir o mesmo bloco sem mudanças mantém a comparação. SAVE grava só a versão ativa.
 
@@ -205,7 +205,7 @@ Tail Solo isola a cauda ao vivo. Ajuste Tail para o volume e Rise para o crescim
 ### Adicione vozes e salve
 Em PITCH, escolha Octaves, Fifths ou Aurora. Cada voz tem intervalo de -12 a +24 semitons, Level, Pan, Brightness e Regen. PRE-DELAY, DECAY, MOD e MIX são comuns ao bloco. Mute Voices zera os dois níveis. Tail Solo e Wet Mono afetam a saída ao vivo até fechar o painel. Use SAVE para gravar.
 
-> Combine Horizon e Tidal. Em MOTION, Speed controla Pulse (volume) e Orbit (panorama). Com MOD aberto, Drift varia a velocidade e Shape muda a onda. Reset Motion restaura só os cinco ajustes novos.
+> Em MOTION, Speed move Pulse e Orbit. Em TEXTURE, Drive satura a cauda. Suba Grain e ajuste Length, Scatter e Reverse para mudar a duração, dispersão e leitura invertida dos fragmentos.
 
 ## Ambient Engine
 Abra MIDI / + e escolha Ambient Engine. O painel reúne o nível de ambiência da cena, o controle dinâmico e a sustentação de um acorde.

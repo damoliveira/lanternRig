@@ -111,7 +111,7 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 - [x] Spillover entre presets com ambiência no fim da cadeia. Validar em ensaio com interface de áudio e pedaleira.
 - [x] Ambient Engine com macro por cena, Scene Morph, Freeze e Ducking. Indicadores de LFO do delay, repetições, caudas e redução global.
 
-## HEX Reverb • versão 4
+## HEX Reverb • versão 5
 
 Objetivo: permitir que o guitarrista construa, compare e salve um reverb próprio. HEX é o nome de trabalho. A quantidade de motores e o formato do editor ainda estão em aberto. Preservar o Codex atual como referência sonora.
 
@@ -122,6 +122,10 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 - [ ] Antigravity — após definição dos controles, revisar nomes, unidades, dicas e tamanhos do editor. Escrever guia com exemplos de ajustes e conferir a navegação.
 
 ## Diário de continuidade
+
+### HEX v5 • TEXTURE
+
+Drive e Grain atuam na cauda e nas vozes fora da realimentação. Length, Scatter e Reverse controlam dois fragmentos estéreo sobrepostos. Os formatos anteriores abrem com Drive e Grain em zero. A/B inclui 36 controles. Conferir Velvet, Stardust e Backwash com guitarra e testar CPU com várias instâncias. Próxima proposta do HEX é Dynamics.
 
 ### HEX • revisão da comparação
 

@@ -48,6 +48,60 @@ class HexTank
     std::array<float,2> hpState{},lpState{},coeff{},goal{},enabled{};
     float solo=0,mono=0;
     float driftPhase=0, motionPhase=0;
+    std::array<Line,2> textureHistory;
+    struct GrainHead { float offset=1, age=0; };
+    std::array<GrainHead,2> heads{};
+    unsigned grainSeed=1;
+    float blendPhase=1;
+
+    // Two overlapping stereo grains. Move the silent head only at a window edge.
+    void texture(float& left,float& right) noexcept
+    {
+        const float drive=p[H::Drive];
+        if(drive>1.e-5f)
+        {
+            const float k=12.f*drive*drive;
+            auto saturate=[k](float x) { return x*(1.f+.12f*k)/(1.f+k*std::abs(x)); };
+            left=saturate(left);
+            right=saturate(right);
+        }
+        const float mix=p[H::Grain];
+        if(mix<1.e-5f)
+        {
+            if(textureHistory[0].valid)
+            {
+                for(auto& line:textureHistory) line.valid=0;
+                heads={};
+                blendPhase=1;
+            }
+            return;
+        }
+        if(blendPhase>=1.f)
+        {
+            blendPhase-=1.f;
+            heads[0]=heads[1];
+            grainSeed=grainSeed*1664525u+1013904223u;
+            const float random=float(grainSeed>>8)/16777216.f;
+            heads[1]={1.f+sr*(.008f+.12f*p[H::Scatter]*random),0};
+        }
+        const float fade=blendPhase*blendPhase*(3.f-2.f*blendPhase);
+        auto render=[&](Line& line,float x)
+        {
+            line.push(x);
+            auto read=[&](const GrainHead& head)
+            {
+                const float forward=line.tap(head.offset);
+                const float backward=line.tap(head.offset+2.f*head.age);
+                return forward+p[H::Reverse]*(backward-forward);
+            };
+            const float grain=read(heads[0])*(1.f-fade)+read(heads[1])*fade;
+            return x+mix*(grain-x);
+        };
+        left=render(textureHistory[0],left);
+        right=render(textureHistory[1],right);
+        for(auto& head:heads) head.age+=1.f;
+        blendPhase+=2.f/(sr*(.02f+.10f*p[H::Span]));
+    }
     static float wave(float t) noexcept
     {
         const float u=4*std::abs(t-.5f)-1;
@@ -66,6 +120,7 @@ public:
         for(auto& l:lines) l.prepare(int(sr*.12f));
         for(auto& l:input) l.prepare(int(sr*.24f));
         for(auto& l:scatter) l.prepare(int(sr*.02f));
+        for(auto& line:textureHistory) line.prepare(int(sr*.38f));
         reset();
     }
     void reset() noexcept
@@ -80,6 +135,10 @@ public:
         lpState.fill(0);
         solo=mono=0;
         driftPhase=motionPhase=0;
+        for(auto& line:textureHistory) line.valid=0;
+        heads={};
+        blendPhase=1;
+        grainSeed=1;
         audition=0;
         for(size_t i=0;i<8;++i) phase[i]=float(i)*.125f;
         fresh=true;
@@ -228,8 +287,11 @@ public:
         if(motionPhase>=1) motionPhase-=1;
         const float pulse=1.f-.42f*p[H::Pulse]*(1.f-wave(motionPhase));
         const float pan=.85f*p[H::Orbit]*wave(motionPhase<.75f ? motionPhase+.25f : motionPhase-.75f);
-        float left=filter(tail*(a+pitched[0])*pulse*(1.f-pan)+reflections*early[0],0);
-        float right=filter(tail*(b+pitched[1])*pulse*(1.f+pan)+reflections*early[1],1);
+        float left=tail*(a+pitched[0])*pulse*(1.f-pan);
+        float right=tail*(b+pitched[1])*pulse*(1.f+pan);
+        texture(left,right);
+        left=filter(left+reflections*early[0],0);
+        right=filter(right+reflections*early[1],1);
         float mid=.5f*(left+right),side=.8f*p[H::Width]*(left-right)*(1.f-mono);
         // Linked soft knee only on loud wet peaks. Keep stereo balance.
         const float peak=std::abs(mid)+std::abs(side);

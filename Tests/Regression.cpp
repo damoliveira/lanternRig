@@ -1683,8 +1683,14 @@ void hexRegression()
     stress.values[H::LevelA]=stress.values[H::LevelB]=1;
     stress.values[H::RegenA]=stress.values[H::RegenB]=1;
     const auto reference=measureHex(stress);
-    std::fill(stress.values.begin()+H::Drift,stress.values.end(),1.f);
-    check(std::abs(measureHex(stress)-reference)>1,"HEX motion audible");
+    std::fill(stress.values.begin()+H::Drift,stress.values.begin()+H::Drive,1.f);
+    const auto motionEnergy=measureHex(stress);
+    check(std::abs(motionEnergy-reference)>1,"HEX motion audible");
+    stress.values[H::Drive]=1;
+    const auto driveEnergy=measureHex(stress);
+    check(std::abs(driveEnergy-motionEnergy)>.01,"HEX drive audible");
+    std::fill(stress.values.begin()+H::Grain,stress.values.end(),1.f);
+    check(std::abs(measureHex(stress)-driveEnergy)>.01,"HEX reverse grain audible");
     for (int semitones : {-12,0,7,12,19,24})
     {
         HexPitch voice;
@@ -1707,6 +1713,8 @@ void hexRegression()
     s.hex.values[H::HighCut]=.6f;
     s.hex.values[H::LevelB]=.41f;
     s.hex.values[H::Orbit]=.8f;
+    s.hex.values[H::Grain]=.72f;
+    s.hex.values[H::Reverse]=.64f;
     auto fav=blockSettings::capture(s,ChainNodeType::Reverb);
     check(blockSettings::apply(s,ChainNodeType::Reverb2,fav)
           && s.reverb2Mode==int(ReverbMode::Hex) && s.hex2.values[H::Size]==.22f,"HEX favorite cross slot");
@@ -1714,6 +1722,12 @@ void hexRegression()
     check(s.hex2.values[H::HighCut]==.6f,"HEX favorite filters");
     check(s.hex2.values[H::LevelB]==.41f,"HEX voice copy");
     check(s.hex2.values[H::Orbit]==.8f,"HEX motion copy");
+    check(s.hex2.values[H::Grain]==.72f && s.hex2.values[H::Reverse]==.64f,"HEX texture copy");
+    for(size_t i=H::Drive;i<H::Count;++i)
+        fav.getDynamicObject()->removeProperty(H::keys[i]);
+    RigState v4;
+    check(blockSettings::apply(v4,ChainNodeType::Reverb,fav) && v4.hex.values[H::Orbit]==.8f
+          && v4.hex.values[H::Grain]==0 && v4.hex.values[H::Drive]==0,"HEX v4 favorite");
     for(size_t i=H::Drift;i<H::Count;++i)
         fav.getDynamicObject()->removeProperty(H::keys[i]);
     RigState v3;
@@ -1738,6 +1752,9 @@ void hexRegression()
     check(sc.hex.values[H::LowCut]==.4f && preset.hex2.values[H::HighCut]==.6f,"HEX filter persistence");
     check(sc.hex.values[H::LevelB]==.41f && preset.hex2.values[H::LevelB]==.41f,"HEX pitch persistence");
     auto legacy=sc.hex.encode();
+    check(sc.hex.values[H::Grain]==.72f && preset.hex2.values[H::Reverse]==.64f,"HEX texture persistence");
+    legacy.getDynamicObject()->setProperty("version",4);
+    check(H::decode(legacy).values==v4.hex.read().values,"HEX v4 texture neutral");
     check(sc.hex.values[H::Orbit]==.8f && preset.hex2.values[H::Orbit]==.8f,"HEX motion persistence");
     legacy.getDynamicObject()->setProperty("version",3);
     check(H::decode(legacy).values[H::Orbit]==0,"HEX v3 motion neutral");
@@ -2366,7 +2383,7 @@ int main(int argc, char** argv)
                 compare(reopened,"A",0);
                 compare(reopened,"B",1);
             }
-            for(auto page:{"space","pitch","motion"})
+            for(auto page:{"space","pitch","motion","texture"})
             {
                 if(juce::String(page)=="pitch") { click("PITCH"); click("AURORA"); }
                 if(juce::String(page)=="motion")
@@ -2376,6 +2393,18 @@ int main(int argc, char** argv)
                     if(tidal.values[worship::HexSettings::Orbit]!=.52f) return 7;
                     click("B"); click("VORTEX"); click("RESET MOTION"); click("A");
                     if(state.hex.read().values!=tidal.values) return 8;
+                }
+                if(juce::String(page)=="texture")
+                {
+                    const auto before=state.hex.read();
+                    click("TEXTURE"); click("BACKWASH");
+                    check(state.hex.read().values[worship::HexSettings::Reverse]==1,"HEX backwash");
+                    click("RESET TEXTURE");
+                    check(state.hex.read().values==before.values,"HEX isolated texture reset");
+                    click("STARDUST");
+                    const auto textured=state.hex.read();
+                    click("B"); click("VELVET"); click("A");
+                    check(state.hex.read().values==textured.values,"HEX texture A/B");
                 }
                 const auto image=panel.createComponentSnapshot(panel.getLocalBounds());
                 auto file=juce::File(argv[2]).getChildFile(juce::String(page)+".png");

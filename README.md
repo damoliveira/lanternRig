@@ -43,7 +43,7 @@ RAW mede o canal selecionado sem correção. TRIM mostra o pico após o ajuste g
 
 ## HEX Reverb
 
-Clique em **B**, ajuste o timbre e volte a **A** para ouvir o original. **A = B** indica que os 31 controles estão iguais. **COPY > B** substitui B pelos ajustes de A e mantém A ativa. A comparação continua disponível ao reabrir o mesmo bloco sem outras mudanças. **SAVE** grava só a versão ativa. Trocar de preset encerra a comparação.
+Clique em **B**, ajuste o timbre e volte a **A** para ouvir o original. **A = B** indica que os 36 controles estão iguais. **COPY > B** substitui B pelos ajustes de A e mantém A ativa. A comparação continua disponível ao reabrir o mesmo bloco sem outras mudanças. **SAVE** grava só a versão ativa. Trocar de preset encerra a comparação.
 
 Em **Reverb → HEX → HEX +**, escolha o espaço e depois as vozes. Comece com **Horizon** em Space e **Aurora** em Pitch. Compare usando **Mute Voices**. O botão silencia as duas camadas adicionais e preserva a configuração do espaço.
 
@@ -54,6 +54,10 @@ Em **Reverb → HEX → HEX +**, escolha o espaço e depois as vozes. Comece com
 Em **MOTION**, comece com **Breeze** para movimento discreto, **Tidal** para pulsação lenta ou **Vortex** para deslocamento estéreo intenso. Com MOD aberto, Drift varia a velocidade das linhas e Shape aproxima a onda de um triângulo. Speed regula a velocidade de Pulse (volume) e Orbit (panorama). **Reset Motion** restaura apenas esses cinco parâmetros.
 
 ![Movimento da cauda do HEX com Tidal](Assets/hex_motion.png)
+
+Em **TEXTURE**, Drive satura a cauda e as vozes. Grain mistura fragmentos estéreo, Length regula a duração de 20 a 120 ms, Scatter varia o ponto de leitura e Reverse mistura os fragmentos invertidos. Experimente **Velvet** para saturação suave, **Stardust** para fragmentos curtos ou **Backwash** para movimento invertido. Use **Tail Solo** para comparar. **Reset Texture** restaura apenas os cinco controles novos. Os filtros e a segunda fileira são compartilhados com as outras abas.
+
+![Textura da cauda do HEX com Stardust](Assets/hex_texture.png)
 
 ## Experimente uma transição de palco
 
