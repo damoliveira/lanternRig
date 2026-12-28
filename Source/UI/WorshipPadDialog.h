@@ -31,7 +31,7 @@ public:
         titleLabel.setColour(juce::Label::textColourId, PixelPalette::padGold);
         addAndMakeVisible(titleLabel);
 
-        subLabel.setText("2.5s silky crossfade  |  Survives preset switches & Tuner Mute",
+        subLabel.setText("2.5s crossfade  |  Survives preset & Tuner Mute",
                          juce::dontSendNotification);
         subLabel.setFont(juce::FontOptions(13.5f, juce::Font::bold));
         subLabel.setColour(juce::Label::textColourId, PixelPalette::textSecondary);
@@ -39,6 +39,7 @@ public:
 
         powerButton.setButtonText("PAD: OFF");
         powerButton.setClickingTogglesState(true);
+        powerButton.setTooltip("Turn the 12-Key Worship Pad ON or OFF with a smooth 2.5s fade (survives preset switches & Tuner Mute).");
         powerButton.onClick = [this]
         {
             const bool on = powerButton.getToggleState();
@@ -58,6 +59,7 @@ public:
         {
             auto& btn = keyButtons[static_cast<size_t>(k)];
             btn.setButtonText(WorshipPadSynth::getKeyName(k));
+            btn.setTooltip("Switch pad drone to key " + juce::String(WorshipPadSynth::getKeyName(k)) + " (2.5s crossfade).");
             btn.onClick = [this, k]
             {
                 rigState.padKey.store(k, std::memory_order_relaxed);
@@ -92,6 +94,7 @@ public:
         };
 
         setupSlider(levelSlider, levelNameLbl, levelValLbl, "PAD LEVEL", -36.0, 0.0, 0.5, -14.0, PixelPalette::padGold);
+        levelSlider.setTooltip("Worship Pad output level (-36 dB to 0 dB). Double-click to reset.");
         levelSlider.onValueChange = [this]
         {
             const float db = static_cast<float>(levelSlider.getValue());
@@ -101,6 +104,7 @@ public:
         };
 
         setupSlider(toneSlider, toneNameLbl, toneValLbl, "TONE / WARM", 0.0, 100.0, 1.0, 40.0, PixelPalette::inputCyan);
+        toneSlider.setTooltip("Low-pass filter warmth for the pad drone (0% dark cushion -> 100% open).");
         toneSlider.onValueChange = [this]
         {
             const float pct = static_cast<float>(toneSlider.getValue());
@@ -110,6 +114,7 @@ public:
         };
 
         setupSlider(shimmerSlider, shimmerNameLbl, shimmerValLbl, "SHIMMER AIR", 0.0, 100.0, 1.0, 35.0, PixelPalette::reverbIndigo.brighter(0.25f));
+        shimmerSlider.setTooltip("Upper octave air/shimmer blend inside the pad synth.");
         shimmerSlider.onValueChange = [this]
         {
             const float pct = static_cast<float>(shimmerSlider.getValue());
@@ -197,7 +202,7 @@ public:
         {
             auto r = b.removeFromTop(28);
             nl.setBounds(r.removeFromLeft(116));
-            vl.setBounds(r.removeFromRight(62));
+            vl.setBounds(r.removeFromRight(76));
             s.setBounds(r);
             b.removeFromTop(6);
         };

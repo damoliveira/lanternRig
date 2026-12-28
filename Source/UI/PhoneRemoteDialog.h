@@ -33,6 +33,7 @@ public:
 
         toggleButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF1F3354));
         toggleButton.setColour(juce::TextButton::textColourOffId, PixelPalette::textPrimary);
+        toggleButton.setTooltip("Start or stop the local Wi-Fi web remote server on port 8080.");
         toggleButton.onClick = [this]
         {
             if (server.isRunning())
@@ -45,6 +46,7 @@ public:
 
         copyButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF155E75));
         copyButton.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
+        copyButton.setTooltip("Copy the Wi-Fi remote URL to the clipboard.");
         copyButton.onClick = [this]
         {
             if (server.isRunning())
@@ -140,7 +142,7 @@ private:
         urlLabel.setText(url, juce::dontSendNotification);
         toggleButton.setButtonText(on ? "REMOTE: ON" : "REMOTE: OFF");
         toggleButton.setColour(juce::TextButton::buttonColourId,
-                               on ? juce::Colour(0xFF15803D) : juce::Colour(0xFF471E29));
+                               on ? LanternUI::deepTint : juce::Colour(0xFF471E29));
         copyButton.setButtonText("COPY URL");
         copyButton.setEnabled(on);
 

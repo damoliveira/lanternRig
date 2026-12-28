@@ -242,7 +242,19 @@ void PixelHeroLookAndFeel::drawDocumentWindowTitleBar(juce::DocumentWindow& wind
     g.setColour(LanternUI::line);
     g.fillRect(0, h - 1, w, 1);
     auto r = juce::Rectangle<int>(x, 0, available, h).reduced(7, 0);
-    LanternUI::mark(g, r.removeFromLeft(24).withSizeKeepingCentre(18, 18).toFloat());
+    auto iconBox = r.removeFromLeft(24).withSizeKeepingCentre(20, 20);
+    const auto& corpsIcon = CorpsThemeManager::instance().getActiveHeaderIcon36();
+    if (corpsIcon.isValid())
+    {
+        juce::Graphics::ScopedSaveState ss(g);
+        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+        g.drawImageWithin(corpsIcon, iconBox.getX(), iconBox.getY(), iconBox.getWidth(), iconBox.getHeight(),
+                          juce::RectanglePlacement::centred | juce::RectanglePlacement::onlyReduceInSize, false);
+    }
+    else
+    {
+        LanternUI::mark(g, iconBox.toFloat());
+    }
     g.setColour(PixelPalette::textPrimary);
     g.setFont(assets.makeFont(14.f, true));
     g.drawText(window.getName(), r.withTrimmedLeft(6), juce::Justification::centredLeft, true);

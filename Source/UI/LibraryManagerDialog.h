@@ -68,7 +68,7 @@ public:
         // Bank actions
         setupBtn(restoreBankBtn, "Restore missing presets...", juce::Colour(0xFF1E2B48), PixelPalette::textGold, [this] { restoreMissing(); });
         restoreBankBtn.setTooltip("Choose a factory bank. Existing files and custom presets are preserved.");
-        setupBtn(newBankBtn,    "+ Bank",      juce::Colour(0xFF14532D), PixelPalette::ts8Glow,       [this] { promptNewBank(); });
+        setupBtn(newBankBtn,    "+ Bank",      LanternUI::deepTint,    PixelPalette::ts8Glow,       [this] { promptNewBank(); });
         setupBtn(renameBankBtn, "Rename",      juce::Colour(0xFF212B4A), PixelPalette::textPrimary,   [this] { promptRenameBank(); });
         setupBtn(dupBankBtn,    "Duplicate",   juce::Colour(0xFF212B4A), PixelPalette::inputCyan,     [this] { promptDuplicateBank(); });
         setupBtn(delBankBtn,    "Delete",      juce::Colour(0xFF471E29), juce::Colour(0xFFFCA5A5),    [this] { deleteSelectedBank(); });
@@ -235,11 +235,11 @@ private:
             if (row < 0 || row >= static_cast<int>(banks.size())) return;
 
             const auto& b = banks[static_cast<size_t>(row)];
-            g.setColour(selected ? juce::Colour(0xFF14532D) : ((row & 1) ? juce::Colour(0xFF0D1B16) : PixelPalette::panelWell));
+            g.setColour(selected ? LanternUI::deepTint : ((row & 1) ? PixelPalette::panelBodyOff : PixelPalette::panelWell));
             g.fillRect(0, 0, w, h);
             if (selected)
             {
-                g.setColour(PixelPalette::inputCyan);
+                g.setColour(LanternUI::mint);
                 g.fillRect(0, 0, 4, h);
             }
 
@@ -275,11 +275,11 @@ private:
             const auto* patch = owner.presetManager.getPatch(owner.selectedBankIdx, row);
             if (patch == nullptr) return;
 
-            g.setColour(selected ? juce::Colour(0xFF163D2E) : ((row & 1) ? juce::Colour(0xFF0D1B16) : PixelPalette::panelWell));
+            g.setColour(selected ? LanternUI::deepTint : ((row & 1) ? PixelPalette::panelBodyOff : PixelPalette::panelWell));
             g.fillRect(0, 0, w, h);
             if (selected)
             {
-                g.setColour(PixelPalette::textGold);
+                g.setColour(LanternUI::mint);
                 g.fillRect(0, 0, 4, h);
             }
 

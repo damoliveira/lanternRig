@@ -26,13 +26,18 @@ public:
             addAndMakeVisible(slider);
         };
         init(forward,60,settings.forwardMs);
+        forward.setTooltip("Transition time when moving to a higher Scene (e.g., A -> H). Set to 0 s for instant switch.");
         init(back,103,settings.returnMs);
+        back.setTooltip("Transition time when returning to a lower Scene (e.g., H -> A). Set to 0 s for instant switch.");
         pedal.setBounds(16,148,400,30);
+        pedal.setTooltip("Sweep smoothly between Scenes with the expression pedal mapped to Scene Morph in MIDI CC.");
         pedal.setToggleState(settings.pedal,juce::dontSendNotification);
         pedal.onClick=[this]{ refresh(); };
         addAndMakeVisible(pedal);
         cancel.setBounds(173,248,108,34);
+        cancel.setTooltip("Close without changing Scene Morph settings.");
         apply.setBounds(291,248,122,34);
+        apply.setTooltip("Apply these Scene Morph settings to the current patch (click SAVE to keep permanently).");
         apply.setColour(juce::TextButton::buttonColourId,PixelPalette::ts8Glow);
         apply.setColour(juce::TextButton::textColourOffId,PixelPalette::textDarkInk);
         addAndMakeVisible(cancel);
@@ -47,8 +52,10 @@ public:
     }
     void paint(juce::Graphics& g) override
     {
-        g.setColour(juce::Colour(0xff112326));
+        g.setColour(PixelPalette::panelBody);
         g.fillRoundedRectangle(getLocalBounds().toFloat(),10);
+        g.setColour(LanternUI::line);
+        g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.5f),10,1.f);
         g.setColour(PixelPalette::ts8Glow);
         g.setFont(juce::FontOptions(19.f,juce::Font::bold));
         g.drawText("Scene Morph",20,10,230,32,juce::Justification::centredLeft);

@@ -22,13 +22,16 @@ public:
         level.setDoubleClickReturnValue(true,100);
         level.setColour(juce::Slider::trackColourId,PixelPalette::ts8Glow);
         level.setBounds(102,53,288,36);
+        level.setTooltip("Global ambience macro for this Scene (scales Delay/Reverb wet and Freeze without changing dry guitar).");
         level.onValueChange=[this]{ if(change) change(float(level.getValue()*.01)); };
         addAndMakeVisible(level);
         duck.addItemList({"Off","-6 dB","-12 dB","-18 dB"},1);
         duck.setBounds(20,254,163,34);
+        duck.setTooltip("Shared Smart Ducking depth controlled by clean DI before the gate (Off to -18 dB).");
         duck.onChange=[this]{ if(setDepth) setDepth(6*duck.getSelectedItemIndex()); };
         addAndMakeVisible(duck);
         freeze.setBounds(196,254,194,34);
+        freeze.setTooltip("Capture and hold a stereo chord pad that survives preset changes [Shortcut: G].");
         freeze.setColour(juce::TextButton::buttonOnColourId,PixelPalette::ts8Glow);
         freeze.setColour(juce::TextButton::textColourOnId,PixelPalette::textDarkInk);
         freeze.onClick=[this]{ if(toggle) toggle(); refresh(); };
@@ -48,8 +51,10 @@ public:
     }
     void paint(juce::Graphics& g) override
     {
-        g.setColour(juce::Colour(0xff112326));
+        g.setColour(PixelPalette::panelBody);
         g.fillRoundedRectangle(getLocalBounds().toFloat(),10);
+        g.setColour(LanternUI::line);
+        g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.5f),10,1.f);
         g.setColour(PixelPalette::ts8Glow);
         g.setFont(juce::FontOptions(19.f,juce::Font::bold));
         g.drawText("Ambient Engine",20,10,250,32,juce::Justification::centredLeft);
@@ -61,7 +66,7 @@ public:
         {
             g.setColour(PixelPalette::textSecondary);
             g.drawText(name,20,y,90,24,juce::Justification::centredLeft);
-            g.setColour(juce::Colour(0xff091719));
+            g.setColour(PixelPalette::panelWell);
             g.fillRoundedRectangle(114.f,float(y+8),276.f,8.f,4.f);
             g.setColour(c);
             g.fillRoundedRectangle(114.f,float(y+8),276.f*juce::jlimit(0.f,1.f,v),8.f,4.f);

@@ -36,6 +36,7 @@ public:
         addAndMakeVisible(statusPillLabel);
 
         enableCallBtn.setWantsKeyboardFocus(false);
+        enableCallBtn.setTooltip("Start or stop streaming live guitar to the selected virtual cable (Discord / Meet / Zoom).");
         enableCallBtn.onClick = [this]
         {
             const bool nextOn = !rigState.callModeEnabled.load(std::memory_order_relaxed);
@@ -67,6 +68,7 @@ public:
 
         targetBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
         targetBox.setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
+        targetBox.setTooltip("Select the WASAPI Shared output device (e.g., CABLE Input) used as Virtual Mic target.");
         targetBox.onChange = [this]
         {
             const auto dev = getSelectedDropdownDevice();
@@ -80,8 +82,9 @@ public:
 
         refreshDevBtn.setButtonText("Refresh");
         refreshDevBtn.setWantsKeyboardFocus(false);
-        refreshDevBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF152D24));
+        refreshDevBtn.setColour(juce::TextButton::buttonColourId, LanternUI::deepTint);
         refreshDevBtn.setColour(juce::TextButton::textColourOffId, PixelPalette::textPrimary);
+        refreshDevBtn.setTooltip("Rescan Windows audio outputs to detect newly connected or installed virtual cables.");
         refreshDevBtn.onClick = [this]
         {
             populateOutputDevices();
@@ -91,6 +94,7 @@ public:
 
         autoSwitchToggle.setButtonText("Auto-Switch to Shared Audio (restores ASIO when OFF)");
         autoSwitchToggle.setWantsKeyboardFocus(false);
+        autoSwitchToggle.setTooltip("Switch main audio to Shared Mode during calls and restore ASIO automatically when OFF.");
         autoSwitchToggle.setColour(juce::ToggleButton::textColourId, PixelPalette::textPrimary);
         autoSwitchToggle.setColour(juce::ToggleButton::tickColourId, PixelPalette::emeraldMint);
         autoSwitchToggle.setToggleState(rigState.callAutoSwitchShared.load(std::memory_order_relaxed), juce::dontSendNotification);
@@ -115,6 +119,7 @@ public:
         sendLvlSlider.setColour(juce::Slider::trackColourId, PixelPalette::inputCyan);
         sendLvlSlider.setColour(juce::Slider::thumbColourId, PixelPalette::emeraldMint);
         sendLvlSlider.setValue(rigState.callSendLevelDb.load(std::memory_order_relaxed), juce::dontSendNotification);
+        sendLvlSlider.setTooltip("Guitar send level to the call stream (-24 dB to +6 dB). Double-click to reset (-3 dB).");
         sendLvlSlider.onValueChange = [this]
         {
             rigState.callSendLevelDb.store(static_cast<float>(sendLvlSlider.getValue()), std::memory_order_relaxed);
@@ -123,6 +128,7 @@ public:
         addAndMakeVisible(sendLvlSlider);
 
         muteSendBtn.setWantsKeyboardFocus(false);
+        muteSendBtn.setTooltip("Mute or unmute the outgoing call stream without disabling Call Mode.");
         muteSendBtn.onClick = [this]
         {
             const bool nextMute = !rigState.callSendMuted.load(std::memory_order_relaxed);
@@ -134,6 +140,7 @@ public:
         // Optional Voice Mic IN 1 Talkback (ONLY into Call Stream!)
         micIn1Toggle.setButtonText("+ Voice Mic (IN 1 -> Call Stream Only)");
         micIn1Toggle.setWantsKeyboardFocus(false);
+        micIn1Toggle.setTooltip("Mix a clean voice mic from Input 1 into the Call Stream only (never routed into guitar FX).");
         micIn1Toggle.setColour(juce::ToggleButton::textColourId, PixelPalette::textGold);
         micIn1Toggle.setColour(juce::ToggleButton::tickColourId, PixelPalette::textGold);
         micIn1Toggle.setToggleState(rigState.callMicIn1Enabled.load(std::memory_order_relaxed), juce::dontSendNotification);
@@ -158,6 +165,7 @@ public:
         micLvlSlider.setColour(juce::Slider::trackColourId, PixelPalette::textGold);
         micLvlSlider.setColour(juce::Slider::thumbColourId, PixelPalette::textGold);
         micLvlSlider.setValue(rigState.callMicLevelDb.load(std::memory_order_relaxed), juce::dontSendNotification);
+        micLvlSlider.setTooltip("Voice Mic IN 1 level sent to the call stream (-24 dB to +12 dB). Double-click to reset.");
         micLvlSlider.onValueChange = [this]
         {
             rigState.callMicLevelDb.store(static_cast<float>(micLvlSlider.getValue()), std::memory_order_relaxed);
@@ -217,7 +225,7 @@ public:
                 const int x = row.getX() + static_cast<int>(std::floor(i * segW));
                 const int w = std::max(2, static_cast<int>(std::floor(segW)) - 2);
                 const bool lit = (i < litSegs);
-                juce::Colour col = juce::Colour(0xFF14241E);
+                juce::Colour col = PixelPalette::panelBodyOff;
                 if (lit)
                 {
                     if (i >= 21)      col = PixelPalette::whammyRed;
@@ -349,8 +357,8 @@ private:
             const auto dev = engine.getCallBroadcaster().getActiveTargetDeviceName();
             const auto shortDev = dev.length() > 22 ? (dev.substring(0, 22) + "..") : dev;
             statusPillLabel.setText(muted ? "MUTED -> " + shortDev : "LIVE -> " + shortDev, juce::dontSendNotification);
-            statusPillLabel.setColour(juce::Label::backgroundColourId, muted ? juce::Colour(0xFF3A1D26) : juce::Colour(0xFF0E3A47));
-            statusPillLabel.setColour(juce::Label::textColourId, muted ? PixelPalette::textGold : PixelPalette::inputCyan);
+            statusPillLabel.setColour(juce::Label::backgroundColourId, muted ? juce::Colour(0xFF3A1D26) : LanternUI::deepTint);
+            statusPillLabel.setColour(juce::Label::textColourId, muted ? PixelPalette::textGold : LanternUI::hover);
         }
         else if (!vbCableDetected || engine.getCallBroadcaster().wasVirtualCableNotFound())
         {
@@ -380,7 +388,7 @@ private:
 
         muteSendBtn.setButtonText(muted ? "UNMUTE" : "MUTE SEND");
         muteSendBtn.setColour(juce::TextButton::buttonColourId,
-                              muted ? PixelPalette::whammyRed : juce::Colour(0xFF152D24));
+                              muted ? PixelPalette::whammyRed : LanternUI::deepTint);
         muteSendBtn.setColour(juce::TextButton::textColourOffId,
                               muted ? PixelPalette::textPrimary : PixelPalette::textPrimary);
 

@@ -555,7 +555,7 @@ private:
         auto ampBPill = hdr.removeFromLeft(156).reduced(0, 1);
         g.setColour(PixelPalette::outlineDark);
         g.fillRect(ampBPill);
-        g.setColour(ampBActive ? juce::Colour(0xFF15343A) : juce::Colour(0xFF151B2E));
+        g.setColour(ampBActive ? LanternUI::deepTint : PixelPalette::panelBodyOff);
         g.fillRect(ampBPill.reduced(2));
         g.setFont(assets.makeMonoFont(12.5f, true));
         g.setColour(ampBActive ? PixelPalette::textGold : PixelPalette::textMuted);
@@ -603,8 +603,8 @@ private:
                                              cellW, cellH);
 
             const bool active = ((mask & kModules[static_cast<size_t>(idx)].bit) != 0u);
-            const auto fill   = active ? juce::Colour(0xFF15343A) : juce::Colour(0xFF151B2E);
-            const auto hiCol  = active ? PixelPalette::ts8Glow    : PixelPalette::bevelLight.darker(0.35f);
+            const auto fill   = active ? LanternUI::deepTint : PixelPalette::panelBodyOff;
+            const auto hiCol  = active ? PixelPalette::ts8Glow : PixelPalette::bevelLight.darker(0.35f);
 
             PixelArtAssets::drawPixelFrame(g, cell, fill, PixelPalette::outlineDark, hiCol, PixelPalette::bevelShadow, false);
 
