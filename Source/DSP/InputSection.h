@@ -62,6 +62,8 @@ private:
     double fs { 48000.0 };
 
     // Input gain trim
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> globalGain { 1.0f };
+    bool firstInputBlock=true;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> inputGainSmoothed { 1.0f };
 
     // Input peak/RMS meter

@@ -10,7 +10,7 @@ No Windows x64, coloque LanternRig.exe em uma pasta local com permissão de escr
 Conecte a guitarra na entrada de instrumento ou Hi-Z. Ligue os fones à interface e reduza o Master. Abra Audio, escolha o driver e selecione o canal em que a guitarra está ligada e o par de saídas que alimenta seus fones.
 
 ### Ajuste o ganho
-Toque o acorde mais forte do repertório. Se o medidor de entrada indicar clipping, reduza o ganho físico. Abra o Master aos poucos. Se ouvir o som limpo junto do processado, confira o monitoramento direto da interface.
+Na barra principal, clique em TRIM e depois AUTO. Toque forte por seis segundos e clique em APLICAR para mirar picos de -12 dBFS. RAW mostra a entrada original. Se saturar, baixe o ganho físico. O ajuste fica salvo por driver e entrada, antes do TRIM do preset. Abra o Master aos poucos.
 
 ### Monte uma referência
 Em CHAIN, use um amp AC30 ou Fender com ganho baixo e um gabinete com IR válido. Deixe os efeitos desligados por enquanto. Toque notas graves e acordes abertos, depois salve o timbre com outro nome em MIDI / +.

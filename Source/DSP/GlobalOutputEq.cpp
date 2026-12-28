@@ -229,6 +229,32 @@ GlobalEqProfileData GlobalOutputEq::getProfileCopy(int profileIdx) const
     return profiles[static_cast<size_t>(std::clamp(profileIdx, 0, 1))];
 }
 
+void GlobalOutputEq::selectInputDevice(const juce::String& device, RigState& state)
+{
+    const juce::ScopedLock lock(calibrationLock);
+    inputDevice=device;
+    const auto it=inputTrims.find(device);
+    state.globalInputDb.store(it==inputTrims.end() ? 0.f : it->second);
+    state.rawInputPeak=0;
+    state.trimmedInputPeak=0;
+}
+
+juce::String GlobalOutputEq::currentInputDevice() const
+{
+    const juce::ScopedLock lock(calibrationLock);
+    return inputDevice;
+}
+
+bool GlobalOutputEq::setInputTrim(const juce::String& device, float db, RigState& state)
+{
+    const juce::ScopedLock lock(calibrationLock);
+    if(device.isEmpty() || device!=inputDevice || !std::isfinite(db)) return false;
+    db=std::clamp(db,-24.f,12.f);
+    inputTrims[device]=db;
+    state.globalInputDb.store(db);
+    return true;
+}
+
 void GlobalOutputEq::selectNamDevice(const juce::String& device, RigState& state)
 {
     const juce::ScopedLock lock(calibrationLock);
@@ -266,6 +292,15 @@ void GlobalOutputEq::loadFromDisk(RigState& state)
         const auto parsed = juce::JSON::parse(settingsFile);
         if (auto* root = parsed.getDynamicObject())
         {
+            const auto trims=root->getProperty("globalInputTrims");
+            if(auto* list=trims.getArray())
+                for(const auto& entry:*list)
+                {
+                    const auto key=entry.getProperty("device","").toString();
+                    const auto db=entry.getProperty("db",juce::var());
+                    if(key.isNotEmpty() && (db.isDouble() || db.isInt()) && float(db)>=-24 && float(db)<=12)
+                        inputTrims[key]=float(db);
+                }
             const auto entries = root->getProperty("namCalibration");
             if (auto* list = entries.getArray())
                 for (const auto& entry : *list)
@@ -370,6 +405,15 @@ void GlobalOutputEq::saveToDisk(const RigState& state) const
     juce::Array<juce::var> entries;
     {
         const juce::ScopedLock lock(calibrationLock);
+        juce::Array<juce::var> trims;
+        for(const auto& [device,db]:inputTrims)
+        {
+            auto* item=new juce::DynamicObject();
+            item->setProperty("device",device);
+            item->setProperty("db",db);
+            trims.add(juce::var(item));
+        }
+        root->setProperty("globalInputTrims",trims);
         for (const auto& [device, level] : calibration)
         {
             auto* entry = new juce::DynamicObject();

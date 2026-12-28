@@ -323,6 +323,8 @@ struct RigState
     // Section 1: Input Conditioning (Teyun Q12 optimized)
     // -------------------------------------------------------------------------
     std::atomic<int>   inputChannel    { 0 };      // 0 = Ch 1, 1 = Ch 2
+    // Device settings and telemetry, never stored in a patch or scene.
+    std::atomic<float> globalInputDb{0}, rawInputPeak{0}, trimmedInputPeak{0};
     std::atomic<float> inputGainDb     { 0.0f };   // -12.0 .. +24.0 dB
     std::atomic<bool>  hpf80Enabled    { true };   // 80 Hz 2nd-order Butterworth HPF
     std::atomic<bool>  gateEnabled     { true };   // Clean-DI-keyed Smart Noise Gate

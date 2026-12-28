@@ -35,6 +35,12 @@ Cada cadeia nova tem **16 vagas no total**, contando os dois ramos de cada divis
 
 **Para sincronizar**, digite de 40 a 240 no campo BPM ou marque o tempo com a barra de espaço. Ative **BPM GLOBAL** nos delays e modulações que devem seguir o andamento. Desmarque para voltar ao tempo livre. O Dual Stereo aceita duas figuras independentes.
 
+## Global Input Trim
+
+Clique em **TRIM** na barra principal, ao lado de **CALL**. Ajuste de −24 a +12 dB ou clique em **AUTO** e toque seus acordes mais fortes por seis segundos. **APLICAR** aceita a sugestão para um pico de −12 dBFS, dentro dos limites do controle. Se RAW saturar, reduza o ganho na interface e repita. **0 dB** remove a compensação da interface ativa.
+
+RAW mede o canal selecionado sem correção. TRIM mostra o pico após o ajuste global, antes do ganho do preset. O app memoriza o valor por driver e nome da entrada, compartilhado pelos canais da mesma interface. Mudar de preset preserva a compensação. Se trocar de guitarra ou alterar o ganho físico, repita a medida.
+
 ## HEX Reverb
 
 Use **A > B** para copiar o timbre, selecione **B** e experimente uma variação. Alterne **A** e **B** enquanto toca. Ao fechar o HEX +, só a versão ativa fica no bloco. Use **SAVE** para gravá-la.

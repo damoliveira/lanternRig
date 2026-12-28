@@ -432,6 +432,10 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
         return;
 
     globalOutputEq.selectNamDevice(device->getTypeName() + "/" + device->getName(), state);
+    auto inputName=device->getName();
+    if(auto* type=deviceManager.getCurrentDeviceTypeObject(); type && type->hasSeparateInputsAndOutputs())
+        inputName=type->getDeviceNames(true)[type->getIndexOfDevice(device,true)];
+    globalOutputEq.selectInputDevice(inputName.isEmpty() ? juce::String{} : device->getTypeName()+"/"+inputName,state);
     currentSampleRate = std::max(8000.0, device->getCurrentSampleRate());
     const int blockSize = std::max(16, device->getCurrentBufferSizeSamples());
 
@@ -514,6 +518,7 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device)
 
 void AudioEngine::audioDeviceStopped()
 {
+    globalOutputEq.selectInputDevice({},state);
     {
         const juce::ScopedLock lock(instanceLock);
         bankReady=false;

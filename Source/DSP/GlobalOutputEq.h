@@ -39,6 +39,9 @@ public:
     juce::File getSettingsFile() const { return settingsFile; }
 
     void selectNamDevice(const juce::String& device, RigState& state);
+    void selectInputDevice(const juce::String& device, RigState& state);
+    juce::String currentInputDevice() const;
+    bool setInputTrim(const juce::String& device, float db, RigState& state);
     void setNamCalibration(int channel, float dbu, RigState& state);
     void loadFromDisk(RigState& state);
     void saveToDisk(const RigState& state) const;
@@ -63,6 +66,8 @@ private:
     // Access only during device setup and on the message thread.
     mutable juce::CriticalSection calibrationLock;
     juce::String namDevice;
+    juce::String inputDevice;
+    std::map<juce::String, float> inputTrims;
     std::map<juce::String, float> calibration;
     double fs { 48000.0 };
 

@@ -17,6 +17,8 @@ void InputSection::prepare(double sampleRate, int /*maxBlockSize*/) noexcept
     fs = std::max(8000.0, sampleRate);
 
     inputGainSmoothed.reset(fs, 0.015);
+    globalGain.reset(fs,0.015);
+    firstInputBlock=true;
     inputGainSmoothed.setCurrentAndTargetValue(1.0f);
 
     // 10 Hz DC blocker coefficient
@@ -80,16 +82,31 @@ void InputSection::processInputConditioning(float* monoSamples,
     hpfBypass.setEngaged(hpfOn);
 
     // 2. Apply Input Gain Trim & inspect for input clipping
+    const float gain=juce::Decibels::decibelsToGain(state.globalInputDb.load(std::memory_order_relaxed));
+    if(firstInputBlock) globalGain.setCurrentAndTargetValue(gain);
+    else globalGain.setTargetValue(gain);
+    firstInputBlock=false;
+    float rawPeak=0, trimmedPeak=0;
     bool clippedThisBlock = false;
     for (int i = 0; i < numSamples; ++i)
     {
         const float g = inputGainSmoothed.getNextValue();
-        const float s = monoSamples[i] * g;
+        rawPeak=std::max(rawPeak,std::abs(monoSamples[i]));
+        const float trimmed=monoSamples[i]*globalGain.getNextValue();
+        trimmedPeak=std::max(trimmedPeak,std::abs(trimmed));
+        const float s = trimmed * g;
         monoSamples[i] = s;
         if (std::abs(s) >= kClipThresholdLinear)
             clippedThisBlock = true;
     }
 
+    // One audio writer, one UI reader which clears the peak at each refresh.
+    auto publish=[](std::atomic<float>& meter,float peak)
+    {
+        if(peak>meter.load(std::memory_order_relaxed)) meter.store(peak,std::memory_order_relaxed);
+    };
+    publish(state.rawInputPeak,rawPeak);
+    publish(state.trimmedInputPeak,trimmedPeak);
     // Update Input Peak/RMS telemetry right after Input Gain Trim
     inputMeter.update(monoSamples, numSamples, fs);
     state.inputPeakLinear.store(inputMeter.peak, std::memory_order_relaxed);

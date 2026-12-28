@@ -26,6 +26,7 @@
 #include "DSP/StereoModulation.h"
 #include "UI/CodexPanel.h"
 #include "UI/HexPanel.h"
+#include "UI/GlobalInputPanel.h"
 #include "UI/BpmField.h"
 #include <cmath>
 #include <iostream>
@@ -153,6 +154,11 @@ void namProfile(const juce::File& file)
     juce::TemporaryFile config(".json");
     eq.setSettingsFile(config.getFile());
     eq.selectNamDevice("test", s);
+    eq.selectInputDevice("ASIO/MK300",s);
+    check(s.globalInputDb==0 && eq.setInputTrim("ASIO/MK300",-6.f,s),"New interface neutral");
+    eq.selectInputDevice("ASIO/Q12",s);
+    check(s.globalInputDb==0 && !eq.setInputTrim("ASIO/MK300",4,s),"Ignore stale trim panel");
+    eq.setInputTrim("ASIO/Q12",2.5f,s);
     eq.setNamCalibration(0, 12.f, s);
     s.stereoWidth = 1.35f;
     eq.selectProfile(1, s);
@@ -164,6 +170,29 @@ void namProfile(const juce::File& file)
     GlobalOutputEq copy;
     copy.setSettingsFile(config.getFile());
     copy.loadFromDisk(s);
+    copy.selectInputDevice("ASIO/Q12",s);
+    check(s.globalInputDb==2.5f,"Q12 trim persisted");
+    copy.selectInputDevice("ASIO/MK300",s);
+    check(s.globalInputDb==-6.f,"MK300 trim persisted");
+    {
+        InputSection stage;
+        stage.prepare(48000,64);
+        float samples[64]{.5f};
+        stage.processInputConditioning(samples,64,s);
+        check(s.rawInputPeak==.5f && std::abs(s.trimmedInputPeak.load()-.250594f)<.00001f,
+              "Global input before preset trim");
+        const float previous=s.inputGainDb;
+        s.inputGainDb=6.f;
+        for(int i=0;i<14;++i)
+        {
+            std::fill_n(samples,64,.5f);
+            stage.processInputConditioning(samples,64,s);
+        }
+        check(std::abs(s.inputPeakLinear.load()-.5f)<.001f,"Global and preset trims stack");
+        s.inputGainDb=previous;
+    }
+    copy.selectInputDevice("WASAPI/MK300",s);
+    check(s.globalInputDb==0,"Separate driver trim");
     check(s.stereoWidth == 1.35f && copy.getProfileCopy(1).stereoWidth == .75f, "Width profile persistence");
     copy.selectNamDevice("other", s);
     check(s.namInputReference() == RigState::noCalibration, "Calibration leaked to another device");
@@ -2227,6 +2256,38 @@ int main(int argc, char** argv)
                 for (const auto& file : files) compareNam(file);
             }
             else compareNam(path);
+            return 0;
+        }
+        if (argc==2 && juce::String(argv[1])=="input-auto")
+        {
+            juce::ScopedJuceInitialiser_GUI gui;
+            worship::RigState state;
+            worship::GlobalOutputEq settings;
+            juce::TemporaryFile file(".json");
+            settings.setSettingsFile(file.getFile());
+            settings.selectInputDevice("test/input",state);
+            worship::GlobalInputPanel panel(settings,state);
+            auto click=[&](juce::String name)
+            {
+                for(auto* child:panel.getChildren())
+                    if(auto* b=dynamic_cast<juce::TextButton*>(child); b && b->getButtonText().startsWith(name) && b->isEnabled())
+                    { b->onClick(); return; }
+                throw std::runtime_error("missing input calibration button");
+            };
+            click("AUTO");
+            state.rawInputPeak=.5f;
+            juce::Thread::sleep(6150);
+            juce::Timer::callPendingTimersSynchronously();
+            check(state.globalInputDb==0,"AUTO changed gain before confirmation");
+            click("APLICAR");
+            check(state.globalInputDb==-6.f,"AUTO failed to reach target");
+            worship::GlobalOutputEq restored;
+            restored.setSettingsFile(file.getFile());
+            restored.loadFromDisk(state);
+            restored.selectInputDevice("test/input",state);
+            check(state.globalInputDb==-6.f,"AUTO persistence");
+            click("0 dB");
+            check(state.globalInputDb==0,"Reset input trim");
             return 0;
         }
         if (argc==3 && juce::String(argv[1])=="preview-hex")

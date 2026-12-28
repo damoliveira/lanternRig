@@ -462,6 +462,7 @@ private:
     juce::TextButton   viewAllInOneButton { "BOARD" };
     juce::TextButton   viewChainButton    { "CHAIN" };
     juce::Label        driverBadgeLabel;
+    juce::TextButton   globalTrimButton{"TRIM 0.0 dB"};
     juce::TextButton   tunerButton      { "TUNER" };
     juce::ToggleButton tunerMuteButton  { "MUTE" };
     juce::ComboBox     tunerRefA4Box;

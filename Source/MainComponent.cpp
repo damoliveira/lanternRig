@@ -8,6 +8,7 @@
 #include "UI/SceneMorphPanel.h"
 #include "UI/AmbientPanel.h"
 #include "UI/HexPanel.h"
+#include "UI/GlobalInputPanel.h"
 #include "UI/MidiMapDialog.h"
 #include "UI/PhoneRemoteDialog.h"
 #include "UI/StudioSuiteDialog.h"
@@ -724,6 +725,16 @@ MainComponent::MainComponent()
     driverBadgeLabel.setColour(juce::Label::backgroundColourId, PixelPalette::panelWell);
     driverBadgeLabel.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(driverBadgeLabel);
+    globalTrimButton.setWantsKeyboardFocus(false);
+    globalTrimButton.setTooltip("Global Input Trim | RAW / TRIM | Auto calibration per interface");
+    globalTrimButton.onClick=[this]
+    {
+        auto& settings=audioEngine.getGlobalOutputEq();
+        if(settings.currentInputDevice().isEmpty()) return;
+        juce::CallOutBox::launchAsynchronously(std::make_unique<GlobalInputPanel>(settings,rigState),
+            getLocalArea(&globalTrimButton,globalTrimButton.getLocalBounds()),this);
+    };
+    addAndMakeVisible(globalTrimButton);
 
     tunerButton.setWantsKeyboardFocus(false);
     tunerButton.setClickingTogglesState(false);
@@ -4884,6 +4895,9 @@ void MainComponent::timerCallback()
         }
 
         setLabelIfChanged(driverBadgeLabel, audioEngine.getActiveDriverSummary());
+        const auto trimDb=rigState.globalInputDb.load();
+        globalTrimButton.setEnabled(audioEngine.getGlobalOutputEq().currentInputDevice().isNotEmpty());
+        globalTrimButton.setButtonText(juce::String(trimDb>0 ? "TRIM +" : "TRIM ")+juce::String(trimDb,1)+" dB");
         setLabelIfChanged(namStatusLabel, audioEngine.getAmpSection().getNamStatusText());
 
         const bool   namLoaded   = rigState.namModelLoaded.load(std::memory_order_relaxed);
@@ -5169,6 +5183,8 @@ void MainComponent::resized()
     pBar.removeFromRight(8);
     latencyLabel.setBounds(pBar.removeFromRight(78));
     pBar.removeFromRight(4);
+    globalTrimButton.setBounds(pBar.removeFromLeft(116));
+    pBar.removeFromLeft(5);
     driverBadgeLabel.setBounds(pBar.removeFromRight(std::min(170,pBar.getWidth()-92)));
     soloBoostBadge.setBounds(pBar.removeFromRight(std::min(112,pBar.getWidth())));
 
