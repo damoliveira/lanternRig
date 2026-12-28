@@ -1,13 +1,19 @@
 # LanternRig • Plano de implementação e retomada
 
-Abra este arquivo primeiro. A divisão abaixo tem prioridade sobre a numeração das fases. Cada agente segue sua fila e registra a entrega, os testes e o próximo passo. O plano não inicia agentes automaticamente.
+## Distribuição ativa
 
-## Antigravity • tarefas de interface e documentação
+Abra a fila correspondente na raiz e comece pelo primeiro item pendente. Esta divisão substitui as atribuições históricas do diário. O plano não inicia agentes automaticamente.
 
-1. Começar pela busca de efeitos no menu de inserção em Source/UI/ChainEditorView.h. Filtrar por nome, categoria e modelo. Reutilizar buildAddBlockMenu e os comandos de inserção. Manter os slots ocupados indisponíveis, preservar splits e testar Esc, seleção vazia e janela pequena.
-2. Adicionar Ctrl+C/V ao bloco selecionado reutilizando a validação de favoritos. Não capturar atalhos de campos de texto ou diálogos. Testar famílias incompatíveis e clipboard vazio.
-3. Revisar textos, dicas e tamanhos em LibraryManagerDialog, janelas de favoritos e editor numérico. Documentar favoritos, proteção de bancos e o painel de compatibilidade mono no manual. Testar em escala normal e ampliada.
-4. Conferir visualmente as telas e registrar falhas reproduzíveis de áudio para o Codex. Para trabalhar ao mesmo tempo, usar checkout separado e combinar a atualização do único EXE da raiz.
+| Responsável | Fila | Entrega |
+| --- | --- | --- |
+| Antigravity | [TAREFAS_ANTIGRAVITY.md](TAREFAS_ANTIGRAVITY.md) | Textos, dicas e legibilidade da janela LIB |
+| Claude | [TAREFAS_CLAUDE.md](TAREFAS_CLAUDE.md) | Instruções de uso e backup no manual e README |
+| Hermes | [TAREFAS_HERMES.md](TAREFAS_HERMES.md) | Verificações manuais de interface e registro de falhas |
+| Codex | Ordem abaixo | Engenharia, testes automatizados, integração, EXE e PDF |
+
+Base funcional das tarefas em `e9eaef2`. Conferir se o checkout contém esse commit antes de testar o novo Assign. Para execução simultânea, usar checkouts separados. Cada colaborador atualiza apenas a própria ficha e os arquivos indicados nela. Marcar o que foi verificado e registrar bloqueios. Se surgir trabalho de lógica, persistência, áudio ou alteração compartilhada, descrevê-lo para o Codex.
+
+O Codex revisa os resultados, resolve conflitos, atualiza este índice, gera o PDF, roda a compilação Release e CTest e mantém o único LanternRig.exe da raiz. As fichas dos colaboradores não exigem recompilar o aplicativo, alterar testes ou gerar binários. Sem push ou merge até pedido do usuário.
 
 ## Codex • motor de áudio e arquitetura
 
@@ -36,7 +42,7 @@ As verificações de desempenho e escuta abaixo acompanham as entregas.
 
 ## Ponto de retomada
 
-- Última integração na main em c087dae. Conferir git log e git status antes de trabalhar.
+- Conferir a base com `git status -sb` e `git log -5 --oneline`. As tarefas atuais ficam no início deste arquivo.
 - Em validação nesta entrega: menu de bloco na CHAIN para favoritos, padrão, cópia, colagem e reset de Gate, Comp, Wah, Boost, Mod, Delay e Reverb. Arquivos locais em BlockFavorites/<família>. Os slots 1 e 2 compartilham a mesma família. O ajuste padrão é usado ao inserir um bloco e não ao carregar presets.
 - Pendências de validação manual incluem favoritos FX e padrão por modelo, entrada numérica e troca de favoritos NAM e IR com áudio real. Para novas implementações, consultar as filas acima.
 - Os cinco presets Bethel e Hillsong em buildFactoryPresets foram aprovados para inclusão em commit separado.
@@ -74,7 +80,7 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 ### 1 • Edição básica e biblioteca de blocos
 
 - [x] Proteger exclusão de 01 - Worship e 02 - Gospel Groove pelo nome. Recuperar apenas arquivos ausentes pelo botão Restore missing presets na biblioteca. Outros bancos pedem confirmação e usam a Lixeira. CTest Release 11/11 com recuperação isolada e preservação de arquivo editado em Tests/Regression.cpp.
-- [ ] Conferir visualmente LibraryManagerDialog.h e cancelamento da exclusão. Avaliar proteção após renomear e revisar o comando antigo Restore Factory do Assign, que sobrescreve arquivos.
+- [ ] Conferir a apresentação da proteção em LIB e o cancelamento sem excluir dados. RESTORE MISSING já foi implementado.
 
 - [ ] Menu de contexto com bypass, copiar, colar, salvar e carregar favoritos, padrão pessoal e reset. Núcleo em Source/Audio/BlockSettings.h. Testar entre slots, famílias incompatíveis, arquivos inválidos, reboot e mudança de preset. Não copiar BPM, bypass, Freeze ou roteamento por acidente.
 - [ ] Entrada numérica nos knobs, vírgula e ponto, unidades, limites, Esc, Enter e reset. Preservar o gesto atual de reset e tratar parâmetros com conversão não linear.
@@ -82,7 +88,7 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 - [x] Favoritos FX (POG, Whammy e Octave). Cada captura contém apenas o modelo escolhido. Preservar bypass, MIDI, os outros modelos e Whammy separado em cadeias antigas.
 - [x] Padrão manual por modelo em FX, Comp, Wah, Mod, Delay e Reverb. Current model default salva, carrega ou remove o padrão do modelo selecionado. Set default for new blocks continua independente e automático na inserção.
 - [x] Favoritos OD, Amp e Cab com AssetLibrary, caminho portátil e verificação de conteúdo. Cobertura de arquivo movido, alterado e ausente antes da aplicação.
-- [ ] Busca de efeitos por nome, categoria e modelo no menu de inserção. Preservar splits e mostrar o que já está ocupado. Adicionar atalhos Ctrl+C/V sem interceptar campos de texto.
+- [x] Busca de efeitos e atalhos Ctrl+C/V implementados. Hermes confere os fluxos na interface.
 - [ ] Indicadores de alteração não salva, vínculo MIDI e diferenças entre cenas. Menu para atribuir MIDI e Assign por parâmetro.
 
 ### 2 • Histórico e controle de edição
