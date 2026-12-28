@@ -2468,7 +2468,7 @@ void testDriveVoices()
             }
             double delta=10*std::log10(out/in);
             std::cout<<odNames[model]<<" starting level "<<delta<<" dB\n";
-            check(delta>-6 && delta<7,"Drive starting level");
+            check(delta>-1 && delta<3,"Drive starting level");
         }
         rig.bbGain=.79f;
         const auto personal=blockSettings::capture(rig,N::Bb);

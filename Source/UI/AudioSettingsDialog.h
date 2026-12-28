@@ -50,7 +50,7 @@ public:
 
         resetAudioBtn.setButtonText("Reset / Reinitialize Audio");
         resetAudioBtn.setWantsKeyboardFocus(false);
-        resetAudioBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF142D23));
+        resetAudioBtn.setColour(juce::TextButton::buttonColourId, LanternUI::deepTint);
         resetAudioBtn.setColour(juce::TextButton::textColourOffId, PixelPalette::textGold);
         resetAudioBtn.setTooltip("Reinitialize the active audio device (use after Windows sleep or USB interface replug)");
         resetAudioBtn.onClick = [this]
@@ -68,10 +68,12 @@ public:
         addAndMakeVisible(latencySummaryLabel);
 
         asioTipLabel.setFont(juce::FontOptions(12.5f, juce::Font::bold));
-        asioTipLabel.setColour(juce::Label::backgroundColourId, juce::Colour(0xFF162427));
+        asioTipLabel.setColour(juce::Label::backgroundColourId, PixelPalette::panelBodyOff);
         asioTipLabel.setColour(juce::Label::textColourId, PixelPalette::textGold);
         asioTipLabel.setJustificationType(juce::Justification::centred);
         addAndMakeVisible(asioTipLabel);
+        gtAudio.setTooltip("Conecta automaticamente o driver ASIO da BOSS GT-100 (entrada/saida estereo).");
+        gtMidi.setTooltip("Habilita automaticamente a entrada MIDI USB da BOSS GT-100.");
         gtAudio.onClick=[this] { connectAudio(); updateLiveStatus(); };
         gtMidi.onClick=[this]
         {

@@ -216,6 +216,8 @@ public:
             addAndMakeVisible(pin[i]); addAndMakeVisible(play[i]);
             pin[i].setButtonText("Fixar "+String(i+1));
             play[i].setButtonText("Ouvir "+String(i+1));
+            pin[i].setTooltip("Fixa a captura NAM selecionada na posicao "+String(i+1)+" para comparacao A/B.");
+            play[i].setTooltip("Carrega a captura fixada na posicao "+String(i+1)+" com normalizacao em 0 dB.");
             pin[i].onClick=[this,i]
             {
                 pins[i]=current;
@@ -227,14 +229,18 @@ public:
         }
         query.onTextChange=[this]{rebuild();};
         filter.onChange=type.onChange=only.onClick=[this]{rebuild();};
+        refresh.setTooltip("Reescaneia as pastas Models/ e IRs/ para listar novos arquivos.");
         refresh.onClick=[this]{scan();};
+        save.setTooltip("Salva fabricante, favorito, categoria, ganhos e IR preferido na ficha local (capture_catalog.json).");
         save.onClick=[this]
         {
             if(!catalog.save(key(current),form())) { message("Falha ao salvar. Confira capture_catalog.json."); return; }
             rebuild();
             message("Ficha salva na biblioteca local.");
         };
+        load.setTooltip("Carrega a captura selecionada no Amp/Cab de destino (use SAVE para gravar no preset).");
         load.onClick=[this]{apply(current,false);};
+        setup.setTooltip("Abre o NAM Setup para calibracao, modo Reference e normalizacao.");
         setup.onClick=[this]{NamSetup::show(*this,engine,state,second()?1:0,changed);};
         scan();
         setSize(860,510);

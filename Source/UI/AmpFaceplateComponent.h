@@ -43,6 +43,7 @@ public:
         // Top mode selector strip
         powerButton.setWantsKeyboardFocus(false);
         powerButton.setClickingTogglesState(true);
+        powerButton.setTooltip("Engage or bypass this Amp block.");
         powerButton.setColour(juce::TextButton::buttonColourId,   juce::Colour(0xFF3A1D26));
         powerButton.setColour(juce::TextButton::buttonOnColourId, PixelPalette::ts8Emerald);
         powerButton.setColour(juce::TextButton::textColourOffId,  juce::Colour(0xFFFCA5A5));
@@ -64,10 +65,11 @@ public:
             btn.setButtonText(kTabNames[i]);
             btn.setWantsKeyboardFocus(false);
             btn.setClickingTogglesState(false);
-            btn.setColour(juce::TextButton::buttonColourId,   juce::Colour(0xFF13261F));
+            btn.setColour(juce::TextButton::buttonColourId,   LanternUI::deepTint);
             btn.setColour(juce::TextButton::buttonOnColourId, i == 4 ? PixelPalette::fusionRoyal : PixelPalette::emeraldWill);
             btn.setColour(juce::TextButton::textColourOffId,  PixelPalette::textSecondary);
             btn.setColour(juce::TextButton::textColourOnId,   i == 4 ? PixelPalette::textPrimary : PixelPalette::textDarkInk);
+            btn.setTooltip("Switch Amp model to " + juce::String(kTabNames[i]) + ".");
             btn.onClick = [this, i]
             {
                 (isSlotB() ? rigState.ampBMode : rigState.ampMode).store(i, std::memory_order_relaxed);
@@ -80,13 +82,15 @@ public:
 
         // NAM controls
         namPrevBtn.setWantsKeyboardFocus(false);
-        namPrevBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF142A22));
+        namPrevBtn.setColour(juce::TextButton::buttonColourId, LanternUI::deepTint);
         namPrevBtn.setColour(juce::TextButton::textColourOffId, PixelPalette::emeraldMint);
+        namPrevBtn.setTooltip("Load previous .nam capture in Models/.");
         namPrevBtn.onClick = [this] { stepNamFile(-1); };
         addAndMakeVisible(namPrevBtn);
 
         namFileBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
         namFileBox.setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
+        namFileBox.setTooltip("Select a Neural Amp Modeler (.nam) capture from Models/.");
         namFileBox.onChange = [this]
         {
             const int id = namFileBox.getSelectedId();
@@ -99,20 +103,23 @@ public:
         addAndMakeVisible(namFileBox);
 
         namNextBtn.setWantsKeyboardFocus(false);
-        namNextBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF142A22));
+        namNextBtn.setColour(juce::TextButton::buttonColourId, LanternUI::deepTint);
         namNextBtn.setColour(juce::TextButton::textColourOffId, PixelPalette::emeraldMint);
+        namNextBtn.setTooltip("Load next .nam capture in Models/.");
         namNextBtn.onClick = [this] { stepNamFile(+1); };
         addAndMakeVisible(namNextBtn);
 
         namBrowseBtn.setWantsKeyboardFocus(false);
-        namBrowseBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF14532D));
+        namBrowseBtn.setColour(juce::TextButton::buttonColourId, LanternUI::deepTint);
         namBrowseBtn.setColour(juce::TextButton::textColourOffId, PixelPalette::emeraldMint);
+        namBrowseBtn.setTooltip("Import a .nam file into Models/ and load it on this Amp.");
         namBrowseBtn.onClick = [this] { browseNamFile(); };
         addAndMakeVisible(namBrowseBtn);
 
         namRefreshBtn.setWantsKeyboardFocus(false);
-        namRefreshBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF142A22));
+        namRefreshBtn.setColour(juce::TextButton::buttonColourId, LanternUI::deepTint);
         namRefreshBtn.setColour(juce::TextButton::textColourOffId, PixelPalette::textPrimary);
+        namRefreshBtn.setTooltip("Rescan Models/ folder for newly added .nam captures.");
         namRefreshBtn.onClick = [this] { refreshNamList(); };
         addAndMakeVisible(namRefreshBtn);
 
@@ -128,6 +135,7 @@ public:
         addAndMakeVisible(namSrBadge);
 
         namSetupButton.setWantsKeyboardFocus(false);
+        namSetupButton.setTooltip("Open NAM Setup (Reference mode, Raw/Normalized/Calibrated & interface dBu).");
         namSetupButton.onClick = [this]
         {
             NamSetup::show(*this, audioEngine, rigState, isSlotB() ? 1 : 0,
@@ -137,6 +145,7 @@ public:
 
         namEqButton.setWantsKeyboardFocus(false);
         namEqButton.setColour(juce::ToggleButton::tickColourId, PixelPalette::inputCyan);
+        namEqButton.setTooltip("Engage post-NAM 3-band Bass/Mid/Treble tone stack.");
         namEqButton.onClick = [this]
         {
             (isSlotB() ? rigState.namBEqEnabled : rigState.namEqEnabled)
@@ -159,6 +168,7 @@ public:
         // Built-in DSP amp switches & knobs
         brightSwitch.setWantsKeyboardFocus(false);
         brightSwitch.setColour(juce::ToggleButton::tickColourId, PixelPalette::inputCyan);
+        brightSwitch.setTooltip("Fender Bright capacitor switch: adds upper-mid sparkle and chime.");
         brightSwitch.onClick = [this]
         {
             (isSlotB() ? rigState.ampBBright : rigState.ampBright)
@@ -169,6 +179,7 @@ public:
         addAndMakeVisible(brightSwitch);
 
         fusionVoiceBtn.setWantsKeyboardFocus(false);
+        fusionVoiceBtn.setTooltip("Fusion voicing: ROCK (forward vocal cut) vs. JAZZ (warmer, wider midrange).");
         fusionVoiceBtn.onClick = [this]
         {
             auto& flag = isSlotB() ? rigState.ampBFusionRock : rigState.ampFusionRock;
@@ -181,6 +192,7 @@ public:
 
         fusionPabSwitch.setWantsKeyboardFocus(false);
         fusionPabSwitch.setColour(juce::ToggleButton::tickColourId, PixelPalette::textGold);
+        fusionPabSwitch.setTooltip("Preamp Boost (PAB): adds vocal midrange lift and singing lead sustain.");
         fusionPabSwitch.onClick = [this]
         {
             (isSlotB() ? rigState.ampBFusionMidBoost : rigState.ampFusionMidBoost)

@@ -391,9 +391,9 @@ inline constexpr DriveStart driveStart(OdModel model) noexcept
         case OdModel::Ts8:          return {  8, 74,  0,    0,   52 };
         case OdModel::Bb:           return { 40, 35,  0.5f, 1,    0 };
         case OdModel::Klon:         return { 20, 61, -0.5f, 1,    0 };
-        case OdModel::Timmy:        return { 38, 51, -1,   -0.5f, 0 };
-        case OdModel::MorningGlory: return { 32, 54,  0,    0.5f, 0 };
-        case OdModel::Ocd:          return { 45, 50,  0.5f,-0.5f, 0 };
+        case OdModel::Timmy:        return { 38, 55, -1,   -0.5f, 0 };
+        case OdModel::MorningGlory: return { 32, 56,  0,    0.5f, 0 };
+        case OdModel::Ocd:          return { 45, 60,  0.5f,-0.5f, 0 };
         case OdModel::Rat:          return { 52, 50,  0,   -2,    0 };
         case OdModel::Muff:         return { 68, 52,  1,   -1,    0 };
         case OdModel::FuzzFace:     return { 87, 51, -1,    0,    0 };

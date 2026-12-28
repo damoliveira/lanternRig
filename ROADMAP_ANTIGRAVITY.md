@@ -144,6 +144,8 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 
 ### Drives
 
+Os dez drives nativos têm regulagens iniciais próprias em `blockSettings::driveStart`. Ao trocar o modelo ou inserir um bloco, o padrão pessoal do modelo tem prioridade. O painel Boutique acompanha o OD 2. Ao testar, compare os níveis com bypass em guitarras de saídas diferentes e confira os ajustes ao recarregar presets e favoritos.
+
 MODE mantém os IDs 0 a 2 e acrescenta os modelos 3 a 10. As regulagens usam os campos de EQ do BB do respectivo slot. OD 2 tem destinos de Assign e campos opcionais nas cenas para os novos modelos. A busca por nome cria o OD com o modelo selecionado. Repetir o teste em série e em split com as interfaces reais, incluindo limpeza pelo volume da guitarra. A atribuição nos knobs e a Setlist seguem pendentes.
 
 ### Assign e MIDI

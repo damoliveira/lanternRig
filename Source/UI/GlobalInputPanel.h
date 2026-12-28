@@ -82,6 +82,7 @@ public:
         trim.onValueChange=[this]{change(float(trim.getValue()));};
         trim.onDragEnd=[this]{settings.saveToDisk(state);};
         trim.setBounds(18,128,396,32);
+        trim.setTooltip("Compensacao global de entrada para esta interface de audio (independente do TRIM por preset).");
         addAndMakeVisible(trim);
         int x=18;
         for(auto* b:{&measure,&apply,&reset})
@@ -90,6 +91,9 @@ public:
             x+=134;
             addAndMakeVisible(b);
         }
+        measure.setTooltip("Mede os acordes mais fortes por 6 segundos e sugere o trim para pico em -12 dBFS.");
+        apply.setTooltip("Aplica o trim sugerido pela medicao automatica e salva para esta interface.");
+        reset.setTooltip("Zera o Global Input Trim desta interface (0.0 dB).");
         reset.onClick=[this]{change(0);};
         apply.setEnabled(false);
         apply.onClick=[this]{change(suggestion);};

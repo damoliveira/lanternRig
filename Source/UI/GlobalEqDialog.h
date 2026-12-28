@@ -32,18 +32,21 @@ public:
         titleLabel.setColour(juce::Label::textColourId, PixelPalette::inputCyan);
         addAndMakeVisible(titleLabel);
 
-        subLabel.setText("Saved in global_settings.json  |  Switch instantly between Headphones & PA / FOH",
+        subLabel.setText("Saved in global_settings.json  |  Instant Headphones / PA switch",
                          juce::dontSendNotification);
         subLabel.setFont(juce::FontOptions(13.5f, juce::Font::bold));
         subLabel.setColour(juce::Label::textColourId, PixelPalette::textSecondary);
         addAndMakeVisible(subLabel);
 
+        phonesBtn.setTooltip("Select the Headphones global output EQ & stereo width profile.");
+        paBtn.setTooltip("Select the PA / FOH global output EQ & stereo width profile.");
         phonesBtn.onClick = [this] { selectProfileAndSync(0); };
         paBtn.onClick     = [this] { selectProfileAndSync(1); };
         addAndMakeVisible(phonesBtn);
         addAndMakeVisible(paBtn);
 
         bypassBtn.setClickingTogglesState(true);
+        bypassBtn.setTooltip("Bypass or engage the global output EQ bands (stereo width remains active).");
         bypassBtn.onClick = [this]
         {
             rigState.globalEqBypass.store(!bypassBtn.getToggleState(), std::memory_order_relaxed);
@@ -55,6 +58,7 @@ public:
 
         resetBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF3A2234));
         resetBtn.setColour(juce::TextButton::textColourOffId, PixelPalette::textGold);
+        resetBtn.setTooltip("Reset all EQ bands in the active output profile back to flat defaults.");
         resetBtn.onClick = [this]
         {
             const int prof = rigState.globalEqProfile.load(std::memory_order_relaxed);
@@ -195,10 +199,10 @@ public:
             g.setColour(PixelPalette::panelWell);
             g.fillRoundedRectangle(cell.toFloat(), 5.f);
             g.setColour(PixelPalette::textMuted);
-            g.drawText(names[i], cell.removeFromTop(19), juce::Justification::centred);
+            g.drawFittedText(names[i], cell.removeFromTop(19).reduced(2, 0), juce::Justification::centred, 1, 0.72f);
             g.setColour(db <= -6 ? juce::Colour(0xffff937b) : db < -3.1f ? PixelPalette::textGold : PixelPalette::inputCyan);
-            g.drawText(db > 0 ? juce::String("--") : juce::String(db > -.05f ? 0.f : db, 1) + " dB",
-                       cell.removeFromTop(19), juce::Justification::centred);
+            g.drawFittedText(db > 0 ? juce::String("--") : juce::String(db > -.05f ? 0.f : db, 1) + " dB",
+                             cell.removeFromTop(19).reduced(2, 0), juce::Justification::centred, 1, 0.72f);
             if (db <= 0)
             {
                 cell = cell.reduced(8, 2);

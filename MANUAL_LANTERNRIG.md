@@ -72,7 +72,7 @@ Manual Wah acompanha a posição do controle. Auto-Wah responde à intensidade d
 Separe a quantidade de saturação do volume percebido. Aumentar o sinal antes do amp e elevar o volume depois dele têm efeitos diferentes.
 
 ### OD • Escolha o drive
-Em Overdrive → MODE, experimente Klon, Timmy ou Morning Glory para bases. Para mais saturação, teste OCD, RAT, Big Muff ou Fuzz Face. Use EP Booster para empurrar o amp. BB, TS8 e NAM seguem disponíveis. Em NAM, carregue a captura de pedal.
+Em Overdrive → MODE, cada drive nativo abre com seu próprio ajuste. Teste Klon para boost, Morning Glory para crunch e Big Muff para sustain. Para guardar seu padrão, clique com o botão direito no bloco e use Current model default → Save current settings. Em NAM, carregue a captura de pedal.
 
 ### Amp • AC30, Fender, Marshall e Fusion
 Comece com o equalizador centralizado. Compare AC30 e Fender no limite do som limpo. Passe para Marshall ou Fusion ao procurar mais saturação. Ajuste Gain com a força da mão direita e iguale o volume de saída antes de escolher.

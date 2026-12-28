@@ -35,6 +35,7 @@ private:
         if (device) deviceName = device->getName();
         reference.setButtonText("REFERENCE   /   BOTH AMPS");
         reference.setToggleState(s.namReference.load(), juce::dontSendNotification);
+        reference.setTooltip("Pure NAM capture reference: disables NAM EQ, normalization, HPF/Cab cuts & Global EQ for exact capture audition.");
         reference.onClick = [this]
         {
             state.namReference.store(reference.getToggleState());
@@ -42,6 +43,7 @@ private:
             edited();
         };
         output.addItemList({ "Raw", "Normalized", "Calibrated" }, 1);
+        output.setTooltip("NAM output level mode: Raw (original capture gain), Normalized (loudness-matched), or Calibrated (matched to interface dBu).");
         output.onChange = [this]
         {
             norm.store(output.getSelectedId() == 2);
@@ -58,8 +60,10 @@ private:
         level.setInputRestrictions(6, "-+0123456789.,");
         focusTextOnOpen(level);
         level.setTextToShowWhenEmpty("dBu", LanternUI::muted);
+        level.setTooltip("Enter your audio interface maximum instrument input level in dBu (e.g., 12.0) for Calibrated NAM gain.");
         if (s.namInputReference() != RigState::noCalibration)
             level.setText(juce::String(s.namInputReference(), 1), false);
+        apply.setTooltip("Save this input dBu calibration for the active interface and input channel.");
         apply.onClick = [this]
         {
             const auto str = level.getText().replaceCharacter(',', '.');
@@ -75,6 +79,7 @@ private:
             saveCalibration(db);
         };
         level.onReturnKey = [this] { apply.triggerClick(); };
+        off.setTooltip("Clear saved input dBu calibration for this interface channel.");
         off.onClick = [this] { saveCalibration(RigState::noCalibration); };
         addAndMakeVisible(level);
         addAndMakeVisible(apply);

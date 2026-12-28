@@ -67,22 +67,24 @@ Em **NAM/IR**, escolha NAM ou IR. A busca inclui subpastas de Models e IRs. Use 
 
 ## Drives
 
-Na **CHAIN**, selecione um bloco **Overdrive** e abra **MODE**. Para inserir um dos oito modelos abaixo já selecionado, procure pelo nome em **+ Add Block**. Também é possível repetir o mesmo modelo e misturar drives em série ou em paralelo, dentro do total de 16 blocos.
+Escolha **Overdrive → MODE** na **CHAIN**. Ao trocar de modelo ou adicionar um drive pela busca em **+ Add Block**, o LanternRig aplica a regulagem inicial desse pedal. Cada bloco é independente, inclusive quando você repete um modelo em série ou em paralelo.
 
-São interpretações digitais inspiradas nos pedais de referência. Comece com Volume em 50% e Bass e Treble em 0 dB. Ajuste o volume ao alternar o bypass com a sua guitarra.
+| Modelo | Ponto de partida | Gain / Drive | Volume / Level | Bass (dB) | Treble (dB) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| TS8 | Empurrar o amp com pouco drive e Tone em 52% | 8% | 74% | — | — |
+| BB | Base encorpada com médios presentes | 40% | 35% | +0,5 | +1 |
+| Klon | Boost com um pouco de saturação | 20% | 61% | −0,5 | +1 |
+| Timmy | Base transparente com graves firmes | 38% | 55% | −1 | −0,5 |
+| Morning Glory | Crunch leve e sensível à palhetada | 32% | 56% | 0 | +0,5 |
+| OCD | Crunch de rock com graves presentes | 45% | 60% | +0,5 | −0,5 |
+| RAT | Distorção com agudos suavizados | 52% | 50% | 0 | −2 |
+| Big Muff | Fuzz encorpado e sustentado | 68% | 52% | +1 | −1 |
+| Fuzz Face | Fuzz intenso para limpar pelo volume da guitarra | 87% | 51% | −1 | 0 |
+| EP Booster | Realce leve para empurrar o amp | 14% | 61% | 0 | +0,5 |
 
-| Modelo | Característica | Gain sugerido |
-| --- | --- | --- |
-| Klon | Mistura de sinal direto e saturação nos médios | 25% |
-| Timmy | Graves mais firmes conforme aumenta a saturação | 30% |
-| Morning Glory | Duas etapas suaves com ataque preservado | 35% |
-| OCD | Saturação assimétrica e médios graves presentes | 45% |
-| RAT | Distorção com médios destacados e agudos filtrados | 40% |
-| Big Muff | Duas etapas de fuzz, graves largos e médios recuados | 55% |
-| Fuzz Face | Saturação que responde à intensidade da palhetada | 60% |
-| EP Booster | Pré com reforço de graves e saturação leve. Use Volume para empurrar o amp | 20% |
+Para usar seus ajustes sempre que escolher o modelo, clique com o botão direito no bloco e selecione **Current model default → Save current settings**. Esse padrão tem prioridade. **Reset settings** recupera a regulagem de fábrica do drive nativo atual. Salve como favorito antes de trocar de modelo se quiser guardar outra versão.
 
-Esses modelos compartilham Gain, Volume, Bass e Treble com o BB do mesmo slot. Salve um favorito para guardar regulagens diferentes. OD 1 e OD 2 oferecem os quatro controles em ASSIGN e nas cenas. O modelo fica no preset. Os ODs adicionais guardam suas regulagens no preset.
+Os presets e favoritos mantêm os valores gravados. Em **NAM**, o timbre depende da captura carregada. Compare o volume com o bypass usando sua guitarra e seu amp. OD 1 e OD 2 também oferecem controles em ASSIGN e nas cenas.
 
 ## Auto Swell
 

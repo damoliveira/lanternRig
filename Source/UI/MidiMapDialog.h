@@ -48,6 +48,7 @@ public:
         chBox.setSelectedId(manager.getChannelFilter() + 1, juce::dontSendNotification);
         chBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
         chBox.setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
+        chBox.setTooltip("Filter incoming MIDI messages to a specific channel (or Omni for all channels).");
         chBox.onChange = [this]
         {
             manager.setChannelFilter(std::max(0, chBox.getSelectedId() - 1));
@@ -66,6 +67,7 @@ public:
         if (dblBox.getSelectedId() == 0) dblBox.setSelectedId(300, juce::dontSendNotification);
         dblBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
         dblBox.setColour(juce::ComboBox::textColourId, PixelPalette::inputCyan);
+        dblBox.setTooltip("Maximum time between two presses to trigger a Double-Tap action.");
         dblBox.onChange = [this]
         {
             manager.setDoubleTapWindowMs(dblBox.getSelectedId());
@@ -84,6 +86,7 @@ public:
         if (longBox.getSelectedId() == 0) longBox.setSelectedId(600, juce::dontSendNotification);
         longBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
         longBox.setColour(juce::ComboBox::textColourId, PixelPalette::bbGold);
+        longBox.setTooltip("Hold duration required to trigger a Long-Press action.");
         longBox.onChange = [this]
         {
             manager.setLongPressThresholdMs(longBox.getSelectedId());
@@ -93,11 +96,13 @@ public:
 
         addRowButton.setColour(juce::TextButton::buttonColourId, PixelPalette::ts8Emerald.darker(0.20f));
         addRowButton.setColour(juce::TextButton::textColourOffId, PixelPalette::textPrimary);
+        addRowButton.setTooltip("Add a new MIDI CC footswitch mapping row.");
         addRowButton.onClick = [this] { addNewFootswitchRow(); };
         addAndMakeVisible(addRowButton);
 
         resetButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF1F3354));
         resetButton.setColour(juce::TextButton::textColourOffId, PixelPalette::textPrimary);
+        resetButton.setTooltip("Restore default MIDI CC mappings.");
         resetButton.onClick = [this]
         {
             manager.resetDefaults();
@@ -108,6 +113,7 @@ public:
 
         clearAllButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF471E29));
         clearAllButton.setColour(juce::TextButton::textColourOffId, juce::Colour(0xFFFCA5A5));
+        clearAllButton.setTooltip("Remove all MIDI CC mappings.");
         clearAllButton.onClick = [this]
         {
             manager.clearAllMappings();

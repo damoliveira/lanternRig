@@ -68,28 +68,34 @@ public:
         // Bank actions
         setupBtn(restoreBankBtn, "Restore missing presets...", juce::Colour(0xFF1E2B48), PixelPalette::textGold, [this] { restoreMissing(); });
         restoreBankBtn.setTooltip("Choose a factory bank. Existing files and custom presets are preserved.");
-        setupBtn(newBankBtn,    "+ New Bank",  juce::Colour(0xFF14532D), PixelPalette::ts8Glow,       [this] { promptNewBank(); });
+        setupBtn(newBankBtn,    "+ Bank",      LanternUI::deepTint,    PixelPalette::ts8Glow,       [this] { promptNewBank(); });
         setupBtn(renameBankBtn, "Rename",      juce::Colour(0xFF212B4A), PixelPalette::textPrimary,   [this] { promptRenameBank(); });
         setupBtn(dupBankBtn,    "Duplicate",   juce::Colour(0xFF212B4A), PixelPalette::inputCyan,     [this] { promptDuplicateBank(); });
         setupBtn(delBankBtn,    "Delete",      juce::Colour(0xFF471E29), juce::Colour(0xFFFCA5A5),    [this] { deleteSelectedBank(); });
         setupBtn(expBankBtn,    "Export Bank", juce::Colour(0xFF1E2B48), PixelPalette::textGold,      [this] { exportSelectedBank(); });
+        expBankBtn.setTooltip("Export the entire selected Bank (all its Patches) to a .worshipbank.json file.");
         setupBtn(impBankBtn,    "Import Bank", juce::Colour(0xFF1E2B48), PixelPalette::textGold,      [this] { importBankFile(); });
+        impBankBtn.setTooltip("Import a Bank file (.worshipbank.json) as a new Bank in Library/.");
 
         // Patch actions
         setupBtn(loadPatchBtn,  "LOAD PATCH",  PixelPalette::ts8Emerald, PixelPalette::textDarkInk,   [this] { triggerLoadSelectedPatch(); });
         setupBtn(newBlankBtn,   "+ Blank",     juce::Colour(0xFF1E3A5F), PixelPalette::inputCyan,     [this] { promptNewBlankPatch(); });
         setupBtn(saveOverBtn,   "Save Over",   juce::Colour(0xFF1D4ED8), PixelPalette::textPrimary,   [this] { saveOverSelectedPatch(); });
+        saveOverBtn.setTooltip("Overwrite the selected Patch with the current rig and its 8 Scenes.");
         setupBtn(saveAsBtn,     "Save As...",  juce::Colour(0xFF1D4ED8), PixelPalette::textPrimary,   [this] { promptSaveAsPatch(); });
+        saveAsBtn.setTooltip("Save the current rig as a new Patch copy in the selected Bank.");
         setupBtn(copyPatchBtn,  "Copy",        juce::Colour(0xFF212B4A), PixelPalette::textPrimary,   [this] { copySelectedPatch(); });
         setupBtn(pastePatchBtn, "Paste",       juce::Colour(0xFF212B4A), PixelPalette::textGold,      [this] { pastePatchIntoBank(); });
         setupBtn(renPatchBtn,   "Rename",      juce::Colour(0xFF212B4A), PixelPalette::textPrimary,   [this] { promptRenamePatch(); });
         setupBtn(delPatchBtn,   "Delete",      juce::Colour(0xFF471E29), juce::Colour(0xFFFCA5A5),    [this] { deleteSelectedPatch(); });
-        setupBtn(expPatchBtn,   "Export .json",juce::Colour(0xFF1E2B48), PixelPalette::textGold,      [this] { exportSelectedPatch(); });
-        setupBtn(impPatchBtn,   "Import .json",juce::Colour(0xFF1E2B48), PixelPalette::textGold,      [this] { importPatchFile(); });
+        setupBtn(expPatchBtn,   "Export",      juce::Colour(0xFF1E2B48), PixelPalette::textGold,      [this] { exportSelectedPatch(); });
+        expPatchBtn.setTooltip("Export only the selected Patch (with its 8 Scenes) to a single .json file.");
+        setupBtn(impPatchBtn,   "Import",      juce::Colour(0xFF1E2B48), PixelPalette::textGold,      [this] { importPatchFile(); });
+        impPatchBtn.setTooltip("Import a single Patch .json file into the currently selected Bank.");
 
         statusLabel.setFont(juce::FontOptions(14.0f, juce::Font::bold));
         statusLabel.setColour(juce::Label::textColourId, PixelPalette::inputCyan);
-        statusLabel.setText("Double-click any Patch to load immediately. Banks stored in Library/.", juce::dontSendNotification);
+        statusLabel.setText("Double-click a Patch to load. Banks live in Library/.", juce::dontSendNotification);
         addAndMakeVisible(statusLabel);
 
         refreshLists();
@@ -107,7 +113,7 @@ public:
 
         g.setFont(assets.makeFont(18.0f, true));
         g.setColour(LanternUI::mint);
-        g.drawText("RIG DOS LANTERNA // LIBRARY MANAGER (BANKS -> PATCHES -> 8 SCENES)",
+        g.drawText("RIG DOS LANTERNA // LIBRARY MANAGER",
                    header.reduced(14, 4), juce::Justification::centredLeft, true);
 
         // Column frames & titles
@@ -229,11 +235,11 @@ private:
             if (row < 0 || row >= static_cast<int>(banks.size())) return;
 
             const auto& b = banks[static_cast<size_t>(row)];
-            g.setColour(selected ? juce::Colour(0xFF14532D) : ((row & 1) ? juce::Colour(0xFF0D1B16) : PixelPalette::panelWell));
+            g.setColour(selected ? LanternUI::deepTint : ((row & 1) ? PixelPalette::panelBodyOff : PixelPalette::panelWell));
             g.fillRect(0, 0, w, h);
             if (selected)
             {
-                g.setColour(PixelPalette::inputCyan);
+                g.setColour(LanternUI::mint);
                 g.fillRect(0, 0, 4, h);
             }
 
@@ -269,11 +275,11 @@ private:
             const auto* patch = owner.presetManager.getPatch(owner.selectedBankIdx, row);
             if (patch == nullptr) return;
 
-            g.setColour(selected ? juce::Colour(0xFF163D2E) : ((row & 1) ? juce::Colour(0xFF0D1B16) : PixelPalette::panelWell));
+            g.setColour(selected ? LanternUI::deepTint : ((row & 1) ? PixelPalette::panelBodyOff : PixelPalette::panelWell));
             g.fillRect(0, 0, w, h);
             if (selected)
             {
-                g.setColour(PixelPalette::textGold);
+                g.setColour(LanternUI::mint);
                 g.fillRect(0, 0, 4, h);
             }
 
@@ -294,7 +300,7 @@ private:
                 g.setColour(PixelPalette::bbGold);
                 g.drawRect(badge, 1);
                 g.setFont(owner.assets.makeMonoFont(11.5f, true));
-                g.drawText("DUAL AMP", badge, juce::Justification::centred, false);
+                g.drawFittedText("DUAL AMP", badge.reduced(2, 0), juce::Justification::centred, 1, 0.72f);
             }
         }
         void selectedRowsChanged(int lastRow) override
@@ -391,7 +397,7 @@ private:
         if (selectedBankIdx < 0 || selectedBankIdx >= static_cast<int>(banks.size())) return;
         if (presetManager.isFactoryBank(selectedBankIdx))
         {
-            statusLabel.setText("Factory banks are protected. Use Duplicate to create a custom copy.", juce::dontSendNotification);
+            statusLabel.setText("Factory banks are protected. Use Duplicate instead.", juce::dontSendNotification);
             return;
         }
         juce::Component::SafePointer<LibraryManagerDialog> safe(this);
@@ -519,7 +525,7 @@ private:
 
     void showPatchWriteError()
     {
-        statusLabel.setText("Patch write failed. Check for duplicate names or write restrictions.", juce::dontSendNotification);
+        statusLabel.setText("Patch write failed. Check name or permissions.", juce::dontSendNotification);
     }
 
     void promptNewBlankPatch()
@@ -567,7 +573,7 @@ private:
     {
         presetManager.copyPatchToClipboard(selectedBankIdx, selectedPatchIdx);
         refreshLists();
-        statusLabel.setText("Copied Patch to clipboard — select any Bank and click Paste!", juce::dontSendNotification);
+        statusLabel.setText("Patch copied. Select a Bank and click Paste.", juce::dontSendNotification);
     }
 
     void pastePatchIntoBank()
@@ -599,7 +605,7 @@ private:
             notifyChanged("Deleted Patch.");
         }
         else
-            statusLabel.setText("Could not delete patch. Check the file and permissions.", juce::dontSendNotification);
+            statusLabel.setText("Could not delete patch. Check permissions.", juce::dontSendNotification);
     }
 
     void exportSelectedPatch()
