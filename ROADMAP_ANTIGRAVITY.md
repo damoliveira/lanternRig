@@ -123,6 +123,10 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 
 ## Diário de continuidade
 
+### Perfis por entrada MIDI
+
+O painel Controladoras MIDI aprende CC, PC e notas. Os testes simulam duas portas e a configuração guiada de quatro footswitches. Falta testar a reconexão física, a troca de bancos e o curso da expressão na GT-100 e na MK300. A importação aceita perfis do LanternRig.
+
 ### Shimmer • harmonias na cauda
 
 As vozes recebem apenas o campo tardio do reverb. Após a transposição, quatro linhas com realimentação ortogonal difundem as harmonias. Regen controla a sustentação desse campo e o retorno ao reverb principal. Não há sinal direto da guitarra no pitch. A medição anterior de 28 ms corresponde ao caminho antigo. Agora, com pré-delay zero, o teste a 48 kHz detectou as harmonias por volta de 93 ms. A 44,1 kHz e 64 amostras, o teste de acorde compara o ataque com as vozes desligadas e mede o campo estéreo depois da nota nos dois slots.

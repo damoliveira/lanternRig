@@ -207,6 +207,12 @@ private:
     double sustainedOverloadSec    { 0.0 };
     bool   lastOverloadTripLatched { false };
     bool   isInitialised           { false };
+    void refreshMidiInputs();
+    juce::StringArray attachedInputs;
+    juce::MidiDeviceListConnection inputChanges=juce::MidiDeviceListConnection::make([this]
+    {
+        if(isInitialised) refreshMidiInputs();
+    });
 };
 
 } // namespace worship

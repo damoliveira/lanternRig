@@ -28,6 +28,7 @@
 #include "UI/HexPanel.h"
 #include "UI/GlobalInputPanel.h"
 #include "UI/TextInputFocus.h"
+#include "UI/MidiControllers.h"
 #include "UI/BpmField.h"
 #include <cmath>
 #include <iostream>
@@ -1125,6 +1126,37 @@ void transitions()
         check(PresetManager::fromJsonVar(data,read) && !read.sceneMorph.forwardMs
               && !read.sceneMorph.returnMs && !read.sceneMorph.pedal && read.ambientLevel==1.f,"old presets recall instantly");
         MidiControllerManager midi;
+        {
+            using Port=MidiPortProfile;
+            MidiControllerManager router;
+            auto& one=router.registerPort("usb1","Controller");
+            auto& two=router.registerPort("usb2","Controller");
+            const int cc=Port::key(Port::CC,1,80);
+            check(one.set(0,{cc,MidiTarget::Scene1}) && two.set(0,{cc,MidiTarget::Scene2}),"Profiles independent");
+            check(!one.set(1,{cc,MidiTarget::Scene4}),"Reject duplicate foot");
+            const auto down=juce::MidiMessage::controllerEvent(1,80,127);
+            router.processIncomingMidiMessage(down,live,nullptr,"usb1");
+            check(router.consumePendingSceneRecall()==0,"First controller scene");
+            router.processIncomingMidiMessage(down,live,nullptr,"usb2");
+            check(router.consumePendingSceneRecall()==1,"Second controller same CC");
+            one.learning=0;
+            router.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(1,0,1),live,nullptr,"usb1");
+            router.processIncomingMidiMessage(juce::MidiMessage::programChange(2,3),live,nullptr,"usb1");
+            check(one.learning==Port::key(Port::PC,2,3) && router.consumePendingSceneRecall()==-1,"PC learn skips bank");
+            check(one.set(1,{one.learning.load(),MidiTarget::Scene4}),"Bind program");
+            one.learning=-1;
+            router.processIncomingMidiMessage(juce::MidiMessage::programChange(2,3),live,nullptr,"usb1");
+            check(router.consumePendingSceneRecall()==3,"Mapped program");
+            one.set(6,{Port::key(Port::CC,1,11),MidiTarget::ExpPedal,0,20,100});
+            router.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(1,11,60),live,nullptr,"usb1");
+            check(live.expPedalValue==.5f,"Calibrated expression");
+            one.labels[0]="Intro";
+            Port restored("usb3","New");
+            check(restored.import(juce::JSON::parse(juce::JSON::toString(one.encode())))
+                  && restored.labels[0]=="Intro" && restored.get(6).low==20
+                  && restored.get(1).target==MidiTarget::Scene4,"MIDI profile roundtrip");
+            check(!restored.import(juce::var()) && restored.get(0).event==cc,"Invalid import keeps bindings");
+        }
         check(midi.isGt100("BOSS GT-100") && midi.isGt100("2- GT 100 MIDI")
               && !midi.isGt100("GT-1000") && !midi.isGt100("ASIO4ALL v2"),"GT-100 driver matching");
         midi.setChannelFilter(2);
@@ -2453,6 +2485,46 @@ int main(int argc, char** argv)
                 for (const auto& file : files) compareNam(file);
             }
             else compareNam(path);
+            return 0;
+        }
+        if (argc==3 && juce::String(argv[1])=="preview-midi")
+        {
+            juce::ScopedJuceInitialiser_GUI gui;
+            using namespace worship;
+            const juce::File folder(argv[2]);
+            if(!folder.isDirectory() || folder.getChildFile("midi_controllers.json").exists()) return 2;
+            MidiControllerManager router;
+            router.setMapFile(folder.getChildFile("midi_map.json"));
+            auto& profile=router.registerPort("demo","BOSS GT-100  /  DEMO");
+            RigState rig;
+            MidiControllers panel(router,[](auto){return true;},[](auto){});
+            panel.refresh({"demo"});
+            auto click=[&](juce::String name)
+            {
+                for(auto* child:panel.getChildren())
+                    if(auto* key=dynamic_cast<juce::TextButton*>(child);key && key->getButtonText()==name && key->isEnabled())
+                    { key->onClick();return; }
+                throw std::runtime_error("missing MIDI button");
+            };
+            click("GUIADO");
+            for(int i=0;i<4;++i)
+            {
+                router.processIncomingMidiMessage(juce::MidiMessage::programChange(1,i),rig,nullptr,"demo");
+                if(i%2) panel.refreshMessages();
+                click("SALVAR >");
+                check(profile.get(i).target==MidiTarget(int(MidiTarget::Scene1)+i),"Guided MIDI learning");
+            }
+            click("CANCELAR");
+            click("FOOT 1");
+            router.processIncomingMidiMessage(juce::MidiMessage::programChange(1,0),rig,nullptr,"demo");
+            panel.refreshMessages();
+            check(router.consumePendingSceneRecall()==0,"Guided scene action");
+            MidiControllerManager restored;
+            restored.setMapFile(router.getMapFile());
+            restored.loadProfiles();
+            check(restored.findPort("demo") && restored.findPort("demo")->get(3).target==MidiTarget::Scene4,"Profile disk reload");
+            auto stream=folder.getChildFile("midi.png").createOutputStream();
+            if(!stream || !juce::PNGImageFormat().writeImageToStream(panel.createComponentSnapshot(panel.getLocalBounds()),*stream)) return 1;
             return 0;
         }
         if (argc==2 && juce::String(argv[1])=="text-focus")

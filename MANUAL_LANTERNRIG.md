@@ -314,7 +314,7 @@ O ganho acompanha o estado do bloco e atua na saída conjunta da guitarra, inclu
 Use MIDI Learn para associar um controle físico a um alvo. A matriz permite que uma única ação mova vários parâmetros do preset.
 
 ### Aprenda um comando
-Conecte a controladora, abra MIDI / + e ative MIDI Learn. Clique em um controle destacado e mova o pedal ou pressione o botão MIDI. Saia com Esc. Em Editor de Mapa MIDI CC, confira o número do CC e o canal.
+Abra MIDI / + → Controladoras MIDI, escolha a entrada e clique em GUIADO. Pressione o footswitch indicado, escolha o destino e clique em SALVAR. Para expressão, percorra todo o curso do pedal. Use LEARN para editar um controle por vez. O perfil fica salvo por entrada.
 
 ### Programe o acionamento
 Use um toque, toque duplo ou pressão longa quando a função permitir. Para escolher bancos e presets, confira Bank Select por CC 0 e CC 32 e a mensagem Program Change. Teste a primeira posição, pois controladoras podem exibir a numeração começando em 1.
@@ -354,7 +354,7 @@ Observe CPU e o estado da proteção. Experimente Balanced em vez de Ultra e aum
 Confira o canal de entrada, a saída, Master, mute do afinador e os medidores. Se houver sinal, teste um único amp e gabinete. Desligue o monitoramento direto. Se o problema surgir em paralelo, centralize as vias, compare em mono e revise a polaridade.
 
 ### Copie a pasta completa
-Feche o aplicativo. Guarde Library, Presets, BlockFavorites, Models e IRs junto dos arquivos de configuração. Inclua global_settings.json, midi_map.json, last_session.json e worshiprig_audio.xml quando existirem. Copie também capturas e IRs usados fora dessas pastas.
+Feche o aplicativo. Guarde Library, Presets, BlockFavorites, Models e IRs junto dos arquivos de configuração. Inclua global_settings.json, midi_map.json, midi_controllers.json, last_session.json e worshiprig_audio.xml quando existirem. Copie também capturas e IRs usados fora dessas pastas.
 
 ### Restaure com conferência
 Abra a cópia em uma pasta gravável. Selecione a interface do computador de destino, confira o canal e teste um preset com NAM e IR. Se faltar um arquivo, carregue o original e salve a referência atualizada. Verifique também os favoritos que usam esse arquivo.

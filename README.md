@@ -35,6 +35,20 @@ Cada cadeia nova tem **16 vagas no total**, contando os dois ramos de cada divis
 
 **Para sincronizar**, digite de 40 a 240 no campo BPM ou marque o tempo com a barra de espaço. Ative **BPM GLOBAL** nos delays e modulações que devem seguir o andamento. Desmarque para voltar ao tempo livre. O Dual Stereo aceita duas figuras independentes.
 
+## Controladoras MIDI
+
+Em **MIDI / + → Controladoras MIDI**, escolha a entrada da pedaleira. O LanternRig guarda um perfil por porta MIDI. Duas pedaleiras podem enviar o mesmo CC e acionar cenas diferentes.
+
+![Painel de controladoras com quatro footswitches simulados](Assets/midi_controllers.png)
+
+1. Clique em **GUIADO** e pressione o botão físico correspondente a **FOOT 1**.
+2. Escolha o destino e clique em **SALVAR** para avançar. Use **PULAR** para deixar um controle como está.
+3. Para um pedal de expressão, percorra todo o curso antes de salvar. Para mudar só um botão, selecione-o e use **LEARN**.
+
+O painel aprende CC, Program Change e notas. Configure CC 0 e 32 manualmente, pois a captura ignora mensagens de seleção de banco. Se nada aparecer, confira a entrada MIDI ativa e o filtro de canal.
+
+Por padrão, comandos sem vínculo seguem o mapa global. Marque **Somente perfil** para ignorá-los. Você pode reutilizar destinos do mapa global e exportar ou importar perfis do LanternRig. O aprendizado usa as mensagens transmitidas pela pedaleira e não lê os Assigns internos do fabricante.
+
 ## Global Input Trim
 
 Clique em **TRIM** na barra principal, ao lado de **CALL**. Ajuste de −24 a +12 dB ou clique em **AUTO** e toque seus acordes mais fortes por seis segundos. **APLICAR** aceita a sugestão para um pico de −12 dBFS, dentro dos limites do controle. Se RAW saturar, reduza o ganho na interface e repita. **0 dB** remove a compensação da interface ativa.

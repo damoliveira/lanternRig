@@ -108,6 +108,45 @@ struct MidiMappingEntry
     bool            instantTap      { false };            // Fire Single Tap immediately even when Double-Tap is bound
 };
 
+// A port lives until MIDI callbacks have been detached. Only the message
+// thread edits names/files. Each binding is published in one atomic store.
+struct MidiPortProfile
+{
+    static constexpr int count=10;
+    enum Kind { CC=1, PC, Note };
+    enum Mode { Toggle, Switch, Pulse };
+    struct Binding
+    {
+        int event=0;
+        MidiTarget target=MidiTarget::None;
+        int mode=Toggle,low=0,high=127;
+    };
+    static int key(int kind,int channel,int number) noexcept { return (kind<<12)|((channel-1)<<7)|number; }
+    static int kind(int event) noexcept {return event>>12;}
+    static int channel(int event) noexcept {return 1+((event>>7)&15);}
+    static int number(int event) noexcept {return event&127;}
+    static juce::String describe(int event);
+    static const char* defaultName(int row);
+    explicit MidiPortProfile(juce::String identifier,juce::String label);
+    Binding get(int row) const noexcept;
+    bool set(int row,Binding binding);
+    int find(int event) const noexcept;
+    juce::var encode() const;
+    bool import(const juce::var& data);
+    const juce::String id;
+    juce::String name;
+    std::array<juce::String,count> labels;
+    std::array<std::atomic<uint64_t>,count> bindings{};
+    std::array<std::atomic<int>,count> values{},hits{};
+    // -1 normal routing, 0 listening, positive = captured event pending confirmation.
+    std::atomic<int> learning{-1},lastEvent{0},lastValue{0},sequence{0};
+    std::atomic<int> minSeen{127},maxSeen{0};
+    std::atomic<bool> exclusive{false};
+    std::array<int,16> banks{};
+    std::array<uint8_t,16*128> previous{};
+    MidiPortProfile* next=nullptr;
+};
+
 /**
  * Phase 10 Lock-Free Gig-Ready MIDI Protocol Engine:
  * - Bank Select (CC 0 / CC 32) + Program Change (PC 0..127) -> Instant Bank + Patch recall
@@ -185,7 +224,16 @@ public:
     // -------------------------------------------------------------------------
     void processIncomingMidiMessage(const juce::MidiMessage& message,
                                     RigState& state,
-                                    AssignManager* assignManager = nullptr) noexcept;
+                                    AssignManager* assignManager = nullptr,
+                                    const juce::String& identifier = {}) noexcept;
+    MidiPortProfile& registerPort(const juce::String& id,const juce::String& name);
+    MidiPortProfile* findPort(const juce::String& id) const noexcept;
+    template<typename F> void forEachPort(F callback) const
+    {
+        for(const auto& port:devices) callback(*port);
+    }
+    bool saveProfiles() const;
+    void loadProfiles();
 
     // -------------------------------------------------------------------------
     // UI Message-Thread Gesture State Machine & Polling (called from 40-50 Hz UI timer)
@@ -218,6 +266,9 @@ public:
     static MidiTarget   targetFromKey(const juce::String& key);
 
 private:
+    std::vector<std::unique_ptr<MidiPortProfile>> devices;
+    std::atomic<MidiPortProfile*> firstPort{nullptr};
+    bool routePort(MidiPortProfile& port,const juce::MidiMessage&,RigState&,AssignManager*) noexcept;
     struct MidiEdgeEvent
     {
         uint8_t cc      { 0 };

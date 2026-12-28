@@ -11,6 +11,7 @@
 #include "UI/GlobalInputPanel.h"
 #include "UI/TextInputFocus.h"
 #include "UI/MidiMapDialog.h"
+#include "UI/MidiControllers.h"
 #include "UI/PhoneRemoteDialog.h"
 #include "UI/StudioSuiteDialog.h"
 #include "UI/SystemTelemetryDialog.h"
@@ -25,6 +26,30 @@
 
 namespace worship
 {
+class ControllerWindowContent final : public MidiControllers
+{
+    AudioEngine& engine;
+    juce::MidiDeviceListConnection changes;
+    void updatePorts()
+    {
+        juce::StringArray attached;
+        for(const auto& input:juce::MidiInput::getAvailableDevices())
+        {
+            engine.getMidiController().registerPort(input.identifier,input.name);
+            attached.add(input.identifier);
+        }
+        refresh(attached);
+    }
+public:
+    explicit ControllerWindowContent(AudioEngine& e)
+        : MidiControllers(e.getMidiController(),
+            [&e](const juce::String& id){return e.getDeviceManager().isMidiInputDeviceEnabled(id);},
+            [&e](const juce::String& id){e.getDeviceManager().setMidiInputDeviceEnabled(id,true);}), engine(e)
+    {
+        updatePorts();
+        changes=juce::MidiDeviceListConnection::make([this]{updatePorts();});
+    }
+};
 
 namespace
 {
@@ -1023,6 +1048,7 @@ MainComponent::MainComponent()
 
         juce::PopupMenu m;
         m.addSectionHeader("MIDI & Controle Remoto");
+        m.addItem(18,"Controladoras MIDI...");
         m.addItem(1, learnOn ? "Desativar MIDI Learn" : "Ativar MIDI Learn (Clique em qualquer knob)", true, learnOn);
         m.addItem(2, "Editor de Mapa MIDI CC...");
         m.addItem(17,"Assign do preset (MIDI CC / CTRL)...");
@@ -1053,13 +1079,22 @@ MainComponent::MainComponent()
         m.addItem(6, "Gerenciador de Bancos & Patches (LIB)...");
         m.addSeparator();
         m.addSectionHeader("Visual & Tema");
-        m.addItem(17, juce::String::fromUTF8("Tropa & Visual (9 Tropas & \xC3\x8D" "cone)..."));
+        m.addItem(19, juce::String::fromUTF8("Tropa & Visual (9 Tropas & \xC3\x8D" "cone)..."));
 
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&stageMenuButton),
             [this](int chosen)
             {
                 if (chosen >= PatchHistory::undo && chosen <= PatchHistory::restore) performHistory(chosen);
-                else if (chosen == 17) openCorpsSelectorDialog();
+                else if (chosen == 19) openCorpsSelectorDialog();
+                else if (chosen == 18)
+                {
+                    juce::DialogWindow::LaunchOptions opts;
+                    opts.content.setOwned(new ControllerWindowContent(audioEngine));
+                    opts.dialogTitle="LanternRig | MIDI";
+                    opts.componentToCentreAround=this;
+                    opts.useNativeTitleBar=false;
+                    opts.launchAsync();
+                }
                 else if (chosen==16)
                 {
                     auto panel=std::make_unique<AmbientPanel>();

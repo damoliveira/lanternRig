@@ -198,6 +198,7 @@ void AudioEngine::initialiseAudio()
     ensureWorkspaceFolders();
     midiController.setMapFile(getMidiMapFile());
     midiController.loadFromDisk();
+    midiController.loadProfiles();
     state.whammyMidiCc.store(midiController.getCcForTarget(MidiTarget::WhammyTreadle), std::memory_order_relaxed);
 
     globalOutputEq.setSettingsFile(getGlobalSettingsFile());
@@ -240,8 +241,8 @@ void AudioEngine::initialiseAudio()
     }
 
     // Auto-enable available MIDI inputs so hardware expression pedals work out of the box
-    for (const auto& midiInfo : juce::MidiInput::getAvailableDevices())
-        deviceManager.setMidiInputDeviceEnabled(midiInfo.identifier, true);
+    attachedInputs.clear();
+    refreshMidiInputs();
 
     deviceManager.addMidiInputDeviceCallback({}, this);
     deviceManager.addAudioCallback(this);
@@ -396,9 +397,36 @@ void AudioEngine::setCallTargetDeviceName(const juce::String& deviceName)
     }
 }
 
-void AudioEngine::handleIncomingMidiMessage(juce::MidiInput* /*source*/, const juce::MidiMessage& message)
+void AudioEngine::refreshMidiInputs()
 {
-    midiController.processIncomingMidiMessage(message, state, &assignManager);
+    juce::StringArray current;
+    for(const auto& input:juce::MidiInput::getAvailableDevices())
+    {
+        current.add(input.identifier);
+        auto& profile=midiController.registerPort(input.identifier,input.name);
+        if(!attachedInputs.contains(input.identifier))
+        {
+            for(auto& v:profile.values) v=0;
+            deviceManager.setMidiInputDeviceEnabled(input.identifier,true);
+        }
+    }
+    for(const auto& old:attachedInputs)
+        if(!current.contains(old))
+        {
+            deviceManager.setMidiInputDeviceEnabled(old,false);
+            if(auto* profile=midiController.findPort(old))
+            {
+                profile->learning=-1;
+                profile->previous.fill(0);
+                profile->banks.fill(-1);
+            }
+        }
+    attachedInputs=current;
+}
+
+void AudioEngine::handleIncomingMidiMessage(juce::MidiInput* source, const juce::MidiMessage& message)
+{
+    midiController.processIncomingMidiMessage(message,state,&assignManager,source ? source->getIdentifier() : juce::String{});
 }
 
 void AudioEngine::saveAudioSettings() const

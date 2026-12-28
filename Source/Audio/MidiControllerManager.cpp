@@ -4,6 +4,189 @@
 
 namespace worship
 {
+const char* MidiPortProfile::defaultName(int row)
+{
+    static constexpr const char* names[]{"FOOT 1","FOOT 2","FOOT 3","FOOT 4","CTRL 1","CTRL 2","EXP 1","EXP 2","BANK -","BANK +"};
+    return names[row];
+}
+
+MidiPortProfile::MidiPortProfile(juce::String identifier,juce::String label)
+    :id(std::move(identifier)),name(std::move(label))
+{
+    banks.fill(-1);
+    for(int i=0;i<count;++i) { labels[i]=defaultName(i); set(i,{}); hits[i]=0; }
+}
+
+juce::String MidiPortProfile::describe(int event)
+{
+    if(!event) return "-";
+    return juce::String(kind(event)==CC?"CC ":kind(event)==PC?"PC ":"NOTE ")+juce::String(number(event))
+        +"   CH "+juce::String(channel(event));
+}
+
+MidiPortProfile::Binding MidiPortProfile::get(int row) const noexcept
+{
+    const auto v=bindings[row].load();
+    return {int(v&65535),MidiTarget((v>>16)&255),int((v>>24)&255),int((v>>32)&255),int((v>>40)&255)};
+}
+
+int MidiPortProfile::find(int event) const noexcept
+{
+    if(event) for(int i=0;i<count;++i) if(get(i).event==event) return i;
+    return -1;
+}
+
+bool MidiPortProfile::set(int row,Binding b)
+{
+    if(row<0 || row>=count || b.low<0 || b.high>127 || b.low>=b.high || b.mode<0 || b.mode>Pulse
+       || int(b.target)<0 || b.target>=MidiTarget::Count) return false;
+    if(b.event)
+    {
+        const int k=kind(b.event), other=find(b.event);
+        if(k<CC || k>Note || b.event!=key(k,channel(b.event),number(b.event))
+           || (other>=0 && other!=row) || (k==PC && b.target!=MidiTarget::None && !MidiControllerManager::isButtonTarget(b.target)))
+            return false;
+    }
+    values[row]=0;
+    bindings[row].store(uint64_t(b.event)|(uint64_t(b.target)<<16)|(uint64_t(b.mode)<<24)
+                        |(uint64_t(b.low)<<32)|(uint64_t(b.high)<<40));
+    return true;
+}
+
+juce::var MidiPortProfile::encode() const
+{
+    auto* obj=new juce::DynamicObject();
+    obj->setProperty("version",1);
+    obj->setProperty("id",id);
+    obj->setProperty("name",name);
+    obj->setProperty("exclusive",exclusive.load());
+    juce::Array<juce::var> list;
+    for(int i=0;i<count;++i)
+    {
+        auto* item=new juce::DynamicObject();
+        const auto b=get(i);
+        item->setProperty("label",labels[i]);
+        item->setProperty("event",b.event);
+        item->setProperty("target",MidiControllerManager::getTargetKey(b.target));
+        item->setProperty("mode",b.mode);
+        item->setProperty("low",b.low);
+        item->setProperty("high",b.high);
+        list.add(juce::var(item));
+    }
+    obj->setProperty("controls",list);
+    return juce::var(obj);
+}
+
+bool MidiPortProfile::import(const juce::var& data)
+{
+    const auto rows=data.getProperty("controls",juce::var());
+    if(int(data.getProperty("version",0))!=1 || !rows.isArray() || rows.size()!=count) return false;
+    MidiPortProfile temp(id,name);
+    for(int i=0;i<count;++i)
+    {
+        const auto& item=rows[i];
+        const auto target=item.getProperty("target","").toString();
+        const auto t=MidiControllerManager::targetFromKey(target);
+        if(target!=MidiControllerManager::getTargetKey(t)) return false;
+        temp.labels[i]=item.getProperty("label","").toString().trim().substring(0,18);
+        if(temp.labels[i].isEmpty() || !temp.set(i,{int(item.getProperty("event",-1)),t,
+            int(item.getProperty("mode",-1)),int(item.getProperty("low",-1)),int(item.getProperty("high",-1))})) return false;
+    }
+    labels=temp.labels;
+    exclusive=bool(data.getProperty("exclusive",false));
+    for(int i=0;i<count;++i) {values[i]=0; bindings[i]=temp.bindings[i].load();}
+    return true;
+}
+
+MidiPortProfile* MidiControllerManager::findPort(const juce::String& id) const noexcept
+{
+    for(auto* p=firstPort.load();p;p=p->next) if(p->id==id) return p;
+    return nullptr;
+}
+
+MidiPortProfile& MidiControllerManager::registerPort(const juce::String& id,const juce::String& name)
+{
+    if(auto* p=findPort(id)) {p->name=name;return *p;}
+    auto& p=*devices.emplace_back(std::make_unique<MidiPortProfile>(id,name));
+    p.next=firstPort.load();
+    firstPort.store(&p);
+    return p;
+}
+
+bool MidiControllerManager::saveProfiles() const
+{
+    if(mapFile==juce::File{}) return false;
+    juce::Array<juce::var> list;
+    for(const auto& port:devices) list.add(port->encode());
+    return mapFile.getSiblingFile("midi_controllers.json").replaceWithText(juce::JSON::toString(juce::var(list)));
+}
+
+void MidiControllerManager::loadProfiles()
+{
+    if(mapFile==juce::File{} || !devices.empty()) return;
+    const auto data=juce::JSON::parse(mapFile.getSiblingFile("midi_controllers.json"));
+    if(auto* list=data.getArray())
+        for(const auto& item:*list)
+        {
+            const auto id=item.getProperty("id","").toString();
+            if(id.isNotEmpty()) registerPort(id,item.getProperty("name",id).toString()).import(item);
+        }
+}
+
+bool MidiControllerManager::routePort(MidiPortProfile& port,const juce::MidiMessage& msg,
+                                      RigState& state,AssignManager* assign) noexcept
+{
+    using P=MidiPortProfile;
+    const int k=msg.isController()?P::CC:msg.isProgramChange()?P::PC:msg.isNoteOnOrOff()?P::Note:0;
+    if(!k) return false;
+    const int number=k==P::CC?msg.getControllerNumber():k==P::PC?msg.getProgramChangeNumber():msg.getNoteNumber();
+    const int event=P::key(k,msg.getChannel(),number);
+    const int value=k==P::CC?msg.getControllerValue():k==P::PC?127:msg.isNoteOn()?int(msg.getVelocity()):0;
+    port.lastEvent=event;
+    port.lastValue=value;
+    ++port.sequence;
+    if(k==P::PC && port.learning.load()>=0) port.banks[msg.getChannel()-1]=-1;
+    int capture=port.learning.load();
+    if(capture>=0)
+    {
+        // Ignore bank prefixes and note releases while waiting for the switch.
+        if(capture==0 && !(k==P::CC && (number==0 || number==32)) && !(k==P::Note && !value))
+        {
+            port.learning.compare_exchange_strong(capture,event);
+            capture=port.learning.load();
+        }
+        if(capture==event)
+        {
+            port.minSeen=std::min(port.minSeen.load(),value);
+            port.maxSeen=std::max(port.maxSeen.load(),value);
+        }
+        return true;
+    }
+    const int row=port.find(event);
+    if(row<0) return port.exclusive.load();
+    const auto b=port.get(row);
+    if(b.event!=event) return true;
+    if(k==P::PC) port.banks[msg.getChannel()-1]=-1;
+    const int prev=port.values[row].exchange(value);
+    ++port.hits[row];
+    if(b.target==MidiTarget::None) return true;
+    if(isButtonTarget(b.target))
+    {
+        const int edge=k==P::Note?1:64;
+        const bool high=value>=edge;
+        applyButtonTarget(b.target,high,high && (k==P::PC || b.mode==P::Pulse || prev<edge),
+                          k!=P::PC && b.mode==P::Switch?MidiTriggerMode::Switch:MidiTriggerMode::Toggle,state);
+    }
+    else
+    {
+        const float norm=std::clamp(float(value-b.low)/float(b.high-b.low),0.f,1.f);
+        applyContinuousTarget(b.target,norm,state);
+        if(assign && b.target==MidiTarget::ExpPedal
+           && assign->processMidiCcLockFree(number,juce::roundToInt(norm*127),msg.getChannel(),true,state))
+            uiSyncDirty=true;
+    }
+    return true;
+}
 
 MidiControllerManager::MidiControllerManager()
 {
@@ -296,7 +479,8 @@ void MidiControllerManager::pushGestureEdgeLockFree(uint8_t cc, bool pressed, do
 // =============================================================================
 void MidiControllerManager::processIncomingMidiMessage(const juce::MidiMessage& message,
                                                        RigState& state,
-                                                       AssignManager* assignManager) noexcept
+                                                       AssignManager* assignManager,
+                                                       const juce::String& identifier) noexcept
 {
     if (message.isController())
         monitorCc.store((message.getChannel()<<16) | (message.getControllerNumber()<<8) | message.getControllerValue());
@@ -306,12 +490,19 @@ void MidiControllerManager::processIncomingMidiMessage(const juce::MidiMessage& 
     if (filterCh > 0 && message.getChannel() != filterCh)
         return;
 
+    auto* port=identifier.isEmpty()?nullptr:findPort(identifier);
+    const bool globalCcCapture = message.isController()
+        && (rawCcLearnArmed.load() || armedTarget.load() || state.whammyMidiLearn.load());
+    if(port && (port->learning.load() >= 0 || !globalCcCapture)
+       && routePort(*port,message,state,assignManager)) return;
+
     // 1. MIDI Program Change (PC 0..127) + optional preceding Bank Select (CC 0 / CC 32)
     if (message.isProgramChange())
     {
         const int pc   = std::clamp(message.getProgramChangeNumber(), 0, 127);
-        const int bank = midiHasBankSelected ? std::clamp(midiBankSelected, 0, 127) : -1;
-        midiHasBankSelected = false;
+        const int bank = port ? std::exchange(port->banks[message.getChannel()-1],-1)
+                              : midiHasBankSelected ? std::clamp(midiBankSelected, 0, 127) : -1;
+        if(!port) midiHasBankSelected = false;
         if (pcScenes())
         {
             pendingSceneRecall.store(pc%8,std::memory_order_release);
@@ -381,8 +572,8 @@ void MidiControllerManager::processIncomingMidiMessage(const juce::MidiMessage& 
     }
 
     // 2c. Normal CC Dispatch
-    const uint8_t prevVal = prevCcValues[static_cast<size_t>(ccNum)];
-    prevCcValues[static_cast<size_t>(ccNum)] = static_cast<uint8_t>(ccVal);
+    auto& previous=port ? port->previous[(message.getChannel()-1)*128+ccNum] : prevCcValues[static_cast<size_t>(ccNum)];
+    const uint8_t prevVal=std::exchange(previous,static_cast<uint8_t>(ccVal));
 
     const auto cfg = unpackSlot(ccNum, ccSlots[static_cast<size_t>(ccNum)].load(std::memory_order_acquire));
 
@@ -391,8 +582,8 @@ void MidiControllerManager::processIncomingMidiMessage(const juce::MidiMessage& 
     {
         if (ccNum == 0 || ccNum == 32)
         {
-            midiBankSelected    = ccVal;
-            midiHasBankSelected = true;
+            if(port) port->banks[message.getChannel()-1]=ccVal;
+            else { midiBankSelected=ccVal; midiHasBankSelected=true; }
         }
     }
 
