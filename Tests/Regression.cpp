@@ -1474,10 +1474,53 @@ double shimmerOnset(int capacity,int chunk,int preMs,bool second)
 
 void shimmerVoices()
 {
+    // Short guitar-like excitation at the M-VAVE rate. Compare with the
+    // unpitched space: harmonies must be absent on attack but survive note-off.
+    for(bool secondSlot:{false,true})
+    {
+        RigState s;
+        (secondSlot?s.reverb2Mode:s.reverbMode)=int(ReverbMode::Shimmer);
+        (secondSlot?s.reverb2Enabled:s.reverbEnabled)=true;
+        (secondSlot?s.reverb2PreDelayMs:s.reverbPreDelayMs)=0;
+        (secondSlot?s.reverb2Mix:s.reverbMix)=.34f;
+        auto& amount=secondSlot?s.reverb2Shimmer:s.reverbShimmer;
+        StereoReverb wet(secondSlot),plain(secondSlot);
+        wet.prepare(44100,4096);
+        plain.prepare(44100,4096);
+        double attack=0,tail=0,base=0,side=0;
+        for(int pos=-16384;pos<66150;pos+=64)
+        {
+            float l[64],r[64],refL[64],refR[64];
+            for(int i=0;i<64;++i)
+            {
+                const double t=(pos+i)/44100.;
+                const auto phase=juce::MathConstants<double>::twoPi*t;
+                l[i]=r[i]=refL[i]=refR[i]=t>=0 && t<.25
+                    ? float(.12*std::exp(-12*t)*(std::sin(phase*110)+std::sin(phase*164.81)+std::sin(phase*277.18))) : 0.f;
+            }
+            amount=0;
+            plain.processStereo(refL,refR,64,s);
+            amount=1;
+            wet.processStereo(l,r,64,s);
+            for(int i=0;i<64;++i)
+            {
+                const double a=l[i]-refL[i],b=r[i]-refR[i];
+                if(pos+i>=0 && pos+i<2205) attack+=a*a+b*b;
+                if(pos+i>15435)
+                {
+                    tail+=a*a+b*b;
+                    base+=refL[i]*refL[i]+refR[i]*refR[i];
+                    side+=(a-b)*(a-b);
+                }
+            }
+        }
+        std::cout<<"Shimmer chord attack delta "<<attack<<" late pitch "<<tail<<" late base "<<base<<" stereo "<<side<<std::endl;
+        check(attack<1.e-10 && tail>.001*base && base>0 && side>.01*tail,"Shimmer harmonies confined to stereo tail");
+    }
     const double onset=shimmerOnset(4096,64,0,false);
     const double small=shimmerOnset(240,240,0,false);
     const double second=shimmerOnset(4096,1024,25,true);
-    check(onset<35 && std::abs(onset-small)<1,"Shimmer onset independent of block capacity");
+    check(onset>50 && onset<170 && std::abs(onset-small)<1,"Shimmer follows late field independently of block capacity");
     check(std::abs(second-onset-25)<1,"Shimmer respects secondary pre-delay");
     RigState state;
     state.shimmer.set({ 12, 19, 0.32f, 0.65f, 0.75f });
@@ -1525,6 +1568,7 @@ void shimmerVoices()
                 }
             }
         }
+        std::cout<<"Shimmer voice "<<voice<<" target "<<std::hypot(real[voice],imag[voice])<<" other "<<std::hypot(real[1-voice],imag[1-voice])<<std::endl;
         check(std::hypot(real[voice], imag[voice]) > 10 * std::hypot(real[1 - voice], imag[1 - voice]) + 1,
               "Shimmer voice isolation");
     }

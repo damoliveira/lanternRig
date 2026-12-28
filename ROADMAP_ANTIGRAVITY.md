@@ -123,6 +123,10 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 
 ## Diário de continuidade
 
+### Shimmer • harmonias na cauda
+
+As vozes recebem apenas o campo tardio do reverb. Após a transposição, quatro linhas com realimentação ortogonal difundem as harmonias. Regen controla a sustentação desse campo e o retorno ao reverb principal. Não há sinal direto da guitarra no pitch. A medição anterior de 28 ms corresponde ao caminho antigo. Agora, com pré-delay zero, o teste a 48 kHz detectou as harmonias por volta de 93 ms. A 44,1 kHz e 64 amostras, o teste de acorde compara o ataque com as vozes desligadas e mede o campo estéreo depois da nota nos dois slots.
+
 ### Shimmer • entrada das vozes
 
 O Shimmer dedicado processa as duas vozes em lotes internos de 1 ms, preservando a janela de análise de 32 ms. A fila anterior aguardava a capacidade máxima do bloco. O teste shimmerOnset usa uma senoide a 220 Hz, subtrai o retorno sem vozes e mede a primeira diferença acima de 0,003 a 48 kHz. Com capacidade de 4096 e blocos de 64, o início passou de 108,7 para 28,0 ms com pré-delay zero. No segundo slot, pré-delay de 25 ms levou a 53,0 ms. Esses valores não incluem latência da interface. Validar o timbre com acordes e comparar Colour, Balance e Regen com o mesmo preset.

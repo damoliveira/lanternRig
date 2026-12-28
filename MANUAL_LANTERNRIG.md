@@ -184,7 +184,7 @@ Plate cria uma cauda densa que ajuda o solo a permanecer presente. Hall sugere u
 Cloud funciona como uma camada contínua atrás da guitarra. Suba a modulação aos poucos e corte o excesso de graves. Supernova produz uma ambiência ampla. Comece com Mix baixo e aumente até a cauda preencher a pausa entre duas frases.
 
 ### Shimmer e Codex
-Em Shimmer, combine Pitch A e B, equilibre as vozes com Balance e regule Regen e Colour. Experimente +12 e +19 semitons. Em Codex, trabalhe Bloom, Width e Drift para ajustar crescimento, largura e movimento. Fifth e Sub reforçam intervalos e Low Cut limpa os graves.
+No Shimmer, as vozes nascem da cauda. Comece com Pitch A em +12 e A/B Blend baixo. Suba Regen para prolongar as harmonias e reduza Bright para suavizar os agudos. No Codex, use Bloom, Width e Drift para ajustar crescimento, largura e movimento.
 
 > Para comparar Cloud e Codex, use uma cena por modelo com o mesmo acorde e volumes próximos. Julgue tanto o ataque quanto os segundos de silêncio depois da última nota.
 

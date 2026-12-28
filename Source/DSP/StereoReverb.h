@@ -259,6 +259,7 @@ private:
     std::array<ModAllpassLine, kNumDiffusers> cloudLeft, cloudRight;
     // Independent moving returns, outside the recirculating network.
     std::array<ModAllpassLine, 4> cloudReturn, shimmerReturn;
+    std::array<FdnLine,4> shimmerField;
 
     // 4-stage stereo input diffusers + 8-channel pitch-locked Walsh-Hadamard FDN tank
     std::array<AllpassLine, kNumDiffusers> diffL;

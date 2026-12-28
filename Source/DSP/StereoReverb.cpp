@@ -136,6 +136,13 @@ void StereoReverb::prepare(double sampleRate, int maxBlockSize)
     };
     prepareReturn(cloudReturn, 1.35f);
     prepareReturn(shimmerReturn, .46f);
+    constexpr float fieldLengths[]{353,557,809,1051};
+    for(size_t k=0;k<shimmerField.size();++k)
+    {
+        auto& line=shimmerField[k];
+        line.baseDelaySamples=fieldLengths[k]*float(srScale);
+        line.allocate(int(std::ceil(line.baseDelaySamples)));
+    }
     const int maxDiffL[kNumDiffusers] = { 211, 353, 563, 887 };
     const int maxDiffR[kNumDiffusers] = { 229, 379, 599, 929 };
     for (int d = 0; d < kNumDiffusers; ++d)
@@ -408,6 +415,7 @@ void StereoReverb::reset() noexcept
     std::fill(shimmerVoiceB.begin(), shimmerVoiceB.end(), 0.f);
     shimmerCursor = 0;
     for (auto& line : shimmerReturn) line.clear();
+    for (auto& line : shimmerField) line.clear();
     for (auto& line : cloudReturn) line.clear();
     std::fill(shimmerOutBuf.begin(), shimmerOutBuf.end(), 0.0f);
     shimmerStretch.reset();
@@ -724,6 +732,7 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             shimmerCursor = 0;
             shimmerInputLpf.reset();
             for (auto& line : shimmerReturn) line.clear();
+            for (auto& line : shimmerField) line.clear();
             shimmerHpf.reset();
             shimmerLpf.reset();
             juce::FloatVectorOperations::clear(shimmerOutBuf.data(), shimmerQuantum);
@@ -889,6 +898,7 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             diffInR = diffR[3].process(diffInR, diffG, modeXf);
 
             float haloL = 0.f, haloR = 0.f;
+            const float regen=runShimmer ? shimmerRegen.getNextValue() : 0.f;
             if (runShimmer)
             {
                 const auto pos=size_t(shimmerCursor);
@@ -898,14 +908,30 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
                 // Leave quiet harmonies linear, soften only the loudest peaks.
                 const float excess=std::max(0.f,std::abs(sh)-.5f);
                 const float pitchedSample=(sh-std::copysign(excess*excess/(.5f+excess),sh))*shimAmt;
-                const float leftTap = shimmerReturn[0].process(pitchedSample, .47f, modVal);
-                const float rightTap = shimmerReturn[1].process(pitchedSample, .47f, modVal);
-                haloL = .88f * pitchedSample + .48f * shimmerReturn[2].process(leftTap, .41f, modVal);
-                haloR = .88f * pitchedSample + .48f * shimmerReturn[3].process(rightTap, .41f, modVal);
+                // Only delayed pickups reach the mix. Scatter both voices through
+                // a short stereo field with an orthogonal feedback matrix.
+                const float leftTap = shimmerReturn[0].process(pitchedSample, .59f, modVal);
+                const float rightTap = shimmerReturn[1].process(pitchedSample, .59f, modVal);
+                const float seedL=shimmerReturn[2].process(leftTap,.54f,modVal);
+                const float seedR=shimmerReturn[3].process(rightTap,.54f,modVal);
+                float taps[4],sum=0;
+                for(size_t k=0;k<4;++k)
+                {
+                    auto& line=shimmerField[k];
+                    const float sample=line.readFrac(line.baseDelaySamples);
+                    line.dampState=flushDenormal(.76f*sample+.24f*line.dampState);
+                    taps[k]=line.dampState;
+                    sum+=taps[k];
+                }
+                haloL=.82f*(taps[0]+taps[2]);
+                haloR=.82f*(taps[1]-taps[3]);
+                const float seeds[]{seedL,seedR,-seedR,seedL};
+                for(size_t k=0;k<4;++k)
+                    shimmerField[k].write(.56f*seeds[k]+(.52f+.19f*regen)*(taps[k]-.5f*sum));
             }
             // Reserve loop headroom at long decays, including both voices at unison.
             // The audible pitch return stays independent of this feedback limit.
-            const float haloSend = std::min(.34f, 2.6f * (1.f - fbVal)) * (1.f - frzBlend);
+            const float haloSend = regen * std::min(.22f, 1.3f * (1.f - fbVal)) * (1.f - frzBlend);
             const float feedL = diffInL + haloSend * haloL;
             const float feedR = diffInR + haloSend * haloR;
 
@@ -943,13 +969,11 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
 
             if (runShimmer)
             {
-                const float regen = shimmerRegen.getNextValue();
-                // Regen adds the diffuse tail without starving the first pitched note.
-                const float input = .37f * (preL + preR) + .10f * (diffInL + diffInR);
-                const float tail = .56f * (fdnWetL + fdnWetR);
+                // The shifters listen exclusively to the late field, never the pick.
+                const float tail = .92f * (fdnWetL + fdnWetR);
                 // Consume the previous quantum before replacing it. Keep partial
                 // frames across callbacks so small buffers never wait for maxBlock.
-                shimmerFeedBuf[size_t(shimmerCursor)] = shimmerInputLpf.processSample(input + regen * tail);
+                shimmerFeedBuf[size_t(shimmerCursor)] = shimmerInputLpf.processSample(tail);
                 if (++shimmerCursor == shimmerQuantum)
                 {
                     shimmerCursor=0;
