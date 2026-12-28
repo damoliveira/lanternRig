@@ -11,6 +11,18 @@ Abra este arquivo primeiro. A divisão abaixo tem prioridade sobre a numeração
 
 ## Codex • motor de áudio e arquitetura
 
+**Ordem aprovada para os próximos desenvolvimentos**
+
+1. Central NAM/IR, entregue para validação com guitarra.
+2. Evoluir Assign e MIDI com curvas, captura dos limites, Learn nos parâmetros compatíveis, destinos HEX e indicadores de vínculo. Manter as macros independentes para uma revisão futura.
+3. Setlist para apresentações.
+4. Novos drives.
+5. Novas modulações.
+6. Novos delays e reverbs.
+7. Otimização geral orientada por medições.
+
+As verificações de desempenho e escuta abaixo acompanham as entregas.
+
 **Prioridade para uso pessoal e testes com amigos**
 
 - Primeiro medir os presets reais na janela CPU. A aba Block usage mostra os blocos por custo médio. AVG e PEAK são percentuais do prazo de processamento do buffer, medidos em janelas de um segundo. Um pico de 100% significa que aquele bloco sozinho consumiu o prazo inteiro. Não somar picos de momentos diferentes. Os dois drives adjacentes que compartilham processamento aparecem como OD 1 + 2.
@@ -91,7 +103,7 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 
 - [x] EQ móvel na cadeia, modos Low/High Cut, gráfico de 10 bandas e paramétrico de 6 bandas com frequência, ganho e Q. Resposta plana no reset.
 - [x] Curva interativa com pontos arrastáveis e espectro em tempo real por FIFO e FFT fora da thread de áudio. Curva verificada contra impulso.
-- [ ] Central NAM/IR com busca, favoritos, classificação Clean/Crunch/Drive/High Gain, fabricante, tipo, taxa e calibração. Ganhos por captura, IR preferido e A/B com compensação. Reutilizar detecção Full Rig, NAM SETUP, medidores e calibração existentes.
+- [x] Central NAM/IR com busca, favoritos, classificação, fabricante, ganhos, IR preferido e comparação normalizada conforme metadados. Tipo, taxa e calibração aparecem para o NAM carregado. Testar a escuta nos dois destinos.
 - [x] IR ALIGN em Cab A e Cab B, com prévia e restauração. Validar a soma no Mono Check da janela EQ.
 
 ### 5 • Expansão de efeitos
@@ -123,9 +135,13 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 
 ## Diário de continuidade
 
+### Central NAM/IR
+
+O catálogo local usa caminhos portáteis. A comparação aplica a captura ao Amp escolhido, mantém o gabinete e solicita normalização. Não há compensação automática quando a captura não fornece loudness. Validar a troca entre Full Rig e Amp Only, além da seleção de IR preferido. Próxima entrega em Assign e MIDI.
+
 ### Auto Swell
 
-O bloco usa o pool de instâncias, detecção de pico estéreo com histerese e transição de bypass de 8 ms. Conferir em guitarra com singles e humbuckers antes de HEX e delay. Próxima tarefa sugerida para o Codex são as macros configuráveis sobre Assign.
+O bloco usa o pool de instâncias, detecção de pico estéreo com histerese e transição de bypass de 8 ms. Conferir em guitarra com singles e humbuckers antes de HEX e delay.
 
 ### Níveis por bloco
 

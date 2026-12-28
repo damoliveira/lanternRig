@@ -12,6 +12,7 @@
 #include "UI/TextInputFocus.h"
 #include "UI/MidiMapDialog.h"
 #include "UI/MidiControllers.h"
+#include "UI/CaptureBrowser.h"
 #include "UI/PhoneRemoteDialog.h"
 #include "UI/StudioSuiteDialog.h"
 #include "UI/SystemTelemetryDialog.h"
@@ -1071,6 +1072,7 @@ MainComponent::MainComponent()
                              true,audioEngine.ambience.depthDb.load()==6*i);
         m.addSubMenu("Smart Ducking",duckMenu);
         m.addSectionHeader("Patch / Biblioteca");
+        m.addItem(30,"Central NAM / IR...");
         m.addItem(10,"Scene Morph...");
         m.addItem(7, "Smart Level Match...");
         m.addItem(8, "Auto Gain Match by Block...");
@@ -1086,6 +1088,22 @@ MainComponent::MainComponent()
             {
                 if (chosen >= PatchHistory::undo && chosen <= PatchHistory::restore) performHistory(chosen);
                 else if (chosen == 19) openCorpsSelectorDialog();
+                else if (chosen == 30)
+                {
+                    juce::DialogWindow::LaunchOptions opts;
+                    opts.content.setOwned(new CaptureBrowser(audioEngine,rigState,
+                        [safe=juce::Component::SafePointer<MainComponent>(this)]
+                        {
+                            if (!safe) return;
+                            safe->syncUiFromRigState();
+                            safe->markPatchDirty();
+                        }));
+                    opts.dialogTitle="LanternRig | NAM / IR";
+                    opts.componentToCentreAround=this;
+                    opts.useNativeTitleBar=false;
+                    opts.dialogBackgroundColour=PixelPalette::bgCanvas;
+                    opts.launchAsync();
+                }
                 else if (chosen == 18)
                 {
                     juce::DialogWindow::LaunchOptions opts;

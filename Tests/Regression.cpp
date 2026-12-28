@@ -1,5 +1,6 @@
 #include "Audio/PresetManager.h"
 #include "Audio/BlockProfiler.h"
+#include "Audio/CaptureCatalog.h"
 #include "DSP/AutoSwell.h"
 #include "Audio/BlockSettings.h"
 #include "Audio/ChainTransition.h"
@@ -533,6 +534,29 @@ void pog()
 
 void presets()
 {
+    {
+        juce::TemporaryFile storage(".json");
+        CaptureCatalog library(storage.getFile());
+        CaptureCatalog::Entry model;
+        model.maker="Lantern";
+        model.ir="IRs/Room.wav";
+        model.input=-4.5f;
+        model.output=3.f;
+        model.mode=2;
+        model.favourite=true;
+        model.category=3;
+        check(library.save("Models/A/amp.nam",model) && library.save("Models/B/amp.nam",{}),
+              "Store separate capture profiles");
+        CaptureCatalog restored(storage.getFile());
+        auto a=restored.get("Models/A/amp.nam");
+        check(a.matches("Models/A/amp.nam","lanTERN",3,true) && a.matches("Models/A/amp.nam","a/amp",0,false)
+              && !a.matches("","",1,false) && !restored.get("Models/B/amp.nam").favourite,
+              "Filter captures by folder, maker, category and favourite");
+        check(a.input==-4.5f && a.output==3.f && a.mode==2 && a.ir==model.ir,"Restore NAM profile");
+        storage.getFile().replaceWithText("invalid");
+        check(!restored.save("Models/C.nam",{}) && storage.getFile().loadFileAsString()=="invalid",
+              "Never overwrite a malformed capture catalog");
+    }
     {
         using N = ChainNodeType;
         BlockLocks locks;

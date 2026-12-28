@@ -43,6 +43,7 @@ worshiprig_audio.xml
 global_settings.json
 midi_map.json
 midi_controllers.json
+capture_catalog.json
 last_session.json
 /RigDosLanterna_*.ico
 /BlockFavorites/

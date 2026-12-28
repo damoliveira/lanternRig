@@ -49,6 +49,14 @@ O painel aprende CC, Program Change e notas. Configure CC 0 e 32 manualmente, po
 
 Por padrão, comandos sem vínculo seguem o mapa global. Marque **Somente perfil** para ignorá-los. Você pode reutilizar destinos do mapa global e exportar ou importar perfis do LanternRig. O aprendizado usa as mensagens transmitidas pela pedaleira e não lê os Assigns internos do fabricante.
 
+## Central NAM / IR
+
+Em **MIDI / + → Patch / Biblioteca → Central NAM / IR**, escolha NAM ou IR. A busca inclui subpastas de Models e IRs. Use **Atualizar** depois de copiar novos arquivos.
+
+1. Escolha um arquivo, preencha o fabricante e marque seus favoritos. Para uma captura NAM, selecione a categoria, os ganhos, o modo de saída e o IR preferido. Clique em **Salvar ficha** antes de trocar de arquivo. Faça backup de `capture_catalog.json` junto com a biblioteca.
+2. Selecione o destino A ou B e clique em **Carregar** para aplicar a ficha ao Amp ou Cab correspondente. Os blocos precisam existir na cadeia. Salve o preset para guardar a escolha. A calibração da interface continua em **NAM Setup**.
+3. Para comparar, escolha uma captura e clique em **Fixar 1**. Selecione outra e clique em **Fixar 2**. Alterne entre **Ouvir 1** e **Ouvir 2**. Ambos usam o mesmo Amp, ganhos NAM em 0 dB e o gabinete atual, sujeito ao bypass automático de Full Rig. A normalização depende dos dados de loudness do modelo. O último som ouvido permanece ativo. Use **Carregar** para reaplicar os ajustes da ficha selecionada.
+
 ## Auto Swell
 
 Em **Adicionar bloco → Dynamics**, procure **Auto Swell**. Coloque antes de delay e reverb para suavizar a palhetada sem cortar as caudas. Para preservar a resposta do drive, coloque depois do amplificador e do gabinete.
