@@ -1041,21 +1041,42 @@ MainComponent::MainComponent()
     stageMenuButton.setWantsKeyboardFocus(false);
     stageMenuButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF142A22));
     stageMenuButton.setColour(juce::TextButton::textColourOffId, PixelPalette::textGold);
-    stageMenuButton.setTooltip("MIDI Learn, MIDI CC Map, Phone Wi-Fi Remote (:8080), Save Patch As & Revert");
+    stageMenuButton.setTooltip("Controladoras MIDI, MIDI Learn e mapa CC");
     stageMenuButton.onClick = [this]
     {
         const bool learnOn = audioEngine.getMidiController().isGlobalLearnMode();
-        const int  port    = (webRemote != nullptr && webRemote->isRunning()) ? webRemote->getBoundPort() : 8080;
-
         juce::PopupMenu m;
-        m.addSectionHeader("MIDI & Controle Remoto");
-        m.addItem(18,"Controladoras MIDI...");
-        m.addItem(1, learnOn ? "Desativar MIDI Learn" : "Ativar MIDI Learn (Clique em qualquer knob)", true, learnOn);
-        m.addItem(2, "Editor de Mapa MIDI CC...");
-        m.addItem(17,"Assign do preset (MIDI CC / CTRL)...");
-        m.addItem(3, "Phone Wi-Fi Remote (:" + juce::String(port) + ")...");
-        m.addSeparator();
+        m.addItem(1,"Controladoras MIDI...");
+        m.addItem(2,learnOn ? "Desativar MIDI Learn" : "Ativar MIDI Learn",true,learnOn);
+        m.addItem(3,"Editor de Mapa MIDI CC...");
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&stageMenuButton),
+            [safe=juce::Component::SafePointer<MainComponent>(this)](int choice)
+            {
+                if (!safe) return;
+                if (choice==1)
+                {
+                    juce::DialogWindow::LaunchOptions opts;
+                    opts.content.setOwned(new ControllerWindowContent(safe->audioEngine));
+                    opts.dialogTitle="LanternRig | MIDI";
+                    opts.componentToCentreAround=safe.getComponent();
+                    opts.useNativeTitleBar=false;
+                    opts.launchAsync();
+                }
+                else if (choice==2) safe->toggleGlobalMidiLearn();
+                else if (choice==3) safe->midiMapButton.onClick();
+            });
+    };
+
+    for (auto* button : {&patchEditButton,&captureButton,&matchButton,&morphButton,&ambientButton})
+    {
+        button->setWantsKeyboardFocus(false);
+        addAndMakeVisible(*button);
+    }
+    patchEditButton.setTooltip("Historico, comparar A/B, salvar como e reverter preset");
+    patchEditButton.onClick = [this]
+    {
         flushHistory();
+        juce::PopupMenu m;
         m.addSectionHeader(history.sideB() ? "Edit / Compare   [B]" : "Edit / Compare   [A]");
         m.addItem(PatchHistory::undo, "Undo   Ctrl+Z",history.canUndo());
         m.addItem(PatchHistory::redo, "Redo   Ctrl+Y",history.canRedo());
@@ -1063,120 +1084,85 @@ MainComponent::MainComponent()
         m.addItem(PatchHistory::copyOther,history.sideB() ? "Copy B to A" : "Copy A to B",history.ready());
         m.addItem(PatchHistory::restore,"Restore original",history.dirty());
         if (blockLocks.any()) m.addItem(9,"Unlock all blocks");
-        m.addSectionHeader("Ambience");
-        m.addItem(16,"Ambient Engine...");
-        m.addItem(11,"Infinite Freeze [G]",true,audioEngine.ambience.hold.load());
-        juce::PopupMenu duckMenu;
-        for (int i=0;i<=3;++i)
-            duckMenu.addItem(12+i,i==0 ? juce::String("Off") : juce::String(-6*i)+" dB",
-                             true,audioEngine.ambience.depthDb.load()==6*i);
-        m.addSubMenu("Smart Ducking",duckMenu);
-        m.addSectionHeader("Patch / Biblioteca");
-        m.addItem(30,"Central NAM / IR...");
-        m.addItem(10,"Scene Morph...");
-        m.addItem(7, "Smart Level Match...");
-        m.addItem(8, "Auto Gain Match by Block...");
+        m.addSeparator();
         m.addItem(4, "Salvar Patch Como...");
         m.addItem(5, "Reverter Alteracoes do Patch", patchDirty);
-        m.addItem(6, "Gerenciador de Bancos & Patches (LIB)...");
-        m.addSeparator();
-        m.addSectionHeader("Visual & Tema");
-        m.addItem(19, juce::String::fromUTF8("Tropa & Visual (9 Tropas & \xC3\x8D" "cone)..."));
-
-        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&stageMenuButton),
-            [this](int chosen)
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&patchEditButton),
+            [safe=juce::Component::SafePointer<MainComponent>(this)](int chosen)
             {
-                if (chosen >= PatchHistory::undo && chosen <= PatchHistory::restore) performHistory(chosen);
-                else if (chosen == 19) openCorpsSelectorDialog();
-                else if (chosen == 30)
-                {
-                    juce::DialogWindow::LaunchOptions opts;
-                    opts.content.setOwned(new CaptureBrowser(audioEngine,rigState,
-                        [safe=juce::Component::SafePointer<MainComponent>(this)]
-                        {
-                            if (!safe) return;
-                            safe->syncUiFromRigState();
-                            safe->markPatchDirty();
-                        }));
-                    opts.dialogTitle="LanternRig | NAM / IR";
-                    opts.componentToCentreAround=this;
-                    opts.useNativeTitleBar=false;
-                    opts.dialogBackgroundColour=PixelPalette::bgCanvas;
-                    opts.launchAsync();
-                }
-                else if (chosen == 18)
-                {
-                    juce::DialogWindow::LaunchOptions opts;
-                    opts.content.setOwned(new ControllerWindowContent(audioEngine));
-                    opts.dialogTitle="LanternRig | MIDI";
-                    opts.componentToCentreAround=this;
-                    opts.useNativeTitleBar=false;
-                    opts.launchAsync();
-                }
-                else if (chosen==16)
-                {
-                    auto panel=std::make_unique<AmbientPanel>();
-                    auto safe=juce::Component::SafePointer<MainComponent>(this);
-                    panel->read=[safe]() -> AmbientPanel::Reading
-                    {
-                        if (!safe) return {};
-                        auto& a=safe->audioEngine.ambience;
-                        return {safe->rigState.ambientLevel.load(),a.repeats.load(),a.tail.load(),
-                                a.phase.load(),a.reduction.load(),a.depthDb.load(),a.hold.load()};
-                    };
-                    panel->change=[safe](float v)
-                    {
-                        if (!safe) return;
-                        safe->rigState.ambientLevel=v;
-                        safe->markPatchDirty();
-                    };
-                    panel->setDepth=[safe](int v){ if (safe) safe->audioEngine.ambience.depthDb=v; };
-                    panel->toggle=[safe]{ if (safe) safe->toggleInfiniteFreeze(); };
-                    panel->refresh();
-                    juce::CallOutBox::launchAsynchronously(std::move(panel),
-                        getLocalArea(&stageMenuButton,stageMenuButton.getLocalBounds()),this);
-                }
-                else if (chosen==17) openAssignMatrixDialog();
-                else if (chosen==11) toggleInfiniteFreeze();
-                else if (chosen>=12 && chosen<=15) audioEngine.ambience.depthDb.store((chosen-12)*6);
-                else if (chosen==10) openSceneMorph(getLocalArea(&stageMenuButton,stageMenuButton.getLocalBounds()));
+                if (!safe) return;
+                if (chosen >= PatchHistory::undo && chosen <= PatchHistory::restore) safe->performHistory(chosen);
+                else if (chosen==4) safe->promptSavePreset();
+                else if (chosen==5) safe->revertCurrentPatch();
                 else if (chosen==9)
                 {
-                    blockLocks.clear();
-                    if (chainEditorView) chainEditorView->refreshFromGraph();
-                    showAssetStatusToast("All blocks unlocked");
-                }
-                else if (chosen == 1) toggleGlobalMidiLearn();
-                else if (chosen == 2)
-                {
-                    MidiMapDialog::show(audioEngine.getMidiController(), this, [this]
-                    {
-                        rigState.whammyMidiCc.store(
-                            audioEngine.getMidiController().getCcForTarget(MidiTarget::WhammyTreadle),
-                            std::memory_order_relaxed);
-                        if (midiLearnOverlay != nullptr)
-                            midiLearnOverlay->repaint();
-                    });
-                }
-                else if (chosen == 3)
-                {
-                    if (webRemote != nullptr)
-                        PhoneRemoteDialog::show(*webRemote, this);
-                }
-                else if (chosen == 4) promptSavePreset();
-                else if (chosen == 5) revertCurrentPatch();
-                else if (chosen == 6) openLibraryManagerDialog();
-                else if (chosen == 7 || chosen == 8)
-                {
-                    if (!levelMatchWindow)
-                    {
-                        levelMatchWindow = std::make_unique<LevelMatchWindow>(audioEngine, rigState,
-                            [this] { return presetBox.getText() + (history.sideB() ? " [B]" : " [A]"); }, [this] { markPatchDirty(); });
-                        levelMatchWindow->centreAroundComponent(this, levelMatchWindow->getWidth(), levelMatchWindow->getHeight());
-                    }
-                    levelMatchWindow->open(chosen == 8);
+                    safe->blockLocks.clear();
+                    if (safe->chainEditorView) safe->chainEditorView->refreshFromGraph();
+                    safe->showAssetStatusToast("All blocks unlocked");
                 }
             });
+    };
+    captureButton.setTooltip("Central NAM / IR");
+    captureButton.onClick = [this]
+    {
+        juce::DialogWindow::LaunchOptions opts;
+        opts.content.setOwned(new CaptureBrowser(audioEngine,rigState,
+            [safe=juce::Component::SafePointer<MainComponent>(this)]
+            {
+                if (!safe) return;
+                safe->syncUiFromRigState();
+                safe->markPatchDirty();
+            }));
+        opts.dialogTitle="LanternRig | NAM / IR";
+        opts.componentToCentreAround=this;
+        opts.useNativeTitleBar=false;
+        opts.dialogBackgroundColour=PixelPalette::bgCanvas;
+        opts.launchAsync();
+    };
+    matchButton.setTooltip("Smart Level Match / Auto Gain Match");
+    matchButton.onClick = [this]
+    {
+        juce::PopupMenu m;
+        m.addItem(1,"Smart Level Match...");
+        m.addItem(2,"Auto Gain Match by Block...");
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&matchButton),
+            [this,safe=juce::Component::SafePointer<MainComponent>(this)](int chosen)
+            {
+                if (!safe || !chosen) return;
+                if (!levelMatchWindow)
+                {
+                    levelMatchWindow = std::make_unique<LevelMatchWindow>(audioEngine, rigState,
+                        [this] { return presetBox.getText() + (history.sideB() ? " [B]" : " [A]"); }, [this] { markPatchDirty(); });
+                    levelMatchWindow->centreAroundComponent(this, levelMatchWindow->getWidth(), levelMatchWindow->getHeight());
+                }
+                levelMatchWindow->open(chosen == 2);
+            });
+    };
+    morphButton.setTooltip("Scene Morph");
+    morphButton.onClick = [this] { openSceneMorph(morphButton.getBounds()); };
+    ambientButton.setTooltip("Ambient Engine / Smart Ducking / Infinite Freeze [G]");
+    ambientButton.onClick = [this]
+    {
+        auto panel=std::make_unique<AmbientPanel>();
+        auto safe=juce::Component::SafePointer<MainComponent>(this);
+        panel->read=[safe]() -> AmbientPanel::Reading
+        {
+            if (!safe) return {};
+            auto& a=safe->audioEngine.ambience;
+            return {safe->rigState.ambientLevel.load(),a.repeats.load(),a.tail.load(),
+                    a.phase.load(),a.reduction.load(),a.depthDb.load(),a.hold.load()};
+        };
+        panel->change=[safe](float v)
+        {
+            if (!safe) return;
+            safe->rigState.ambientLevel=v;
+            safe->markPatchDirty();
+        };
+        panel->setDepth=[safe](int v){ if (safe) safe->audioEngine.ambience.depthDb=v; };
+        panel->toggle=[safe]{ if (safe) safe->toggleInfiniteFreeze(); };
+        panel->refresh();
+        juce::CallOutBox::launchAsynchronously(std::move(panel),
+            ambientButton.getBounds(),this);
     };
     addAndMakeVisible(stageMenuButton);
 
@@ -2331,12 +2317,12 @@ MainComponent::MainComponent()
     };
     addAndMakeVisible(*footswitchDock);
 
-    // Hide legacy duplicated top clutter (now unified cleanly into Bottom Footswitch Dock & MIDI/+ Menu!)
+    // The dock and toolbar own the visible shortcuts.
     for (juce::Component* hiddenLegacy : std::initializer_list<juce::Component*> {
              &tunerButton, &tunerMuteButton, &tunerRefA4Box, &tunerDisplay,
              &tapTempoButton, &beatLed, &bpmTopLabel,
              &presetPcBadge, &presetSaveAsButton, &presetRevertButton,
-             &midiLearnButton, &midiMapButton, &phoneRemoteButton, &hudStatusLabel,
+             &midiLearnButton, &midiMapButton, &hudStatusLabel,
              &sceneBarLabel, &ctrlDeckLabel,
              &metroMiniPill })
     {
@@ -4411,7 +4397,8 @@ void MainComponent::refreshCorpsThemeWidgets()
     presetBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
     presetBox.setColour(juce::ComboBox::textColourId,       LanternUI::gold);
 
-    for (auto* navBtn : { &presetPrevButton, &presetNextButton, &stageMenuButton, &assignMatrixButton })
+    for (auto* navBtn : { &presetPrevButton, &presetNextButton, &stageMenuButton, &assignMatrixButton,
+                          &patchEditButton, &captureButton, &matchButton, &morphButton, &ambientButton })
     {
         navBtn->setColour(juce::TextButton::buttonColourId,  wellTint);
         navBtn->setColour(juce::TextButton::textColourOffId, LanternUI::gold);
@@ -4833,7 +4820,7 @@ void MainComponent::timerCallback()
         const float sbDb = rigState.soloBoostDb.load(std::memory_order_relaxed);
         const bool boosted = (sbDb > 0.1f);
         setButtonIfChanged(soloBoostBadge,
-                           boosted ? ("SOLO +" + juce::String(sbDb, 1) + " DB") : "SOLO 0.0 DB",
+                           boosted ? ("SOLO +" + juce::String(sbDb, 1)) : "SOLO",
                            boosted ? PixelPalette::bbGold : PixelPalette::panelWell,
                            boosted ? PixelPalette::outlineDark : PixelPalette::textMuted);
 
@@ -4868,15 +4855,21 @@ void MainComponent::timerCallback()
             footswitchDock->setTunerResult(tRes);
     }
 
-    // Highlight MIDI/+ button when Global MIDI Learn is armed
+    // Each group displays its own live state.
     if (slowTick4Hz)
     {
         const bool learnArmed = audioEngine.getMidiController().isGlobalLearnMode();
         const bool frozen=audioEngine.ambience.hold.load();
         setButtonIfChanged(stageMenuButton,
-                           learnArmed ? "MIDI LEARN!" : frozen ? "FREEZE [G]" : history.sideB() ? "MIDI / + B" : "MIDI / +",
-                           learnArmed ? PixelPalette::bbGold : frozen ? PixelPalette::reverbStar : juce::Colour(0xFF142A22),
-                           learnArmed || frozen ? PixelPalette::outlineDark : PixelPalette::textGold);
+                           learnArmed ? "LEARN" : "MIDI",
+                           learnArmed ? PixelPalette::bbGold : PixelPalette::panelWell,
+                           learnArmed ? PixelPalette::outlineDark : PixelPalette::textGold);
+        setButtonIfChanged(ambientButton, frozen ? "FREEZE" : "AMBIENT",
+                           frozen ? PixelPalette::reverbStar : PixelPalette::panelWell,
+                           frozen ? PixelPalette::outlineDark : PixelPalette::reverbStar);
+        setButtonIfChanged(patchEditButton,history.sideB() ? "EDIT B" : "EDIT A",
+                           history.sideB() ? PixelPalette::inputCyan : PixelPalette::panelWell,
+                           history.sideB() ? PixelPalette::outlineDark : PixelPalette::textPrimary);
         if (footswitchDock != nullptr && footswitchDock->isShowingCtrlDeck())
             footswitchDock->repaint();
     }
@@ -4915,7 +4908,7 @@ void MainComponent::timerCallback()
         {
             const bool up = webRemote->isRunning();
             setButtonIfChanged(phoneRemoteButton,
-                               up ? ("PHONE :" + juce::String(webRemote->getBoundPort())) : "PHONE OFF",
+                               "PHONE",
                                up ? juce::Colour(0xFF14532D) : juce::Colour(0xFF282E45),
                                up ? PixelPalette::ts8Glow : PixelPalette::textMuted);
         }
@@ -4954,7 +4947,7 @@ void MainComponent::timerCallback()
         setLabelIfChanged(driverBadgeLabel, audioEngine.getActiveDriverSummary());
         const auto trimDb=rigState.globalInputDb.load();
         globalTrimButton.setEnabled(audioEngine.getGlobalOutputEq().currentInputDevice().isNotEmpty());
-        globalTrimButton.setButtonText(juce::String(trimDb>0 ? "TRIM +" : "TRIM ")+juce::String(trimDb,1)+" dB");
+        globalTrimButton.setButtonText(juce::String(trimDb>0 ? "TRIM +" : "TRIM ")+juce::String(trimDb,1)+(getWidth()<1270 ? "" : " dB"));
         setLabelIfChanged(namStatusLabel, audioEngine.getAmpSection().getNamStatusText());
 
         const bool   namLoaded   = rigState.namModelLoaded.load(std::memory_order_relaxed);
@@ -5157,6 +5150,8 @@ void MainComponent::paint(juce::Graphics& g)
     g.setColour(PixelPalette::bgSubBar);
     g.fillRect(subBarBounds);
     g.setColour(LanternUI::line);
+    for (auto* first : {&morphButton, &assignMatrixButton, &globalTrimButton})
+        g.fillRect(first->getX()-6, subBarBounds.getY()+10, 1, subBarBounds.getHeight()-20);
     g.fillRect(0,topBarBounds.getBottom()-1,getWidth(),1);
     g.fillRect(0,subBarBounds.getBottom()-1,getWidth(),1);
     if (chainEditorMode) return;
@@ -5206,15 +5201,21 @@ void MainComponent::resized()
     bar.removeFromLeft(4);
     viewAllInOneButton.setBounds(bar.removeFromLeft(66));
     bar.removeFromLeft(narrow ? 12 : 28);
-    audioSettingsButton.setBounds(bar.removeFromRight(66));
-    bar.removeFromRight(6);
-    cpuTelemetryButton.setBounds(bar.removeFromRight(78));
-    bar.removeFromRight(8);
-    limiterLedLabel.setBounds(bar.removeFromRight(32).reduced(0,6));
+    // Keep device status directly under the meters and audio controls.
     const int meterW = std::clamp((getWidth()-1040)/4,48,110);
-    outputMeter.setBounds(bar.removeFromRight(meterW).reduced(4,6));
-    clipLedButton.setBounds(bar.removeFromRight(38).reduced(0,6));
-    inputMeter.setBounds(bar.removeFromRight(meterW).reduced(4,5));
+    auto audio = bar.removeFromRight(228 + meterW*2).withY(topBarBounds.getY()+5).withHeight(48);
+    auto status = audio.removeFromBottom(17);
+    latencyLabel.setBounds(status.removeFromRight(100));
+    driverBadgeLabel.setBounds(status.withTrimmedRight(4));
+    audio.removeFromBottom(2);
+    audioSettingsButton.setBounds(audio.removeFromRight(66));
+    audio.removeFromRight(6);
+    cpuTelemetryButton.setBounds(audio.removeFromRight(78));
+    audio.removeFromRight(8);
+    limiterLedLabel.setBounds(audio.removeFromRight(32).reduced(0,4));
+    outputMeter.setBounds(audio.removeFromRight(meterW).reduced(4,4));
+    clipLedButton.setBounds(audio.removeFromRight(38).reduced(0,4));
+    inputMeter.setBounds(audio.reduced(4,4));
     bar.removeFromRight(12);
     libraryManagerButton.setBounds(bar.removeFromRight(48));
     bar.removeFromRight(4);
@@ -5227,23 +5228,26 @@ void MainComponent::resized()
     presetBox.setBounds(bar.reduced(4,0));
 
     subBarBounds = area.removeFromTop(42);
-    auto pBar = subBarBounds.reduced(14,7);
-    auto place = [&](juce::Component& component, int w, int gapAfter)
-    {
-        component.setBounds(pBar.removeFromLeft(narrow ? w*90/100 : w));
-        pBar.removeFromLeft(gapAfter);
+    auto tools = subBarBounds.reduced(14,6);
+    // Weighted widths preserve the four groups even at the 1100 px logical minimum.
+    struct Tool { juce::Component* control; int width; int gap; };
+    const Tool layout[] {
+        {&patchEditButton,58,3}, {&captureButton,68,3}, {&matchButton,58,11},
+        {&morphButton,58,3}, {&ambientButton,74,3}, {&padHudButton,68,3}, {&studioDeckButton,56,11},
+        {&assignMatrixButton,62,3}, {&stageMenuButton,54,3}, {&phoneRemoteButton,58,3}, {&callModeButton,78,11},
+        {&globalTrimButton,94,3}, {&outProfileButton,62,3}, {&globalEqButton,34,3},
+        {&soloBoostBadge,78,3}, {&textSizeButton,34,0}
     };
-    place(padHudButton,87,5); place(studioDeckButton,108,14);
-    place(outProfileButton,74,4); place(globalEqButton,38,14);
-    place(assignMatrixButton,75,5); place(stageMenuButton,86,5); place(callModeButton,88,8);
-    textSizeButton.setBounds(pBar.removeFromRight(40));
-    pBar.removeFromRight(8);
-    latencyLabel.setBounds(pBar.removeFromRight(78));
-    pBar.removeFromRight(4);
-    globalTrimButton.setBounds(pBar.removeFromLeft(116));
-    pBar.removeFromLeft(5);
-    driverBadgeLabel.setBounds(pBar.removeFromRight(std::min(170,pBar.getWidth()-92)));
-    soloBoostBadge.setBounds(pBar.removeFromRight(std::min(112,pBar.getWidth())));
+    int weight = 0, space = tools.getWidth();
+    for (auto t : layout) { weight += t.width; space -= t.gap; }
+    for (auto t : layout)
+    {
+        const int w = juce::roundToInt(float(space * t.width) / weight);
+        t.control->setBounds(tools.removeFromLeft(w));
+        tools.removeFromLeft(t.gap);
+        weight -= t.width;
+        space -= w;
+    }
 
     // Legacy Scene & CTRL bars removed — unified into Bottom Footswitch Dock!
     sceneBarBounds = {};

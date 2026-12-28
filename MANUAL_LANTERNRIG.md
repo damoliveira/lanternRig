@@ -13,7 +13,7 @@ Conecte a guitarra na entrada de instrumento ou Hi-Z. Ligue os fones à interfac
 Na barra principal, clique em TRIM e depois AUTO. Toque forte por seis segundos e clique em APLICAR para mirar picos de -12 dBFS. RAW mostra a entrada original. Se saturar, baixe o ganho físico. O ajuste fica salvo por driver e entrada, antes do TRIM do preset. Abra o Master aos poucos.
 
 ### Monte uma referência
-Em CHAIN, use um amp AC30 ou Fender com ganho baixo e um gabinete com IR válido. Deixe os efeitos desligados por enquanto. Toque notas graves e acordes abertos, depois salve o timbre com outro nome em MIDI / +.
+Em CHAIN, use um amp AC30 ou Fender com ganho baixo e um gabinete com IR válido. Deixe os efeitos desligados por enquanto. Toque notas graves e acordes abertos, depois salve o timbre com outro nome em EDIT → Salvar Patch Como.
 
 > Para o primeiro teste, use 48 kHz e 128 amostras se a interface permitir. Se houver estalos, tente 256 amostras antes de acrescentar efeitos.
 
@@ -21,7 +21,7 @@ Em CHAIN, use um amp AC30 ou Fender com ganho baixo e um gabinete com IR válido
 Use CHAIN para montar o som e BOARD para tocar. A tecla V alterna as duas visualizações sem carregar outro preset.
 
 ### Barra superior
-Escolha banco e preset, confira entrada e saída e encontre os controles globais. LIB abre a biblioteca. SAVE grava a edição. Em MIDI / + ficam a comparação A/B, as ferramentas de volume, as cenas, a ambiência e o controle remoto.
+Escolha banco e preset, confira entrada e saída e encontre os controles globais. LIB abre a biblioteca. SAVE grava a edição. Use EDIT para comparar A/B, NAM/IR para capturas, MATCH para volume, MORPH para cenas, AMBIENT para ambiência e PHONE para o controle remoto.
 
 ### Editor em CHAIN
 Clique em um bloco para abrir seus parâmetros. A lista MODE troca o modelo dentro da família. Os controles disponíveis mudam com a seleção. Em controles compatíveis, use o botão direito para digitar um valor e o duplo clique para restaurar o padrão.
@@ -208,7 +208,7 @@ Em PITCH, escolha Octaves, Fifths ou Aurora. Cada voz tem intervalo de -12 a +24
 > Em DYNAMICS, teste Breath para abrir espaço entre as notas e Bloom para suavizar a entrada da cauda. Infinite triplica o Decay. Use Freeze para manter o som.
 
 ## Ambient Engine
-Abra MIDI / + e escolha Ambient Engine. O painel reúne o nível de ambiência da cena, o controle dinâmico e a sustentação de um acorde.
+Abra AMBIENT. O painel reúne o nível de ambiência da cena, o controle dinâmico e a sustentação de um acorde.
 
 ### Ambience • por cena
 Em 100%, os ajustes dos blocos passam integralmente. Desça a macro para reduzir a parte processada dos delays, reverbs e Infinite Freeze. Em zero, o efeito fica inaudível, mas a memória continua. O sinal direto depende do Mix de cada bloco.
@@ -245,7 +245,7 @@ Ative Trails nos delays e reverbs no fim da cadeia de saída. Até quatro efeito
 Organize o repertório por banco. Use um preset para definir a cadeia de uma música e oito cenas para variar o som entre as partes.
 
 ### Organize a biblioteca
-Abra LIB e selecione o banco de trabalho. Para editar uma cópia, abra MIDI / + e escolha Salvar Patch Como. Use nomes que indiquem a música e a função. As teclas de 1 a 8 chamam os primeiros presets da lista atual.
+Abra LIB e selecione o banco de trabalho. Para editar uma cópia, abra EDIT e escolha Salvar Patch Como. Use nomes que indiquem a música e a função. As teclas de 1 a 8 chamam os primeiros presets da lista atual.
 
 ### Grave uma cena
 Ajuste os blocos e clique com o botão direito na cena de destino. Escolha Save Current Tone into Scene. Em Rename Scene & Pick Color, dê um nome curto e escolha uma cor. Finalize com SAVE no preset.
@@ -262,7 +262,7 @@ Em LIB, Restore missing presets repõe arquivos ausentes sem sobrescrever os que
 O Morph liga duas cenas do mesmo preset. O cadeado permite manter um bloco específico enquanto o restante da configuração muda.
 
 ### Transição por tempo
-Abra MIDI / + e escolha Scene Morph. A para H define o tempo ao subir o índice da cena. H para A controla a volta. Ajuste de 0 a 15 segundos por direção. Zero faz a troca imediata. Confirme com Apply e grave com SAVE.
+Abra MORPH. A para H define o tempo ao subir o índice da cena. H para A controla a volta. Ajuste de 0 a 15 segundos por direção. Zero faz a troca imediata. Confirme com Apply e grave com SAVE.
 
 ### Transição por expressão
 No mapa MIDI, atribua um CC contínuo a Scene Morph (Expression). Marque Control with expression pedal. Selecione o destino e mova o pedal do calcanhar à ponta. Para concluir, acione de novo a cena de destino. Sem CC mapeado valem os tempos.
@@ -285,7 +285,7 @@ Clique com o botão direito no bloco e escolha Copy settings. No destino compat�
 Set default for new blocks aplica o ajuste ao inserir novos blocos. Load my default recupera o padrão manualmente. Current model default, quando disponível, guarda o ajuste do modelo selecionado. Reset settings restaura os controles do bloco.
 
 ### Compare versões
-Abra MIDI / + e procure Edit / Compare. A e B partem do mesmo som. Pressione Ctrl+B para alternar e altere apenas um lado. Copy A to B ou Copy B to A substitui o destino. Restore original recupera a última gravação.
+Abra EDIT A ou EDIT B. A e B partem do mesmo som. Pressione Ctrl+B para alternar e altere apenas um lado. Copy A to B ou Copy B to A substitui o destino. Restore original recupera a última gravação.
 
 ### Volte atrás
 Ctrl+Z desfaz e Ctrl+Y refaz. Cada lado mantém até 32 passos das edições registradas. Para guardar ambos, use SAVE no primeiro, mude de lado e use Salvar Patch Como no segundo. Fechar ou carregar outro preset encerra a comparação.
@@ -297,7 +297,7 @@ Ctrl+Z desfaz e Ctrl+Y refaz. Cada lado mantém até 32 passos das edições reg
 Compare usando a mesma guitarra, captador, posição de volume e frase. Evite mudar o Master entre as tomadas.
 
 ### Smart Level Match
-Em MIDI / +, abra Smart Level Match. Meça a referência, carregue o preset de destino e repita o mesmo riff na segunda medição. Alterne Preview e Original. Se o ajuste funcionar com a banda, escolha Apply e depois SAVE.
+Em MATCH, abra Smart Level Match. Meça a referência, carregue o preset de destino e repita o mesmo riff na segunda medição. Alterne Preview e Original. Se o ajuste funcionar com a banda, escolha Apply e depois SAVE.
 
 ### Interprete a medição
 A estimativa compara energia estéreo ponderada durante três segundos de sinal útil. Variações de entrada acima de 6 dB pedem uma nova tomada. A referência pode ser usada em outros presets da sessão. O resultado é relativo e não equivale a uma medição LUFS.
@@ -314,7 +314,7 @@ O ganho acompanha o estado do bloco e atua na saída conjunta da guitarra, inclu
 Use MIDI Learn para associar um controle físico a um alvo. A matriz permite que uma única ação mova vários parâmetros do preset.
 
 ### Aprenda um comando
-Abra MIDI / + → Controladoras MIDI, escolha a entrada e clique em GUIADO. Pressione o footswitch indicado, escolha o destino e clique em SALVAR. Para expressão, percorra todo o curso do pedal. Use LEARN para editar um controle por vez. O perfil fica salvo por entrada.
+Abra MIDI → Controladoras MIDI, escolha a entrada e clique em GUIADO. Pressione o footswitch indicado, escolha o destino e clique em SALVAR. Para expressão, percorra todo o curso do pedal. Use LEARN para editar um controle por vez. O perfil fica salvo por entrada.
 
 ### Programe o acionamento
 Use um toque, toque duplo ou pressão longa quando a função permitir. Para escolher bancos e presets, confira Bank Select por CC 0 e CC 32 e a mensagem Program Change. Teste a primeira posição, pois controladoras podem exibir a numeração começando em 1.
@@ -334,7 +334,7 @@ Prepare primeiro a monitoração da guitarra. Depois acrescente o metrônomo, o 
 Use T para abrir o afinador e confira o mute antes de afinar no palco. Pressione M para ligar ou desligar o clique. Em Metronome, escolha 4/4, 3/4, 6/8 ou 2/4 e ajuste subdivisão, som e volume. Confira o destino do clique antes de abrir o PA.
 
 ### Controle pelo celular
-Conecte computador e celular à mesma rede local de confiança. Em MIDI / +, abra Phone Wi-Fi Remote e leia o QR Code ou digite o endereço exibido no navegador. O computador executa o áudio. Use a tela do celular para controlar a sessão.
+Conecte computador e celular à mesma rede local de confiança. Abra PHONE e leia o QR Code ou digite o endereço exibido no navegador. O computador executa o áudio. Use a tela do celular para controlar a sessão.
 
 ### Envie a guitarra com CALL
 Com um cabo virtual instalado, escolha em Target Device o lado de reprodução, como CABLE Input. Na chamada, selecione o lado de gravação, como CABLE Output, como microfone. Mantenha a saída da reunião nos fones para evitar realimentação.

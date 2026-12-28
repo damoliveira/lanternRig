@@ -85,7 +85,7 @@ routes = {
     8: ['120 BPM','1/4 = 500 ms','1/8 = 250 ms'],
     11: ['Cena A   30%','Morph   3 s','Cena B   100%'],
     13: ['Banco','Preset','Cena','SAVE'],
-    14: ['MIDI / +','Scene Morph','Apply','SAVE'],
+    14: ['MORPH','Apply','SAVE'],
     16: ['Measure OFF','Measure ON','Preview','Apply'],
     17: ['ASSIGN','Source','Target','Min / Max'],
     18: ['CALL','CABLE Input','CABLE Output','Reunião'],

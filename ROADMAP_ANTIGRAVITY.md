@@ -213,7 +213,7 @@ CTest Release cobre resposta isolada, largura zero, Freeze, presets antigos e c�
 
 ### Ambient Engine
 
-Abrir MIDI / + → Ambient Engine. Ambience ajusta de 0 a 100% o sinal processado de cada delay e reverb e o volume do Infinite Freeze. O Mix local continua definindo a proporção de sinal direto. A macro em zero silencia os efeitos e mantém a memória das caudas. Em série, as repetições chegam ao reverb já ajustadas. A cauda de um preset anterior conserva o nível de saída dele.
+Abrir AMBIENT. Ambience ajusta de 0 a 100% o sinal processado de cada delay e reverb e o volume do Infinite Freeze. O Mix local continua definindo a proporção de sinal direto. A macro em zero silencia os efeitos e mantém a memória das caudas. Em série, as repetições chegam ao reverb já ajustadas. A cauda de um preset anterior conserva o nível de saída dele.
 
 Salvar uma cena A com 30% e uma cena B com 100%, usando SAVE antes de trocar de cena. Em Scene Morph configurar três segundos ou o pedal de expressão. Testar a ida, a volta e a edição manual durante a transição. Presets antigos começam em 100%. Freeze e Smart Ducking continuam globais na sessão.
 
@@ -221,9 +221,9 @@ O painel atualiza a 24 Hz. Repeats e Tail mostram o maior pico processado dos bl
 
 ### Smart Ducking e Infinite Freeze
 
-Em MIDI / + → Smart Ducking, escolher Off ou redução máxima de 6, 12 ou 18 dB. A DI antes do gate controla a ambiência com ataque de 5 ms e recuperação de 220 ms. Em cada delay e reverb ao vivo prevalece a maior redução entre o ajuste local e o global. O controle global também atua no acorde sustentado e no spillover. Começa desligado e vale para a sessão.
+Em AMBIENT → Smart Ducking, escolher Off ou redução máxima de 6, 12 ou 18 dB. A DI antes do gate controla a ambiência com ataque de 5 ms e recuperação de 220 ms. Em cada delay e reverb ao vivo prevalece a maior redução entre o ajuste local e o global. O controle global também atua no acorde sustentado e no spillover. Começa desligado e vale para a sessão.
 
-Tocar um acorde, esperar a palhetada passar e apertar G ou MIDI / + → Infinite Freeze. O botão passa a mostrar FREEZE [G]. A captura estéreo dos últimos 600 ms da cadeia usa sobreposição de 150 ms e continua durante mudanças de preset. G solta o acorde. Entrada de 60 ms e saída de 180 ms. F mantém a função anterior do reverb. Reiniciar o dispositivo limpa a captura. Testar acordes sustentados e transições no palco.
+Tocar um acorde, esperar a palhetada passar e apertar G ou AMBIENT → Infinite Freeze. O botão passa a mostrar FREEZE [G]. A captura estéreo dos últimos 600 ms da cadeia usa sobreposição de 150 ms e continua durante mudanças de preset. G solta o acorde. Entrada de 60 ms e saída de 180 ms. F mantém a função anterior do reverb. Reiniciar o dispositivo limpa a captura. Testar acordes sustentados e transições no palco.
 
 ### Spillover entre presets
 
@@ -235,7 +235,7 @@ Com carga de áudio a partir de 70% a cauda não começa. A partir de 82% ou com
 
 ### Scene Morph
 
-Na branch codex/lanternrig, abrir MIDI / + → Scene Morph ou clicar com o botão direito em uma cena. Os dois tempos de 0 a 15 segundos valem para todas as cenas do preset. A → H vale para um índice maior e H → A para um menor. Apply atualiza o patch em edição. SAVE grava a configuração. Os presets antigos usam zero nos dois sentidos.
+Na branch codex/lanternrig, abrir MORPH ou clicar com o botão direito em uma cena. Os dois tempos de 0 a 15 segundos valem para todas as cenas do preset. A → H vale para um índice maior e H → A para um menor. Apply atualiza o patch em edição. SAVE grava a configuração. Os presets antigos usam zero nos dois sentidos.
 
 Mapear um CC contínuo para Scene Morph (Expression) e marcar Control with expression pedal. Selecionar a cena de destino e mover o pedal. O mínimo corresponde ao som de partida e o máximo ao destino. Repetir o acionamento da cena para concluir. Sem CC mapeado, o app usa os tempos definidos. A barra no footswitch indica o andamento. A troca de preset e o histórico cancelam o percurso.
 
@@ -243,7 +243,7 @@ Source/Audio/SceneMorph.h atualiza os parâmetros das cenas a 50 Hz pelo relógi
 
 ### Cadeado de blocos na sessão
 
-Na branch codex/lanternrig, o editor mostra LOCK e UNLOCK e oferece a mesma opção no botão direito. O cadeado dourado pode ser clicado para soltar o bloco. MIDI / + → Unlock all blocks também libera bloqueios suspensos. O estado dos cadeados termina ao fechar o app. SAVE grava os parâmetros efetivos no preset, sem gravar cadeados.
+Na branch codex/lanternrig, o editor mostra LOCK e UNLOCK e oferece a mesma opção no botão direito. O cadeado dourado pode ser clicado para soltar o bloco. EDIT → Unlock all blocks também libera bloqueios suspensos. O estado dos cadeados termina ao fechar o app. SAVE grava os parâmetros efetivos no preset, sem gravar cadeados.
 
 BlockLocks.h conserva parâmetros, bypass, referências NAM/IR e ajuste de volume da vaga. O preset de destino define roteamento e BPM. Bloco ausente entra em série perto da posição anterior quando há vaga. Cadeia cheia ou instância com tipo incompatível suspende o bloqueio até a próxima troca compatível. Nenhum bloco é removido para abrir espaço. Arquivos já carregados continuam na memória nas trocas compatíveis. Se for necessário recarregar um arquivo ausente, vale o tratamento de arquivo ausente do preset.
 
@@ -251,7 +251,7 @@ As edições manuais, MIDI, Assign, Undo/Redo e A/B continuam disponíveis. O pr
 
 ### Histórico e comparação A/B
 
-Em MIDI / + → Edit / Compare, Ctrl+Z desfaz, Ctrl+Y refaz e Ctrl+B alterna os lados. A e B começam com o mesmo preset. Cada lado guarda 32 passos. Copy A to B e Copy B to A substituem o destino e aceitam Undo no destino. Restore original volta à última gravação e também aceita Undo.
+Em EDIT A ou EDIT B, Ctrl+Z desfaz, Ctrl+Y refaz e Ctrl+B alterna os lados. A e B começam com o mesmo preset. Cada lado guarda 32 passos. Copy A to B e Copy B to A substituem o destino e aceitam Undo no destino. Restore original volta à última gravação e também aceita Undo.
 
 O SAVE normal grava o lado ativo e mantém o outro em memória. Carregar outro preset, reverter, salvar como ou fechar encerra a comparação. Para manter ambas as versões, salvar o primeiro lado com SAVE e o segundo com Salvar como. Smart Level Match identifica o lado de cada tomada. O Master não muda ao alternar revisões.
 
@@ -271,13 +271,13 @@ O espectro mede a saída do bloco com FFT de 4096 amostras por canal na interfac
 
 ### Auto Gain Match por bloco
 
-Em MIDI / + → Auto Gain Match by Block, escolher o bloco na lista inferior. Desligá-lo na cadeia, aguardar as caudas e tocar o riff com Measure OFF. Ligar apenas esse bloco e repetir com Measure ON. Comparar Preview e Original, confirmar com Apply e usar SAVE. Reset trim zera o ajuste selecionado.
+Em MATCH → Auto Gain Match by Block, escolher o bloco na lista inferior. Desligá-lo na cadeia, aguardar as caudas e tocar o riff com Measure OFF. Ligar apenas esse bloco e repetir com Measure ON. Comparar Preview e Original, confirmar com Apply e usar SAVE. Reset trim zera o ajuste selecionado.
 
 O ajuste acompanha o estado do bloco nas cenas do preset. Atua sobre a saída conjunta de guitarra, inclusive nos caminhos paralelos. A soma com o ajuste do preset fica entre −12 e +6 dB. Mudanças de cena ou preset descartam a referência do bloco. Repetir a medição após editar parâmetros ou roteamento. Antigravity pode conferir a escuta com modulação, drive antes do amp e FX em Whammy.
 
 ### Smart Level Match
 
-Em MIDI / + → Smart Level Match, medir a referência, mudar de preset e repetir o riff na segunda medição. Alternar Preview e Original, confirmar com Apply e usar SAVE. Reset trim volta a 0 dB. Cancel descarta a prévia. A referência fica disponível para outros presets na sessão.
+Em MATCH → Smart Level Match, medir a referência, mudar de preset e repetir o riff na segunda medição. Alternar Preview e Original, confirmar com Apply e usar SAVE. Reset trim volta a 0 dB. Cancel descarta a prévia. A referência fica disponível para outros presets na sessão.
 
 Medição relativa estéreo ponderada por frequência, sem calibração LUFS. Conta 30 janelas de 100 ms com sinal de guitarra e saída. Diferenças de entrada acima de 6 dB exigem nova tomada. O ajuste por preset vai de −12 a +6 dB, com rampa de 25 ms. A sugestão considera 3 dB de margem nos picos medidos com o Master, antes do EQ global e sem pad ou clique. Presets antigos usam 0 dB.
 

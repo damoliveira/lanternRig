@@ -492,14 +492,16 @@ private:
     juce::TextButton   libraryManagerButton { "LIB" };
     juce::TextButton   presetDelButton      { "DEL" };
     juce::TextButton   padHudButton     { "PAD: OFF" };
-    juce::TextButton   studioDeckButton { "Metronome" };
+    juce::TextButton   studioDeckButton { "CLICK" };
     juce::TextButton   outProfileButton { "PHONES" };
     juce::TextButton   globalEqButton   { "EQ" };
     juce::TextButton   midiLearnButton  { "MIDI LEARN" };
     juce::TextButton   midiMapButton    { "MIDI MAP" };
     juce::TextButton   phoneRemoteButton{ "PHONE" };
     void toggleInfiniteFreeze();
-    juce::TextButton   stageMenuButton  { "MIDI / +" };
+    juce::TextButton   stageMenuButton  { "MIDI" };
+    juce::TextButton   patchEditButton { "EDIT A" }, captureButton { "NAM/IR" }, matchButton { "MATCH" };
+    juce::TextButton   morphButton { "MORPH" }, ambientButton { "AMBIENT" };
     juce::TextButton   callModeButton   { "CALL" };
     juce::Label        hudStatusLabel;
 

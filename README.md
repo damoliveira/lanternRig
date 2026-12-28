@@ -11,7 +11,7 @@ Monte sua pedaleira no Windows, carregue capturas NAM e prepare até **oito cena
 1. **Baixe o [LanternRig.exe](https://github.com/damoliveira/lanternRig/raw/refs/heads/main/LanternRig.exe)** e coloque-o em uma pasta com permissão de escrita. A versão Release é para Windows x64 com AVX2. Para atualizar, feche o app e guarde uma cópia da pasta inteira.
 2. **Conecte a guitarra** à entrada de instrumento da interface. Abaixe o Master, abra **Audio** e escolha o driver, a entrada da guitarra e o par de saídas dos fones. Comece com 48 kHz e 128 amostras se a interface permitir.
 3. **Abra LIB** e escolha um preset. Se preferir começar do zero, use **CHAIN → + Add Block** para montar um amp e gabinete. Confira o ganho de entrada tocando forte e suba o Master aos poucos.
-4. **Salve uma cópia** em **MIDI / + → Salvar Patch Como** antes de editar. Use **V** para alternar entre a cadeia e a pedaleira.
+4. **Salve uma cópia** em **EDIT → Salvar Patch Como** antes de editar. Use **V** para alternar entre a cadeia e a pedaleira.
 
 > Os arquivos de guitarra, como capturas `.nam` e respostas de impulso `.wav`, são independentes do executável. Para testar sem uma captura NAM, escolha um amp AC30, Fender, Marshall ou Fusion.
 
@@ -37,7 +37,7 @@ Cada cadeia nova tem **16 vagas no total**, contando os dois ramos de cada divis
 
 ## Controladoras MIDI
 
-Em **MIDI / + → Controladoras MIDI**, escolha a entrada da pedaleira. O LanternRig guarda um perfil por porta MIDI. Duas pedaleiras podem enviar o mesmo CC e acionar cenas diferentes.
+Em **MIDI → Controladoras MIDI**, escolha a entrada da pedaleira. O LanternRig guarda um perfil por porta MIDI. Duas pedaleiras podem enviar o mesmo CC e acionar cenas diferentes.
 
 ![Painel de controladoras com quatro footswitches simulados](Assets/midi_controllers.png)
 
@@ -51,7 +51,7 @@ Por padrão, comandos sem vínculo seguem o mapa global. Marque **Somente perfil
 
 ## Central NAM / IR
 
-Em **MIDI / + → Patch / Biblioteca → Central NAM / IR**, escolha NAM ou IR. A busca inclui subpastas de Models e IRs. Use **Atualizar** depois de copiar novos arquivos.
+Em **NAM/IR**, escolha NAM ou IR. A busca inclui subpastas de Models e IRs. Use **Atualizar** depois de copiar novos arquivos.
 
 1. Escolha um arquivo, preencha o fabricante e marque seus favoritos. Para uma captura NAM, selecione a categoria, os ganhos, o modo de saída e o IR preferido. Clique em **Salvar ficha** antes de trocar de arquivo. Faça backup de `capture_catalog.json` junto com a biblioteca.
 2. Selecione o destino A ou B e clique em **Carregar** para aplicar a ficha ao Amp ou Cab correspondente. Os blocos precisam existir na cadeia. Salve o preset para guardar a escolha. A calibração da interface continua em **NAM Setup**.
@@ -111,7 +111,7 @@ Em **DYNAMICS**, use **Breath** para destacar a palhetada, **Bloom** para fazer 
 
 ## Experimente uma transição de palco
 
-Use um preset com delay e reverb e abra **MIDI / + → Ambient Engine**.
+Use um preset com delay e reverb e abra **AMBIENT**.
 
 | Parte da música | Como preparar |
 |---|---|
@@ -132,9 +132,9 @@ Use um preset com delay e reverb e abra **MIDI / + → Ambient Engine**.
 |---|---|
 | **[LIB e cenas](MANUAL_LANTERNRIG.md#bancos-presets-e-cenas)** | Organize bancos, nomeie e copie cenas ou recupere presets de fábrica ausentes com Restore missing presets. |
 | **[Botão direito no bloco](MANUAL_LANTERNRIG.md#favoritos-e-comparação-ab)** | Copie ajustes, crie favoritos e defina padrões para novos blocos ou modelos compatíveis. |
-| **MIDI / + → Edit / Compare** | Compare A e B com até 32 passos de histórico por lado. SAVE grava o lado ativo. |
+| **EDIT A ou EDIT B** | Compare A e B com até 32 passos de histórico por lado. SAVE grava o lado ativo. |
 | **[Smart Level Match e Auto Gain Match](MANUAL_LANTERNRIG.md#volume-entre-timbres)** | Compare o volume entre presets ou com um bloco ligado e desligado. Ouça a prévia antes de aplicar. |
-| **[ASSIGN e MIDI / +](MANUAL_LANTERNRIG.md#midi-e-assign-matrix)** | Configure MIDI Learn, trocas de banco e preset, quatro controles CTRL e até 16 regras por preset. |
+| **[ASSIGN e MIDI](MANUAL_LANTERNRIG.md#midi-e-assign-matrix)** | Configure MIDI Learn, trocas de banco e preset, quatro controles CTRL e até 16 regras por preset. |
 | **[PAD, Metronome e afinador](MANUAL_LANTERNRIG.md#freeze-pad-e-spillover)** | Sustente uma base em uma das 12 tonalidades, ensaie com o clique e confira a afinação. |
 | **[Phone Wi-Fi Remote e CALL](MANUAL_LANTERNRIG.md#palco-celular-e-chamada)** | Controle o computador pelo celular na rede local ou envie guitarra e microfone para uma chamada com cabo virtual. |
 
