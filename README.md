@@ -55,7 +55,7 @@ Em **MOTION**, comece com **Breeze** para movimento discreto, **Tidal** para pul
 
 ![Movimento da cauda do HEX com Tidal](Assets/hex_motion.png)
 
-Em **TEXTURE**, Drive satura a cauda e as vozes. Grain mistura fragmentos estéreo, Length regula a duração de 20 a 120 ms, Scatter varia o ponto de leitura e Reverse mistura os fragmentos invertidos. Experimente **Velvet** para saturação suave, **Stardust** para fragmentos curtos ou **Backwash** para movimento invertido. Use **Tail Solo** para comparar. **Reset Texture** restaura apenas os cinco controles novos. Os filtros e a segunda fileira são compartilhados com as outras abas.
+Em **TEXTURE**, Drive satura a cauda base. As vozes de PITCH entram depois do Drive para evitar distorção entre as harmonias. Grain mistura fragmentos estéreo, Length regula a duração de 20 a 120 ms, Scatter varia o ponto de leitura e Reverse mistura os fragmentos invertidos. Experimente **Velvet** para saturação suave, **Stardust** para fragmentos curtos ou **Backwash** para movimento invertido. Use **Tail Solo** para comparar. **Reset Texture** restaura apenas os cinco controles novos. Os filtros e a segunda fileira são compartilhados com as outras abas.
 
 ![Textura da cauda do HEX com Stardust](Assets/hex_texture.png)
 

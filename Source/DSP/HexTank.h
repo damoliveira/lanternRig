@@ -86,16 +86,8 @@ class HexTank
     float blendPhase=1;
 
     // Two overlapping stereo grains. Move the silent head only at a window edge.
-    void texture(float& left,float& right) noexcept
+    void granulate(float& left,float& right) noexcept
     {
-        const float drive=p[H::Drive];
-        if(drive>1.e-5f)
-        {
-            const float k=12.f*drive*drive;
-            auto saturate=[k](float x) { return x*(1.f+.12f*k)/(1.f+k*std::abs(x)); };
-            left=saturate(left);
-            right=saturate(right);
-        }
         const float mix=p[H::Grain];
         if(mix<1.e-5f)
         {
@@ -330,9 +322,20 @@ public:
         if(motionPhase>=1) motionPhase-=1;
         const float pulse=1.f-.42f*p[H::Pulse]*(1.f-wave(motionPhase));
         const float pan=.85f*p[H::Orbit]*wave(motionPhase<.75f ? motionPhase+.25f : motionPhase-.75f);
-        float left=tail*(a+pitched[0])*pulse*(1.f-pan);
-        float right=tail*(b+pitched[1])*pulse*(1.f+pan);
-        texture(left,right);
+        // Saturating the sum generates difference tones between the shifted
+        // voices and the tank. Keep pitch parallel to Drive, before grains.
+        const float drive=p[H::Drive];
+        auto pickup=[&](float base,float harmony,float balance)
+        {
+            if(drive<=1.e-5f) return tail*(base+harmony)*pulse*balance;
+            const float k=12.f*drive*drive;
+            const float x=tail*base*pulse*balance;
+            const float colour=x*(1.f+.12f*k)/(1.f+k*std::abs(x));
+            return colour+tail*harmony*pulse*balance;
+        };
+        float left=pickup(a,pitched[0],1.f-pan);
+        float right=pickup(b,pitched[1],1.f+pan);
+        granulate(left,right);
         const float gainWet=dynamics(inputPeak>=0 ? inputPeak : std::max(std::abs(l),std::abs(r)),
                                      std::max(std::abs(left),std::abs(right)),freeze);
         left*=gainWet;

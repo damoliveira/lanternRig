@@ -1675,9 +1675,56 @@ double measureHex(HexSettings settings)
     return energy;
 }
 
+// Null the independent contributions of both voices against their combined
+// output. Measure only the decay after the excitation has completely stopped.
+double hexVoiceResidual(float drive)
+{
+    using H=HexSettings;
+    std::array<HexTank,4> tanks;
+    for(int mask=0;mask<4;++mask)
+    {
+        H cfg;
+        cfg.values={.93f,.98f,.90f,.16f,.77f,.82f,.85f,.16f,.46f,.73f,0,0,
+            24.f/36,mask&1 ? .58f:0.f,.18f,.68f,.45f,31.f/36,mask&2 ? .38f:0.f,.82f,.61f,.38f,
+            .54f,.18f,.28f,.43f,.52f,drive,.12f,.78f,.14f,0,.26f,.46f,.28f,.48f,.84f,.64f,.24f,.35f};
+        tanks[mask].prepare(48000);
+        tanks[mask].setTargets(cfg,.72f,.6f);
+    }
+    double residual=0,energy=0,voices=0;
+    for(int n=0;n<144000;++n)
+    {
+        float x=0;
+        if(n<48000)
+            for(float f:{110.f,164.81f,220.f,277.18f,329.63f})
+                x+=.055f*std::sin(6.2831853f*f*n/48000.f);
+        float y[4][2]{};
+        for(int j=0;j<4;++j)
+        {
+            y[j][0]=y[j][1]=x;
+            tanks[j].process(y[j][0],y[j][1],.35f,0);
+        }
+        if(n<54000) continue;
+        for(int ch=0;ch<2;++ch)
+        {
+            const double error=double(y[3][ch])-y[2][ch]-y[1][ch]+y[0][ch];
+            const double pitched=y[3][ch]-y[0][ch];
+            residual+=error*error;
+            energy+=y[3][ch]*y[3][ch];
+            voices+=pitched*pitched;
+        }
+    }
+    const double db=10*std::log10((residual+1.e-20)/energy);
+    std::cout<<"HEX drive "<<drive<<" voice residual "<<db<<" dB, tail "<<energy<<", voices "<<voices<<std::endl;
+    check(energy>1 && voices>energy*.01,"HEX tail and voices present");
+    return db;
+}
+
 void hexRegression()
 {
     using H=HexSettings;
+    const auto cleanResidual=hexVoiceResidual(0);
+    const auto velvetResidual=hexVoiceResidual(.52f);
+    check(velvetResidual<-39 && velvetResidual<cleanResidual+6,"HEX pitch intermodulation with Velvet");
     H stress;
     measureHex(stress);
     stress.values[H::LevelA]=stress.values[H::LevelB]=1;

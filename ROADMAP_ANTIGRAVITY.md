@@ -123,6 +123,10 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 
 ## Diário de continuidade
 
+### HEX • interação das vozes com Drive
+
+Drive agora satura apenas a cauda base. As vozes entram em paralelo antes da granulação. O teste hexVoiceResidual compara quatro renderizações com um acorde sintético em Horizon, Aurora, Tidal, Velvet e Bloom. Mede a diferença entre a soma linear das contribuições e a saída conjunta após soltar o acorde. A interação residual inclui a compressão estéreo. Conferir o resultado em guitarra com Tail Solo, principalmente em acordes sustentados.
+
 ### HEX v6 • DYNAMICS
 
 Oito controles novos. Ducking usa a entrada estéreo antes do pré-delay e combina a maior redução com o ducking geral. Swell e compressão atuam na cauda após Texture. Sustain multiplica o tempo de decaimento até 3 vezes. Formatos antigos recebem dinâmica neutra. Conferir Breath, Bloom e Infinite com guitarra em legato, acordes e notas isoladas. A próxima proposta é a aba Matrix.

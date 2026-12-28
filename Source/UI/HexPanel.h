@@ -49,7 +49,7 @@ class HexPanel final : public ReverbEditor, private juce::Timer
         "Varia lentamente a velocidade de linhas alternadas. Requer MOD.",
         "De onda suave a triangular. Requer MOD.","Velocidade de PULSE e ORBIT.",
         "Pulsação de volume na cauda e nas vozes.","Movimento da cauda entre esquerda e direita.",
-        "Saturação suave da cauda e das vozes.","Mistura dos fragmentos com a cauda original.",
+        "Satura a cauda base. As vozes de PITCH passam limpas pelo Drive.","Mistura dos fragmentos com a cauda original.",
         "Duração de cada fragmento.","Varia a posição de leitura dos fragmentos.",
         "Mistura a leitura invertida dos fragmentos. Requer GRAIN.",
         "Reduz a ambiência enquanto a guitarra toca.","Nível de entrada que inicia o ducking.",
