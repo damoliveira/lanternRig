@@ -1373,12 +1373,28 @@ private:
         return true;
     }
 
+    static juce::File modelFileFor(ChainNodeType node, int model)
+    {
+        return blockFolder(node).getChildFile("model-" + juce::String(model) + ".settings");
+    }
+
+    static void chooseDrive(RigState& state, ChainNodeType node, int model)
+    {
+        juce::var personal;
+        if (model!=int(OdModel::Nam))
+        {
+            const auto file=modelFileFor(node,model);
+            if (file.existsAsFile()) personal=juce::JSON::parse(file);
+        }
+        blockSettings::selectDrive(state,node,model,personal);
+    }
+
     static juce::File modelDefault(ChainNodeType node, const juce::var& data)
     {
         const char* key = node == ChainNodeType::Comp ? "Type"
                         : blockSettings::family(node) == "FX" ? "FxModel" : "Mode";
         if (!data.hasProperty(key)) return {};
-        return blockFolder(node).getChildFile("model-" + juce::String(int(data.getProperty(key, -1))) + ".settings");
+        return modelFileFor(node,int(data.getProperty(key, -1)));
     }
 
     void manageFavorites(ChainNodeType node, juce::Array<juce::File> files)
@@ -1559,6 +1575,9 @@ private:
                 else if (action == 7)
                 {
                     RigState stock;
+                    const int mode=int(current.getProperty("Mode",-1));
+                    if ((type==ChainNodeType::Bb || type==ChainNodeType::Ts8) && mode!=int(OdModel::Nam))
+                        blockSettings::selectDrive(stock,type,mode);
                     stock.cabUseCustomIr = false;
                     stock.cabUseCustomIrB = false;
                     data = blockSettings::capture(stock, type, safe->fxSelection());
@@ -1579,7 +1598,9 @@ private:
         if (blockSettings::family(n).isNotEmpty())
         {
             const auto file = blockFolder(n).getChildFile("default.settings");
-            if (file.existsAsFile()) applyBlock(n, juce::JSON::parse(file));
+            const bool loaded=file.existsAsFile() && applyBlock(n, juce::JSON::parse(file));
+            if (!loaded && (n==ChainNodeType::Bb || n==ChainNodeType::Ts8))
+                chooseDrive(rigState,n,n==ChainNodeType::Bb ? int(OdModel::Bb) : int(OdModel::Ts8));
         }
         switch (n)
         {
@@ -1846,13 +1867,14 @@ private:
             slot->enableInstance(type,true);
             rigState.blockTrimDb[int(node)] = 0.f;
         }
-        else enableAddedNodeDefault(node);
-        if (type==ChainNodeType::Bb && driveModel>=0)
+        if (type==ChainNodeType::Bb && (driveModel>=0 || isExtra(node)))
         {
-            if (isExtra(node)) rigState.instances[extraIndex(node)]->od1Model=driveModel;
-            else if (node==ChainNodeType::Ts8) rigState.od2Model=driveModel;
-            else rigState.od1Model=driveModel;
+            auto& state=isExtra(node) ? *rigState.instances[extraIndex(node)] : rigState;
+            const auto slot=isExtra(node) ? ChainNodeType::Bb : node;
+            chooseDrive(state,slot,driveModel>=0 ? driveModel : int(OdModel::Bb));
+            (slot==ChainNodeType::Ts8 ? state.ts8Enabled : state.bbEnabled)=true;
         }
+        else if (!isExtra(node)) enableAddedNodeDefault(node);
     }
 
     void showInsertMenuForSeries(int stageIdx)
@@ -2826,10 +2848,49 @@ private:
         genericCombos.back()->setTextWhenNothingSelected("Load voice...");
     }
 
+    void addNativeDriveKnobs(RigState& slot, bool isOd1, int activeModel, juce::Colour acc)
+    {
+        const auto start=blockSettings::driveStart(OdModel(activeModel));
+        if (activeModel == static_cast<int>(OdModel::Ts8))
+        {
+            auto& drv = isOd1 ? slot.od1Ts8Drive : slot.ts8Drive;
+            auto& ton = isOd1 ? slot.od1Ts8Tone  : slot.ts8Tone;
+            auto& lvl = isOd1 ? slot.od1Ts8Level : slot.ts8Level;
+            addKnob("DRIVE", 0.0, 100.0, drv.load() * 100.0, start.gain, "%", 0, acc,
+                    [&drv](float v) { drv.store(v * 0.01f, std::memory_order_relaxed); });
+            addKnob("TONE", 0.0, 100.0, ton.load() * 100.0, start.tone, "%", 0, acc,
+                    [&ton](float v) { ton.store(v * 0.01f, std::memory_order_relaxed); });
+            addKnob("LEVEL", 0.0, 100.0, lvl.load() * 100.0, start.output, "%", 0, acc,
+                    [&lvl](float v) { lvl.store(v * 0.01f, std::memory_order_relaxed); });
+        }
+        else
+        {
+            auto& gn  = isOd1 ? slot.bbGain     : slot.od2BbGain;
+            auto& vol = isOd1 ? slot.bbVolume   : slot.od2BbVolume;
+            auto& bas = isOd1 ? slot.bbBassDb   : slot.od2BbBassDb;
+            auto& trb = isOd1 ? slot.bbTrebleDb : slot.od2BbTrebleDb;
+            addKnob("GAIN", 0.0, 100.0, gn.load() * 100.0, start.gain, "%", 0, acc,
+                    [&gn](float v) { gn.store(v * 0.01f, std::memory_order_relaxed); });
+            addKnob("VOLUME", 0.0, 100.0, vol.load() * 100.0, start.output, "%", 0, acc,
+                    [&vol](float v) { vol.store(v * 0.01f, std::memory_order_relaxed); });
+            addKnob("BASS", -15.0, 15.0, bas.load(), start.bass, " dB", 1, acc,
+                    [&bas](float v) { bas.store(v, std::memory_order_relaxed); });
+            addKnob("TREBLE", -15.0, 15.0, trb.load(), start.treble, " dB", 1, acc,
+                    [&trb](float v) { trb.store(v, std::memory_order_relaxed); });
+        }
+    }
+
     void editExtra(ChainNodeType type, RigState& slot, ExtraProcessor& processor)
     {
         using N = ChainNodeType;
         auto accent = getPedalBodyColour(type);
+        if (type==N::Bb && slot.od1Model.load()!=int(OdModel::Nam))
+        {
+            const int active=slot.od1Model.load();
+            addComboBox("MODE",odMenu(),active,[&slot](int m){ chooseDrive(slot,N::Bb,m); });
+            addNativeDriveKnobs(slot,true,active,accent);
+            return;
+        }
         if (type == N::Swell)
         {
             addKnob("ATTACK",10,3000,slot.swellAttack.load(),350," ms",0,accent,
@@ -2882,7 +2943,11 @@ private:
             if (name=="Mode")
             {
                 if (type==N::AmpA) choices=juce::StringArray{"NAM","AC30","Fender","Marshall","Fusion"};
-                if (type==N::Bb) choices=odMenu();
+                if (type==N::Bb)
+                {
+                    addComboBox("MODE",odMenu(),model,[&slot](int m){ chooseDrive(slot,N::Bb,m); });
+                    return;
+                }
                 if (type==N::Wah) choices=juce::StringArray{"Auto","Manual"};
             }
             if (name=="Type") choices=juce::StringArray{"Dyna OTA","Optical","1176 FET","VCA"};
@@ -3093,38 +3158,11 @@ private:
 
                 addComboBox("MODE", odMenu(), activeModel, [this, isOd1](int m)
                 {
-                    (isOd1 ? rigState.od1Model : rigState.od2Model).store(m);
+                    chooseDrive(rigState,isOd1 ? ChainNodeType::Bb : ChainNodeType::Ts8,m);
                 });
-
                 if (activeModel == int(OdModel::Nam))
                     addOdNamControls(isOd1 ? 0 : 1);
-                else if (activeModel == static_cast<int>(OdModel::Ts8))
-                {
-                    auto& drv = isOd1 ? rigState.od1Ts8Drive : rigState.ts8Drive;
-                    auto& ton = isOd1 ? rigState.od1Ts8Tone  : rigState.ts8Tone;
-                    auto& lvl = isOd1 ? rigState.od1Ts8Level : rigState.ts8Level;
-                    addKnob("DRIVE", 0.0, 100.0, drv.load() * 100.0, 0.0, "%", 0, acc,
-                            [&drv](float v) { drv.store(v * 0.01f, std::memory_order_relaxed); });
-                    addKnob("TONE", 0.0, 100.0, ton.load() * 100.0, 50.0, "%", 0, acc,
-                            [&ton](float v) { ton.store(v * 0.01f, std::memory_order_relaxed); });
-                    addKnob("LEVEL", 0.0, 100.0, lvl.load() * 100.0, 100.0, "%", 0, acc,
-                            [&lvl](float v) { lvl.store(v * 0.01f, std::memory_order_relaxed); });
-                }
-                else
-                {
-                    auto& gn  = isOd1 ? rigState.bbGain     : rigState.od2BbGain;
-                    auto& vol = isOd1 ? rigState.bbVolume   : rigState.od2BbVolume;
-                    auto& bas = isOd1 ? rigState.bbBassDb   : rigState.od2BbBassDb;
-                    auto& trb = isOd1 ? rigState.bbTrebleDb : rigState.od2BbTrebleDb;
-                    addKnob("GAIN", 0.0, 100.0, gn.load() * 100.0, 50.0, "%", 0, acc,
-                            [&gn](float v) { gn.store(v * 0.01f, std::memory_order_relaxed); });
-                    addKnob("VOLUME", 0.0, 100.0, vol.load() * 100.0, 55.0, "%", 0, acc,
-                            [&vol](float v) { vol.store(v * 0.01f, std::memory_order_relaxed); });
-                    addKnob("BASS", -15.0, 15.0, bas.load(), 0.5, " dB", 1, acc,
-                            [&bas](float v) { bas.store(v, std::memory_order_relaxed); });
-                    addKnob("TREBLE", -15.0, 15.0, trb.load(), 1.5, " dB", 1, acc,
-                            [&trb](float v) { trb.store(v, std::memory_order_relaxed); });
-                }
+                else addNativeDriveKnobs(rigState,isOd1,activeModel,acc);
                 break;
             }
 

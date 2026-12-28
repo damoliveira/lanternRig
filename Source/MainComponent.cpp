@@ -1609,11 +1609,13 @@ MainComponent::MainComponent()
     };
     addAndMakeVisible(ts8EnableButton);
 
-    configureRotary(ts8DriveSlider, ts8DriveLabel, "DRIVE", 0.0, 100.0, 0.0, "%", 0, PixelPalette::ts8Emerald,
+    constexpr auto tsStart=blockSettings::driveStart(OdModel::Ts8);
+    constexpr auto bbStart=blockSettings::driveStart(OdModel::Bb);
+    configureRotary(ts8DriveSlider, ts8DriveLabel, "DRIVE", 0.0, 100.0, tsStart.gain, "%", 0, PixelPalette::ts8Emerald,
                     [this](float v) { rigState.ts8Drive.store(v * 0.01f, std::memory_order_relaxed); });
-    configureRotary(ts8ToneSlider, ts8ToneLabel, "TONE", 0.0, 100.0, 50.0, "%", 0, PixelPalette::ts8Glow,
+    configureRotary(ts8ToneSlider, ts8ToneLabel, "TONE", 0.0, 100.0, tsStart.tone, "%", 0, PixelPalette::ts8Glow,
                     [this](float v) { rigState.ts8Tone.store(v * 0.01f, std::memory_order_relaxed); });
-    configureRotary(ts8LevelSlider, ts8LevelLabel, "LEVEL", 0.0, 100.0, 100.0, "%", 0, PixelPalette::ts8Emerald,
+    configureRotary(ts8LevelSlider, ts8LevelLabel, "LEVEL", 0.0, 100.0, tsStart.output, "%", 0, PixelPalette::ts8Emerald,
                     [this](float v) { rigState.ts8Level.store(v * 0.01f, std::memory_order_relaxed); });
 
     bbEnableButton.setWantsKeyboardFocus(false);
@@ -1634,13 +1636,13 @@ MainComponent::MainComponent()
         addChildComponent(odEdit[i]);
     }
 
-    configureRotary(bbGainSlider, bbGainLabel, "GAIN", 0.0, 100.0, 50.0, "%", 0, PixelPalette::bbGold,
+    configureRotary(bbGainSlider, bbGainLabel, "GAIN", 0.0, 100.0, bbStart.gain, "%", 0, PixelPalette::bbGold,
                     [this](float v) { rigState.bbGain.store(v * 0.01f, std::memory_order_relaxed); });
-    configureRotary(bbVolSlider, bbVolLabel, "VOL", 0.0, 100.0, 55.0, "%", 0, PixelPalette::bbGold,
+    configureRotary(bbVolSlider, bbVolLabel, "VOL", 0.0, 100.0, bbStart.output, "%", 0, PixelPalette::bbGold,
                     [this](float v) { rigState.bbVolume.store(v * 0.01f, std::memory_order_relaxed); });
-    configureRotary(bbBassSlider, bbBassLabel, "BASS", -15.0, 15.0, 0.5, " dB", 1, PixelPalette::bbRoyalBlue,
+    configureRotary(bbBassSlider, bbBassLabel, "BASS", -15.0, 15.0, bbStart.bass, " dB", 1, PixelPalette::bbRoyalBlue,
                     [this](float v) { rigState.bbBassDb.store(v, std::memory_order_relaxed); });
-    configureRotary(bbTrebleSlider, bbTrebleLabel, "TREB", -15.0, 15.0, 1.5, " dB", 1, PixelPalette::bbRoyalBlue,
+    configureRotary(bbTrebleSlider, bbTrebleLabel, "TREB", -15.0, 15.0, bbStart.treble, " dB", 1, PixelPalette::bbRoyalBlue,
                     [this](float v) { rigState.bbTrebleDb.store(v, std::memory_order_relaxed); });
 
     // -------------------------------------------------------------------------

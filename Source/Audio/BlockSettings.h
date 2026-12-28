@@ -377,4 +377,55 @@ inline bool apply(RigState& s, Node node, const juce::var& data, bool separateWh
     }
     return true;
 }
+
+// Starting points for an explicit model choice, never part of preset or scene recall.
+// Gain, output and tone are percentages. The two active shelves are in dB.
+struct DriveStart
+{
+    float gain, output, bass, treble, tone;
+};
+inline constexpr DriveStart driveStart(OdModel model) noexcept
+{
+    switch (model)
+    {
+        case OdModel::Ts8:          return {  8, 74,  0,    0,   52 };
+        case OdModel::Bb:           return { 40, 35,  0.5f, 1,    0 };
+        case OdModel::Klon:         return { 20, 61, -0.5f, 1,    0 };
+        case OdModel::Timmy:        return { 38, 51, -1,   -0.5f, 0 };
+        case OdModel::MorningGlory: return { 32, 54,  0,    0.5f, 0 };
+        case OdModel::Ocd:          return { 45, 50,  0.5f,-0.5f, 0 };
+        case OdModel::Rat:          return { 52, 50,  0,   -2,    0 };
+        case OdModel::Muff:         return { 68, 52,  1,   -1,    0 };
+        case OdModel::FuzzFace:     return { 87, 51, -1,    0,    0 };
+        case OdModel::EpBoost:      return { 14, 61,  0,    0.5f, 0 };
+        case OdModel::Nam:          return {};
+    }
+    return {};
+}
+
+inline void selectDrive(RigState& state, Node node, int model, const juce::var& personal = {})
+{
+    if ((node!=Node::Bb && node!=Node::Ts8) || model<0 || model>lastOdModel) return;
+    const bool second=node==Node::Ts8;
+    if (model!=int(OdModel::Nam))
+    {
+        if (personal.isObject() && int(personal.getProperty("Mode",-1))==model
+            && apply(state,node,personal)) return;
+        const auto start=driveStart(OdModel(model));
+        if (model==int(OdModel::Ts8))
+        {
+            (second ? state.ts8Drive : state.od1Ts8Drive)=start.gain/100.f;
+            (second ? state.ts8Tone : state.od1Ts8Tone)=start.tone/100.f;
+            (second ? state.ts8Level : state.od1Ts8Level)=start.output/100.f;
+        }
+        else
+        {
+            (second ? state.od2BbGain : state.bbGain)=start.gain/100.f;
+            (second ? state.od2BbVolume : state.bbVolume)=start.output/100.f;
+            (second ? state.od2BbBassDb : state.bbBassDb)=start.bass;
+            (second ? state.od2BbTrebleDb : state.bbTrebleDb)=start.treble;
+        }
+    }
+    (second ? state.od2Model : state.od1Model)=model;
+}
 }

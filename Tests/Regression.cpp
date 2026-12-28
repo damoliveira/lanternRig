@@ -2430,6 +2430,55 @@ void modulationLevels()
 void testDriveVoices()
 {
     using N=ChainNodeType;
+    {
+        RigState rig;
+        DriveSection section;
+        section.prepare(48000,240);
+        rig.odNam[0].inputDb=-5.f;
+        for(int model=0;model<=lastOdModel;++model)
+        {
+            rig.bbEnabled=false;
+            rig.ts8Enabled=false;
+            rig.od2BbGain=.99f;
+            blockSettings::selectDrive(rig,N::Bb,model);
+            check(rig.od2BbGain==.99f && rig.od1Model==model && !rig.bbEnabled,"Isolated OD selection");
+            blockSettings::selectDrive(rig,N::Ts8,model);
+            check(!rig.ts8Enabled && rig.od2Model==model && rig.odNam[0].inputDb==-5.f,"Drive bypass and NAM trim");
+            if(model==int(OdModel::Nam)) continue;
+            auto start=blockSettings::driveStart(OdModel(model));
+            if(model==int(OdModel::Ts8))
+                check(rig.ts8Drive==.08f && rig.od1Ts8Tone==.52f && rig.ts8Level==.74f,"TS8 boost defaults");
+            else
+                check(start.output>0 && rig.bbGain==start.gain/100.f && rig.od2BbGain==rig.bbGain
+                      && rig.od2BbVolume==start.output/100.f && rig.bbBassDb==start.bass
+                      && rig.od2BbTrebleDb==start.treble,"Model-specific defaults");
+            rig.bbEnabled=true;
+            double in=0,out=0;
+            for(int block=0;block<40;++block)
+            {
+                float data[240];
+                for(int j=0;j<240;++j)
+                {
+                    const double t=(240*block+j)*juce::MathConstants<double>::twoPi/48000;
+                    data[j]=float(.085*std::sin(110*t)+.055*std::sin(330*t)+.035*std::sin(880*t));
+                    if(block>=20) in+=data[j]*data[j];
+                }
+                section.processSingleBb(data,240,rig);
+                if(block>=20) for(float y:data) out+=y*y;
+            }
+            double delta=10*std::log10(out/in);
+            std::cout<<odNames[model]<<" starting level "<<delta<<" dB\n";
+            check(delta>-6 && delta<7,"Drive starting level");
+        }
+        rig.bbGain=.79f;
+        const auto personal=blockSettings::capture(rig,N::Bb);
+        blockSettings::selectDrive(rig,N::Ts8,int(OdModel::EpBoost),personal);
+        check(rig.od2BbGain==.79f,"Personal default across drive slots");
+        blockSettings::selectDrive(rig,N::Ts8,int(OdModel::Klon),personal);
+        check(rig.od2BbGain==.20f,"Ignore default from another model");
+        blockSettings::selectDrive(rig,N::Bb,int(OdModel::EpBoost));
+        check(rig.bbGain==.14f && rig.bbVolume==.61f,"Selecting a drive again restores the starting point");
+    }
     RigState s;
     AssignManager assigns;
     ChainTopology graph;
