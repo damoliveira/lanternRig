@@ -16,6 +16,7 @@ public:
         setResizable(false, false);
         panel.setSize(530, 336);
         selector.setBounds(20, 288, 490, 34);
+        selector.setTooltip("Choose Whole Preset (Smart Level Match) or a single block (Auto Gain Match).");
         panel.addAndMakeVisible(selector);
         selector.onChange = [this]
         {
@@ -39,7 +40,7 @@ public:
         auto button = [this](juce::TextButton& b, int x, int y, int w)
         {
             b.setBounds(x, y, w, 34);
-            b.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff19372f));
+            b.setColour(juce::TextButton::buttonColourId, LanternUI::deepTint);
             b.setColour(juce::TextButton::textColourOffId, PixelPalette::ts8Glow);
             panel.addAndMakeVisible(b);
         };
@@ -49,6 +50,12 @@ public:
         button(apply, 146, 205, 110);
         button(cancel, 262, 205, 110);
         button(reset, 378, 205, 132);
+        reference.setTooltip("Measure the reference preset (or bypassed block) loudness while playing your riff.");
+        target.setTooltip("Measure the target preset (or engaged block) loudness and compute the suggested trim.");
+        preview.setTooltip("Audition the suggested trim live before applying.");
+        apply.setTooltip("Apply the suggested trim to the current preset/block (click SAVE to keep permanently).");
+        cancel.setTooltip("Discard the current measurement and stop previewing.");
+        reset.setTooltip("Reset the selected preset or block trim back to 0.0 dB.");
         reference.onClick = [this] { begin(true); };
         target.onClick = [this] { begin(false); };
         preview.onClick = [this]

@@ -44,6 +44,7 @@ public:
         metroTimeSigBox.addItem("2/4", 4);
         metroTimeSigBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
         metroTimeSigBox.setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
+        metroTimeSigBox.setTooltip("Metronome time signature (beats per bar).");
         metroTimeSigBox.onChange = [this] { rigState.metroTimeSig.store(std::clamp(metroTimeSigBox.getSelectedId() - 1, 0, 3), std::memory_order_relaxed); };
         addAndMakeVisible(metroTimeSigBox);
 
@@ -54,6 +55,7 @@ public:
         metroSubdivBox.addItem("1/16", 5);
         metroSubdivBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
         metroSubdivBox.setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
+        metroSubdivBox.setTooltip("Click rhythmic subdivision synced to Master BPM.");
         metroSubdivBox.onChange = [this] { rigState.metroSubdiv.store(std::clamp(metroSubdivBox.getSelectedId() - 1, 0, 4), std::memory_order_relaxed); };
         addAndMakeVisible(metroSubdivBox);
 
@@ -62,11 +64,13 @@ public:
         metroSoundBox.addItem("Shaker / Hat", 3);
         metroSoundBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
         metroSoundBox.setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
+        metroSoundBox.setTooltip("Select metronome click timbre.");
         metroSoundBox.onChange = [this] { rigState.metroSound.store(std::clamp(metroSoundBox.getSelectedId() - 1, 0, 2), std::memory_order_relaxed); };
         addAndMakeVisible(metroSoundBox);
 
         metroAccentBtn.setWantsKeyboardFocus(false);
         metroAccentBtn.setColour(juce::ToggleButton::tickColourId, PixelPalette::textGold);
+        metroAccentBtn.setTooltip("Emphasize beat 1 of each bar with a higher accent click.");
         metroAccentBtn.onClick = [this] { rigState.metroAccentBeat1.store(metroAccentBtn.getToggleState(), std::memory_order_relaxed); };
         addAndMakeVisible(metroAccentBtn);
 
@@ -86,6 +90,7 @@ public:
                              rigState.metroVolumeDb.store(v, std::memory_order_relaxed);
                              metroVolVal.setText(juce::String(v, 1) + " dB", juce::dontSendNotification);
                          });
+        metroVolSlider.setTooltip("Metronome click output volume (-36 dB to 0 dB). Double-click to reset.");
 
         syncAll();
         startTimerHz(20);
@@ -115,7 +120,7 @@ public:
                                               metroLedsBounds.getY(), ledW, metroLedsBounds.getHeight());
                 const bool lit = on && (curBeat == b) && (pulse > 0.12f);
                 const auto litCol = (b == 0) ? PixelPalette::textGold : PixelPalette::emeraldWill;
-                const auto fill = lit ? juce::Colour(0xFF10241C).interpolatedWith(litCol, pulse) : PixelPalette::panelWell;
+                const auto fill = lit ? LanternUI::deepTint.interpolatedWith(litCol, pulse) : PixelPalette::panelWell;
                 PixelArtAssets::drawPixelFrame(g, r, fill, PixelPalette::outlineDark,
                                                lit ? litCol : PixelPalette::bevelLight, PixelPalette::bevelShadow, false);
                 g.setFont(assets.makeMonoFont(15.0f, true));
