@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "UI/TextInputFocus.h"
 #include <functional>
 #include <memory>
 #include "Audio/AudioEngine.h"
@@ -357,6 +358,7 @@ private:
         aw->addTextEditor("val", defVal, "Name:");
         aw->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
         aw->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+        focusDialogInput(*aw,"val");
         aw->enterModalState(true, juce::ModalCallbackFunction::create([aw, fn = std::move(onOk)](int res)
         {
             if (res == 1)

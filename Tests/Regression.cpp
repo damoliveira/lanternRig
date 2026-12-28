@@ -27,6 +27,7 @@
 #include "UI/CodexPanel.h"
 #include "UI/HexPanel.h"
 #include "UI/GlobalInputPanel.h"
+#include "UI/TextInputFocus.h"
 #include "UI/BpmField.h"
 #include <cmath>
 #include <iostream>
@@ -2452,6 +2453,25 @@ int main(int argc, char** argv)
                 for (const auto& file : files) compareNam(file);
             }
             else compareNam(path);
+            return 0;
+        }
+        if (argc==2 && juce::String(argv[1])=="text-focus")
+        {
+            juce::ScopedJuceInitialiser_GUI gui;
+            for(const auto* id:{"val","name","filter","presetName","scName","value"})
+            {
+                juce::AlertWindow dialog("Edit","",juce::MessageBoxIconType::NoIcon);
+                dialog.addTextEditor(id,"Original");
+                dialog.addComboBox("choice",{"One","Two"});
+                dialog.addButton("OK",1,juce::KeyPress(juce::KeyPress::returnKey));
+                dialog.addButton("Cancel",0,juce::KeyPress(juce::KeyPress::escapeKey));
+                worship::focusDialogInput(dialog,id);
+                auto* field=dialog.getTextEditor(id);
+                check(juce::KeyboardFocusTraverser().getDefaultComponent(&dialog)==field,"Initial text focus");
+                static_cast<juce::Component*>(field)->focusGained(juce::Component::focusChangedDirectly);
+                field->insertTextAtCaret("Novo");
+                check(dialog.getTextEditorContents(id)=="Novo","First input replaces existing name");
+            }
             return 0;
         }
         if (argc==2 && juce::String(argv[1])=="input-auto")

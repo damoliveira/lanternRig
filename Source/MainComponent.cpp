@@ -9,6 +9,7 @@
 #include "UI/AmbientPanel.h"
 #include "UI/HexPanel.h"
 #include "UI/GlobalInputPanel.h"
+#include "UI/TextInputFocus.h"
 #include "UI/MidiMapDialog.h"
 #include "UI/PhoneRemoteDialog.h"
 #include "UI/StudioSuiteDialog.h"
@@ -3082,6 +3083,7 @@ void MainComponent::showSceneContextMenu(int sceneIdx)
                 cb->setSelectedId(static_cast<int>(cur.color) + 1, juce::dontSendNotification);
             aw->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
             aw->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+            focusDialogInput(*aw,"scName");
             aw->enterModalState(true, juce::ModalCallbackFunction::create([this, aw, sceneIdx](int res)
             {
                 if (res == 1)
@@ -3562,6 +3564,7 @@ void MainComponent::promptSavePreset()
     aw->addButton("SAVE", 1, juce::KeyPress(juce::KeyPress::returnKey));
     aw->addButton("CANCEL", 0, juce::KeyPress(juce::KeyPress::escapeKey));
 
+    focusDialogInput(*aw,"presetName");
     aw->enterModalState(true, juce::ModalCallbackFunction::create([this, aw](int result)
     {
         if (result == 1)

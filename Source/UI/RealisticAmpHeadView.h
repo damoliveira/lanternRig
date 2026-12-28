@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "UI/TextInputFocus.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -63,9 +64,9 @@ public:
             juce::String(getMinimum(), decimals) + " ... " + juce::String(getMaximum(), decimals) + suffix,
             juce::MessageBoxIconType::NoIcon, this);
         dialog->addTextEditor("value", currentText);
-        dialog->getTextEditor("value")->selectAll();
         dialog->addButton("Apply", 1, juce::KeyPress(juce::KeyPress::returnKey));
         dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+        focusDialogInput(*dialog,"value");
         dialog->enterModalState(true, juce::ModalCallbackFunction::create(
             [dialog, safe = juce::Component::SafePointer<StudioHardwareKnob>(this)](int result)
             {

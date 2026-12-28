@@ -1,5 +1,6 @@
 #pragma once
 #include "Audio/AudioEngine.h"
+#include "UI/TextInputFocus.h"
 #include "UI/PixelArtAssets.h"
 
 namespace worship
@@ -55,6 +56,7 @@ private:
             updateMode();
         }
         level.setInputRestrictions(6, "-+0123456789.,");
+        focusTextOnOpen(level);
         level.setTextToShowWhenEmpty("dBu", LanternUI::muted);
         if (s.namInputReference() != RigState::noCalibration)
             level.setText(juce::String(s.namInputReference(), 1), false);

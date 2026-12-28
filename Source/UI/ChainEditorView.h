@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "UI/TextInputFocus.h"
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -1406,6 +1407,7 @@ private:
             for (int i = 0; i < 3; ++i) dialog->getButton(i)->setEnabled(any);
         };
         search->onTextChange();
+        focusDialogInput(*dialog,"filter");
         dialog->enterModalState(true, juce::ModalCallbackFunction::create(
             [safe = juce::Component::SafePointer<ChainEditorView>(this), matches, files, node](int action)
         {
@@ -1419,9 +1421,9 @@ private:
                 auto* rename = new juce::AlertWindow("Rename favorite", "New name",
                     juce::MessageBoxIconType::NoIcon, safe.getComponent());
                 rename->addTextEditor("name", file.getFileNameWithoutExtension());
-                rename->getTextEditor("name")->selectAll();
                 rename->addButton("Rename", 1, juce::KeyPress(juce::KeyPress::returnKey));
                 rename->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+                focusDialogInput(*rename,"name");
                 rename->enterModalState(true, juce::ModalCallbackFunction::create([rename, file](int ok)
                 {
                     if (!ok) return;
@@ -1533,6 +1535,7 @@ private:
                     dialog->addTextEditor("name", "");
                     dialog->addButton("Save", 1, juce::KeyPress(juce::KeyPress::returnKey));
                     dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+                    focusDialogInput(*dialog,"name");
                     dialog->enterModalState(true, juce::ModalCallbackFunction::create([dialog, folder, current](int result)
                     {
                         if (!result) return;
@@ -1641,12 +1644,7 @@ private:
                 rebuildFilter();
                 setSize(310, 320);
 
-                juce::Component::SafePointer<juce::TextEditor> safeSearch(&searchBox);
-                juce::MessageManager::callAsync([safeSearch]
-                {
-                    if (safeSearch != nullptr && safeSearch->isShowing())
-                        safeSearch->grabKeyboardFocus();
-                });
+                focusTextOnOpen(searchBox);
             }
 
             void resized() override

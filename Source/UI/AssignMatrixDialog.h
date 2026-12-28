@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "UI/TextInputFocus.h"
 #include <array>
 #include <functional>
 #include <memory>
@@ -77,6 +78,7 @@ public:
                 notifyChanged();
             };
             addAndMakeVisible(ce.nameEdit);
+            if(i==0) focusTextOnOpen(ce.nameEdit);
 
             ce.colorBox.addItem("Ouro", 1);
             ce.colorBox.addItem("Carmim", 2);
