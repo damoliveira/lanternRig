@@ -168,8 +168,9 @@ enum class RigParamId : int
     MetroSwingPercent,
     PogSub2Oct,
     PogDetune,
-
-    Count
+    Hex1,
+    Hex2 = Hex1 + int(HexSettings::Count),
+    Count = Hex2 + int(HexSettings::Count)
 };
 
 struct CtrlMacroConfig
@@ -178,6 +179,8 @@ struct CtrlMacroConfig
     CtrlColor    color     { CtrlColor::Gold };
     bool         momentary { false };  // false = Toggle, true = Momentary
 };
+
+enum class AssignCurve { Linear, Exponential, Logarithmic };
 
 struct AssignSlot
 {
@@ -189,6 +192,7 @@ struct AssignSlot
     float             minValue    { 0.0f }; // Value when source = OFF / 0% (normalized 0..1 or discrete int)
     float             maxValue    { 1.0f }; // Value when source = ON / 100% (min > max supported!)
     AssignTriggerMode triggerMode { AssignTriggerMode::Toggle };
+    AssignCurve curve { AssignCurve::Linear };
 };
 
 /**
@@ -232,6 +236,18 @@ public:
     bool toggleCtrl(int ctrlIdx, RigState& state);
     bool setCtrlState(int ctrlIdx, bool active, RigState& state);
     bool evaluateInternalTrigger(AssignSourceType internalSource, bool isActive, RigState& state);
+
+    // Negative values are UI requests. The MIDI thread publishes one CC without touching the editor.
+    void beginLearn() noexcept { learnCc.store(-2); }
+    void cancelLearn() noexcept { learnCc.store(-1); }
+    bool captureCc(int cc) noexcept
+    {
+        if (learnCc.load(std::memory_order_relaxed)==-1) return false;
+        int armed = -2;
+        return learnCc.compare_exchange_strong(armed,cc) || armed == cc;
+    }
+    int learnedCc() const noexcept { return learnCc.load(); }
+    static float shape(float position, AssignCurve curve) noexcept;
     bool evaluateExpPedalUi(float norm01, RigState& state);
 
     // -------------------------------------------------------------------------
@@ -282,9 +298,11 @@ private:
         std::atomic<float> minValue    { 0.0f };
         std::atomic<float> maxValue    { 1.0f };
         std::atomic<int>   triggerMode { 0 };
+        std::atomic<int>   curve { 0 };
     };
 
     std::array<CtrlMacroConfig, kNumCtrlMacros> ctrlMacros;
+    std::atomic<int> learnCc {-1};
     std::vector<AssignSlot>                     assignSlots;
     bool                                        inEvaluateGuard { false };
 

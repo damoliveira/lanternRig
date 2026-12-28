@@ -167,6 +167,8 @@ bool MidiControllerManager::routePort(MidiPortProfile& port,const juce::MidiMess
     const auto b=port.get(row);
     if(b.event!=event) return true;
     if(k==P::PC) port.banks[msg.getChannel()-1]=-1;
+    if (assign && k==P::CC && b.target==MidiTarget::ExpPedal && number!=0 && number!=32
+        && assign->captureCc(number)) return true;
     const int prev=port.values[row].exchange(value);
     ++port.hits[row];
     if(b.target==MidiTarget::None) return true;
@@ -572,6 +574,8 @@ void MidiControllerManager::processIncomingMidiMessage(const juce::MidiMessage& 
     }
 
     // 2c. Normal CC Dispatch
+    // Only learn CCs that reach the preset, respecting controller profiles and bank prefixes.
+    if (assignManager && ccNum != 0 && ccNum != 32 && assignManager->captureCc(ccNum)) return;
     auto& previous=port ? port->previous[(message.getChannel()-1)*128+ccNum] : prevCcValues[static_cast<size_t>(ccNum)];
     const uint8_t prevVal=std::exchange(previous,static_cast<uint8_t>(ccVal));
 

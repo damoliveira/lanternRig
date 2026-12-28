@@ -49,6 +49,14 @@ O painel aprende CC, Program Change e notas. Configure CC 0 e 32 manualmente, po
 
 Por padrão, comandos sem vínculo seguem o mapa global. Marque **Somente perfil** para ignorá-los. Você pode reutilizar destinos do mapa global e exportar ou importar perfis do LanternRig. O aprendizado usa as mensagens transmitidas pela pedaleira e não lê os Assigns internos do fabricante.
 
+## Pedal de expressão e curvas no ASSIGN
+
+1. Em **ASSIGN**, use **+ ADD** e escolha **EXP PEDAL** para aproveitar a calibração da controladora. Para aprender um CC direto, selecione o destino, clique em **LEARN CC**, mova o pedal e escolha **CONT**. Clique em **CANCELAR** para interromper. A captura usa Omni e respeita o filtro global. Se o perfil já redireciona o CC para outra ação, confira o vínculo em MIDI.
+2. Ajuste o destino no editor do efeito. Em **ASSIGN**, clique em **SET MIN** para copiar o valor atual. Repita com outra regulagem e **SET MAX**. Os dois botões leem o parâmetro de destino, não a posição do pedal. Inverta os limites para reduzir o efeito ao avançar o pedal.
+3. Escolha uma curva por regra. **Linear** acompanha o curso do pedal, **Exponencial** concentra a mudança no final e **Logarítmica** no início. Salve o preset com **SAVE**.
+
+Para abrir a ambiência, use duas regras com a mesma origem. Experimente **HEX 1 → Width** de 40% a 90% em Linear e **HEX 1 → LevelA** de 0% a 25% em Exponencial. Selecione HEX no primeiro reverb para ouvir as mudanças. HEX 2 controla o segundo reverb. Cada grupo oferece 40 parâmetros em escala normalizada de 0 a 100%.
+
 ## Central NAM / IR
 
 Em **NAM/IR**, escolha NAM ou IR. A busca inclui subpastas de Models e IRs. Use **Atualizar** depois de copiar novos arquivos.

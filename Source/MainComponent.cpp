@@ -2580,6 +2580,7 @@ void MainComponent::openAssignMatrixDialog()
         this,
         [this]
         {
+            markPatchDirty();
             refreshCtrlDeckVisuals();
             pushCtrlMetaToRemote();
         },

@@ -82,7 +82,7 @@ static constexpr ParamMeta kParamTable[] = {
     { RigParamId::CabHighCutHz,   "CabHighCutHz",   "Cab",    "Cab High-Cut",     ParamValueKind::Continuous,3000.0f,18000.0f, " Hz", 0 },
 
     { RigParamId::ModEnabled,     "ModEnabled",     "Mod",    "Mod Bypass",       ParamValueKind::Bool,         0.0f,   1.0f,  "",    0 },
-    { RigParamId::ModMode,        "ModMode",        "Mod",    "Mod Mode",         ParamValueKind::Discrete,     0.0f,   3.0f,  "",    0 },
+    { RigParamId::ModMode,        "ModMode",        "Mod",    "Mod Mode",         ParamValueKind::Discrete,     0.0f,   4.0f,  "",    0 },
     { RigParamId::ModSync,        "ModSync",        "Mod",    "Mod Rate Mode",    ParamValueKind::Discrete,     0.0f,   1.0f,  "",    0 },
     { RigParamId::ModDepth,       "ModDepth",       "Mod",    "Mod Depth",        ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
     { RigParamId::ModMix,         "ModMix",         "Mod",    "Mod Mix",          ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
@@ -121,13 +121,23 @@ static constexpr ParamMeta kParamTable[] = {
     { RigParamId::PogDetune, "PogDetune", "POG", "POG Detune", ParamValueKind::Continuous, 0.0f, 15.0f, " ct", 1 }
 };
 
-static_assert(std::size(kParamTable) == static_cast<size_t>(RigParamId::Count),
+static_assert(std::size(kParamTable) == static_cast<size_t>(RigParamId::Hex1),
               "kParamTable must match RigParamId enum 1-to-1");
 
 inline const ParamMeta& getMeta(RigParamId id) noexcept
 {
+    static constexpr ParamMeta hex[] = {
+        {RigParamId::Hex1, "", "HEX 1", "", ParamValueKind::Continuous,0,100,"%",1},
+        {RigParamId::Hex2, "", "HEX 2", "", ParamValueKind::Continuous,0,100,"%",1}
+    };
     const int idx = std::clamp(static_cast<int>(id), 0, static_cast<int>(RigParamId::Count) - 1);
+    if (idx >= int(RigParamId::Hex1)) return hex[idx >= int(RigParamId::Hex2)];
     return kParamTable[idx];
+}
+int hexIndex(RigParamId id) noexcept
+{
+    if (id < RigParamId::Hex1 || id >= RigParamId::Count) return -1;
+    return int(id) - int(id >= RigParamId::Hex2 ? RigParamId::Hex2 : RigParamId::Hex1);
 }
 } // namespace
 
@@ -154,6 +164,7 @@ void AssignManager::loadPresetConfig(const std::array<CtrlMacroConfig, kNumCtrlM
                                      RigState& state)
 {
     ctrlMacros = macros;
+    cancelLearn();
     assignSlots.clear();
     const size_t limit = std::min<size_t>(slots.size(), kMaxAssignSlots);
     for (size_t i = 0; i < limit; ++i)
@@ -239,6 +250,7 @@ void AssignManager::syncToRtTable() noexcept
             dst.minValue.store(s.minValue, std::memory_order_relaxed);
             dst.maxValue.store(s.maxValue, std::memory_order_relaxed);
             dst.triggerMode.store(static_cast<int>(s.triggerMode), std::memory_order_relaxed);
+            dst.curve.store(int(s.curve), std::memory_order_relaxed);
             dst.enabled.store(s.enabled, std::memory_order_release);
         }
         else
@@ -326,6 +338,15 @@ bool AssignManager::evaluateInternalTrigger(AssignSourceType internalSource, boo
     return anyApplied;
 }
 
+float AssignManager::shape(float position, AssignCurve curve) noexcept
+{
+    const float t = std::clamp(position,0.f,1.f);
+    if (t==0 || t==1) return t;
+    if (curve==AssignCurve::Exponential) return std::expm1(t * 2.f) / 6.3890561f;
+    if (curve==AssignCurve::Logarithmic) return std::log1p(t * 6.3890561f) * .5f;
+    return t;
+}
+
 bool AssignManager::evaluateExpPedalUi(float norm01, RigState& state)
 {
     const float t = std::clamp(norm01, 0.0f, 1.0f);
@@ -335,7 +356,7 @@ bool AssignManager::evaluateExpPedalUi(float norm01, RigState& state)
     {
         if (slot.enabled && slot.source == AssignSourceType::ExpPedal)
         {
-            applyInterpolatedSlot(slot.target, slot.minValue, slot.maxValue, t, state);
+            applyInterpolatedSlot(slot.target, slot.minValue, slot.maxValue, shape(t,slot.curve), state);
             anyApplied = true;
         }
     }
@@ -388,7 +409,7 @@ bool AssignManager::processMidiCcLockFree(int ccNum, int ccVal, int midiCh, bool
 
         if (src == AssignSourceType::ExpPedal || mode == AssignTriggerMode::Continuous)
         {
-            applyInterpolatedSlot(target, minV, maxV, norm01, state);
+            applyInterpolatedSlot(target, minV, maxV, shape(norm01,AssignCurve(s.curve.load(std::memory_order_relaxed))), state);
             anyApplied = true;
         }
         else if (mode == AssignTriggerMode::Momentary)
@@ -415,12 +436,28 @@ bool AssignManager::processMidiCcLockFree(int ccNum, int ccVal, int midiCh, bool
 // Parameter Registry & Human-Readable Formatting
 // =============================================================================
 ParamValueKind AssignManager::getParamValueKind(RigParamId id) noexcept { return getMeta(id).kind; }
-juce::String   AssignManager::getParamDisplayName(RigParamId id)       { return getMeta(id).display; }
+juce::String   AssignManager::getParamDisplayName(RigParamId id)
+{
+    if (const int i=hexIndex(id); i>=0) return juce::String(HexSettings::keys[i]).substring(3);
+    return getMeta(id).display;
+}
 juce::String   AssignManager::getParamGroupName(RigParamId id)         { return getMeta(id).group; }
-juce::String   AssignManager::getParamKey(RigParamId id)               { return getMeta(id).key; }
+juce::String   AssignManager::getParamKey(RigParamId id)
+{
+    if (const int i=hexIndex(id); i>=0)
+        return juce::String(id>=RigParamId::Hex2 ? "R2_" : "R1_")+HexSettings::keys[i];
+    return getMeta(id).key;
+}
 
 RigParamId AssignManager::paramFromKey(const juce::String& key)
 {
+    if (key.startsWith("R1_") || key.startsWith("R2_"))
+    {
+        const auto name=key.substring(3);
+        for (int i=0;i<int(HexSettings::Count);++i)
+            if (name==HexSettings::keys[i])
+                return RigParamId(int(key.startsWith("R2_") ? RigParamId::Hex2 : RigParamId::Hex1)+i);
+    }
     for (const auto& m : kParamTable)
         if (key == m.key)
             return m.id;
@@ -439,7 +476,7 @@ juce::StringArray AssignManager::getDiscreteOptions(RigParamId id)
         case RigParamId::AmpMode:        return { "NAM", "AC30", "Fender", "Marshall", "Fusion" };
         case RigParamId::AmpFusionRock:  return { "Jazz", "Rock" };
         case RigParamId::CabStereoSpread:return { "Mono Blend", "Stereo Spread" };
-        case RigParamId::ModMode:        return { "Stereo Chorus", "Harmonic Trem", "Optical Trem", "MicroPitch" };
+        case RigParamId::ModMode:        return { "Stereo Chorus", "Harmonic Trem", "Optical Trem", "MicroPitch", "Phaser" };
         case RigParamId::ModSync:        return { "Free Hz", "BPM Sync" };
         case RigParamId::DelayMode:      return { "Dual Stereo", "Digital", "Analog BBD", "Tape Echo", "Multi-Head", "Ping-Pong", "Ducking", "Reverse" };
         case RigParamId::DelaySubdiv:    return { "FREE (ms)", "1/1", "1/2.", "1/2", "1/2T", "1/4.", "1/4", "1/4T", "1/8.", "1/8", "1/8T", "2/3", "1/16.", "1/16", "1/16T", "3/4", "GOLDEN" };
@@ -479,6 +516,8 @@ juce::String AssignManager::formatParamValue(RigParamId id, float storedValue)
 
 float AssignManager::readParamFromState(RigParamId id, const RigState& s) noexcept
 {
+    if (const int i=hexIndex(id); i>=0)
+        return (id>=RigParamId::Hex2 ? s.hex2 : s.hex).values[i].load(std::memory_order_relaxed);
     const auto& m = getMeta(id);
     auto toNorm = [&](float phys) noexcept -> float
     {
@@ -588,6 +627,11 @@ float AssignManager::readParamFromState(RigParamId id, const RigState& s) noexce
 
 void AssignManager::writeParamToState(RigParamId id, float v, RigState& s) noexcept
 {
+    if (const int i=hexIndex(id); i>=0)
+    {
+        (id>=RigParamId::Hex2 ? s.hex2 : s.hex).values[i].store(std::clamp(v,0.f,1.f),std::memory_order_relaxed);
+        return;
+    }
     const auto& m = getMeta(id);
     auto fromNorm = [&](float n) noexcept -> float
     {
@@ -656,7 +700,7 @@ void AssignManager::writeParamToState(RigParamId id, float v, RigState& s) noexc
         case RigParamId::CabHighCutHz:    s.cabHighCutHz.store(fromNorm(v), std::memory_order_relaxed); break;
 
         case RigParamId::ModEnabled:      s.modEnabled.store(v >= 0.5f, std::memory_order_relaxed); break;
-        case RigParamId::ModMode:         s.modMode.store(std::clamp(static_cast<int>(std::round(v)), 0, 3), std::memory_order_relaxed); break;
+        case RigParamId::ModMode:         s.modMode.store(std::clamp(static_cast<int>(std::round(v)), 0, 4), std::memory_order_relaxed); break;
         case RigParamId::ModSync:         s.modSync.store(v >= 0.5f, std::memory_order_relaxed); break;
         case RigParamId::ModDepth:        s.modDepth.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
         case RigParamId::ModMix:          s.modMix.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
@@ -865,6 +909,8 @@ juce::var AssignManager::assignSlotsToJson(const std::vector<AssignSlot>& slots)
         o->setProperty("minValue",    s.minValue);
         o->setProperty("maxValue",    s.maxValue);
         o->setProperty("triggerMode", getTriggerModeKey(s.triggerMode));
+        if (s.curve!=AssignCurve::Linear)
+            o->setProperty("curve",s.curve==AssignCurve::Exponential ? "exp" : "log");
         arr.add(juce::var(o));
     }
     return arr;
@@ -894,6 +940,9 @@ void AssignManager::assignSlotsFromJson(const juce::var& v, std::vector<AssignSl
                 s.minValue    = o->hasProperty("minValue")    ? static_cast<float>(o->getProperty("minValue")) : 0.0f;
                 s.maxValue    = o->hasProperty("maxValue")    ? static_cast<float>(o->getProperty("maxValue")) : 1.0f;
                 s.triggerMode = o->hasProperty("triggerMode") ? triggerModeFromKey(o->getProperty("triggerMode").toString()) : AssignTriggerMode::Toggle;
+                const auto curve=o->getProperty("curve").toString();
+                if (curve=="exp") s.curve=AssignCurve::Exponential;
+                if (curve=="log") s.curve=AssignCurve::Logarithmic;
                 out.push_back(s);
             }
         }

@@ -320,7 +320,7 @@ Abra MIDI → Controladoras MIDI, escolha a entrada e clique em GUIADO. Pression
 Use um toque, toque duplo ou pressão longa quando a função permitir. Para escolher bancos e presets, confira Bank Select por CC 0 e CC 32 e a mensagem Program Change. Teste a primeira posição, pois controladoras podem exibir a numeração começando em 1.
 
 ### Crie uma regra
-Abra ASSIGN. Selecione uma fonte como CTRL, MIDI CC, expressão ou um acionamento interno. Escolha Target e os valores mínimo e máximo. Toggle alterna, Momentary acompanha a pressão e Continuous percorre a faixa. Há até 16 regras por preset.
+Em ASSIGN, escolha EXP PEDAL ou use LEARN CC e mova o pedal. Selecione CONT para CC contínuo. Escolha o destino, inclusive HEX 1 ou HEX 2. SET MIN e SET MAX copiam o valor atual do destino. A curva exponencial muda mais no final e a logarítmica no início.
 
 ### Monte um botão de solo
 Use CTRL 1 como fonte de duas regras. Na primeira, ligue o Solo Boost. Na segunda, diminua o Mix do reverb com a faixa invertida. Teste a ida e a volta com Q. Grave com SAVE e confira novamente depois de recarregar o preset.

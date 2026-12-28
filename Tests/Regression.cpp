@@ -1103,6 +1103,50 @@ void testAutoSwell()
 
 void transitions()
 {
+    {
+        AssignManager mgr;
+        RigState rig;
+        MidiControllerManager router;
+        for(int i=int(RigParamId::Hex1); i<int(RigParamId::Count); ++i)
+        {
+            auto id=RigParamId(i);
+            check(AssignManager::paramFromKey(AssignManager::getParamKey(id))==id,"HEX target key");
+            AssignManager::writeParamToState(id,.37f,rig);
+            check(AssignManager::readParamFromState(id,rig)==.37f,"HEX target access");
+        }
+        AssignSlot a;
+        a.source=AssignSourceType::ExpPedal;
+        a.target=AssignManager::paramFromKey("R1_hexWidth");
+        a.curve=AssignCurve::Exponential;
+        a.minValue=.9f;
+        a.maxValue=.1f;
+        auto b=a;
+        b.target=AssignManager::paramFromKey("R2_hexWidth");
+        b.curve=AssignCurve::Logarithmic;
+        mgr.addSlot(a);
+        mgr.addSlot(b);
+        mgr.evaluateExpPedalUi(.5f,rig);
+        check(rig.hex.values[HexSettings::Width]>.5f && rig.hex2.values[HexSettings::Width]<.5f,"Inverse Assign curves");
+        mgr.processMidiCcLockFree(11,127,1,true,rig);
+        check(std::abs(rig.hex.values[HexSettings::Width]-.1f)<.0001f,"Assign endpoint");
+        std::vector<AssignSlot> decoded;
+        AssignManager::assignSlotsFromJson(AssignManager::assignSlotsToJson({a,b,AssignSlot{}}),decoded);
+        check(decoded.size()==3 && decoded[0].curve==a.curve && decoded[1].curve==b.curve &&
+              decoded[2].curve==AssignCurve::Linear,"Assign curve persistence and legacy default");
+        mgr.beginLearn();
+        router.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(1,32,1),rig,&mgr);
+        check(mgr.learnedCc()==-2,"Ignore bank prefix");
+        router.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(1,73,95),rig,&mgr);
+        check(mgr.learnedCc()==73,"Learn CC in Assign");
+        mgr.cancelLearn();
+        b.source=AssignSourceType::MidiCc;
+        b.triggerMode=AssignTriggerMode::Continuous;
+        b.midiCc=73;
+        mgr.loadPresetConfig(AssignManager::makeDefaultCtrlMacros(),{b},rig);
+        router.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(1,73,64),rig,&mgr);
+        check(std::abs(rig.hex2.values[HexSettings::Width]-(.9f-.8f*AssignManager::shape(64.f/127,b.curve)))<.0001f,
+              "Continuous MIDI CC curve");
+    }
     testAutoSwell();
     {
         AmbientHold pad;

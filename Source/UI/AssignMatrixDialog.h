@@ -21,7 +21,7 @@ namespace worship
  *   rendering real human-readable values (OFF/ON, Dual Worship/Warm Tape, +2.5 dB, 30%, 420 ms)
  * - Bottom Bar: + Add Assign, + Quick Solo Combo template, Restore Factory Defaults
  */
-class AssignMatrixDialog final : public juce::Component
+class AssignMatrixDialog final : public juce::Component, private juce::Timer
 {
 public:
     AssignMatrixDialog(const PixelArtAssets& artAssets,
@@ -174,7 +174,7 @@ public:
         };
         addAndMakeVisible(restoreFactoryButton);
 
-        footerHintLabel.setText("Changes are live. Save the preset to keep them.",
+        footerHintLabel.setText("SET MIN / MAX captura o valor atual. Salve o preset.",
                                 juce::dontSendNotification);
         footerHintLabel.setFont(juce::FontOptions(8.5f, juce::Font::plain));
         footerHintLabel.setColour(juce::Label::textColourId, PixelPalette::textMuted);
@@ -184,6 +184,8 @@ public:
         rebuildRows();
         setSize(1020, 620);
     }
+
+    ~AssignMatrixDialog() override { stopLearning(); }
 
     static void show(const PixelArtAssets& artAssets,
                      AssignManager& mgr,
@@ -324,11 +326,7 @@ private:
             {
                 auto& s = getSlot();
                 s.source = static_cast<AssignSourceType>(std::clamp(sourceBox.getSelectedId() - 1, 0, static_cast<int>(AssignSourceType::Count) - 1));
-                if (s.source == AssignSourceType::ExpPedal)
-                {
-                    s.triggerMode = AssignTriggerMode::Continuous;
-                    modeBox.setSelectedId(3, juce::dontSendNotification);
-                }
+                if (s.source == AssignSourceType::ExpPedal) s.triggerMode = AssignTriggerMode::Continuous;
                 updateCcVisibility();
                 assignMgr.syncToRtTable();
                 onEdited();
@@ -447,10 +445,36 @@ private:
             modeBox.onChange = [this]
             {
                 getSlot().triggerMode = static_cast<AssignTriggerMode>(std::clamp(modeBox.getSelectedId() - 1, 0, 2));
+                updateCcVisibility();
                 assignMgr.syncToRtTable();
                 onEdited();
             };
             addAndMakeVisible(modeBox);
+
+            curveBox.addItemList({"Linear","Exponencial","Logarítmica"},1);
+            curveBox.setSelectedId(int(slot.curve)+1,juce::dontSendNotification);
+            curveBox.onChange=[this]
+            {
+                getSlot().curve=AssignCurve(curveBox.getSelectedId()-1);
+                assignMgr.syncToRtTable();
+                onEdited();
+            };
+            addAndMakeVisible(curveBox);
+            learn.setTooltip("Captura CC em Omni. Use CONT para pedal ou knob. CC 0 e 32 exigem escolha manual.");
+            addAndMakeVisible(learn);
+            for(auto* button : {&setMin,&setMax})
+            {
+                button->setTooltip("Capturar o valor atual do parametro");
+                button->onClick=[this,button]
+                {
+                    auto& rule=getSlot();
+                    (button==&setMin ? rule.minValue : rule.maxValue)=AssignManager::readParamFromState(rule.target,rigState);
+                    refreshValueControls();
+                    assignMgr.syncToRtTable();
+                    onEdited();
+                };
+                addAndMakeVisible(*button);
+            }
 
             delButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF4A1A26));
             delButton.setColour(juce::TextButton::textColourOffId, juce::Colour(0xFFFCA5A5));
@@ -459,6 +483,21 @@ private:
 
             updateCcVisibility();
             refreshValueControls();
+        }
+
+        juce::TextButton learn {"LEARN CC"};
+        void acceptCc(int cc)
+        {
+            auto& rule=getSlot();
+            if (rule.source==AssignSourceType::ExpPedal) rule.triggerMode=AssignTriggerMode::Continuous;
+            rule.source=AssignSourceType::MidiCc;
+            rule.midiCc=cc;
+            rule.midiChannel=0;
+            sourceBox.setSelectedId(int(rule.source)+1,juce::dontSendNotification);
+            ccBox.setSelectedId(cc+1,juce::dontSendNotification);
+            updateCcVisibility();
+            assignMgr.syncToRtTable();
+            onEdited();
         }
 
         void paint(juce::Graphics& g) override
@@ -472,7 +511,9 @@ private:
 
         void resized() override
         {
-            auto r = getLocalBounds().reduced(4, 9);
+            auto card = getLocalBounds().reduced(4, 7);
+            auto r = card.removeFromTop(30);
+            card.removeFromTop(4);
             enableToggle.setBounds(r.removeFromLeft(28));
             r.removeFromLeft(4);
 
@@ -502,6 +543,10 @@ private:
             auto minArea = r.removeFromLeft(halfW);
             r.removeFromLeft(6);
             auto maxArea = r;
+            learn.setBounds(sourceBox.getX(),card.getY(),150,card.getHeight());
+            curveBox.setBounds(targetBox.getX(),card.getY(),190,card.getHeight());
+            setMin.setBounds(minArea.withY(card.getY()).withHeight(card.getHeight()));
+            setMax.setBounds(maxArea.withY(card.getY()).withHeight(card.getHeight()));
 
             minCombo.setBounds(minArea);
             maxCombo.setBounds(maxArea);
@@ -520,7 +565,13 @@ private:
 
         void updateCcVisibility()
         {
-            ccBox.setVisible(getSlot().source == AssignSourceType::MidiCc);
+            const auto& rule=getSlot();
+            const bool exp=rule.source==AssignSourceType::ExpPedal;
+            const bool cc=rule.source==AssignSourceType::MidiCc;
+            ccBox.setVisible(cc);
+            modeBox.setSelectedId(exp ? 3 : int(rule.triggerMode)+1,juce::dontSendNotification);
+            modeBox.setEnabled(!exp);
+            curveBox.setVisible(exp || (cc && rule.triggerMode==AssignTriggerMode::Continuous));
             resized();
         }
 
@@ -576,6 +627,8 @@ private:
         juce::Slider       minSlider, maxSlider;
         juce::Label        minValLabel, maxValLabel;
         juce::ComboBox     modeBox;
+        juce::ComboBox     curveBox;
+        juce::TextButton   setMin {"SET MIN"}, setMax {"SET MAX"};
         juce::TextButton   delButton { "X" };
     };
 
@@ -600,8 +653,29 @@ private:
             onChanged();
     }
 
+    int learning=-1;
+    void stopLearning()
+    {
+        stopTimer();
+        if (learning>=0)
+        {
+            assignMgr.cancelLearn();
+            rows[size_t(learning)]->learn.setButtonText("LEARN CC");
+            footerHintLabel.setText("SET MIN / MAX captura o valor atual. Salve o preset.",juce::dontSendNotification);
+            learning=-1;
+        }
+    }
+    void timerCallback() override
+    {
+        const int cc=assignMgr.learnedCc();
+        if (cc==-2 || learning<0) return;
+        const int i=learning;
+        stopLearning();
+        if (cc>=0 && i<int(assignMgr.getSlots().size())) rows[size_t(i)]->acceptCc(cc);
+    }
     void rebuildRows()
     {
+        stopLearning();
         rows.clear();
         emptyLabel.setVisible(false);
 
@@ -633,6 +707,17 @@ private:
                         rebuildRows();
                         notifyChanged();
                     });
+                row->learn.onClick=[this,i]
+                {
+                    const bool cancel=learning==i;
+                    stopLearning();
+                    if(cancel) return;
+                    learning=i;
+                    rows[size_t(i)]->learn.setButtonText("CANCELAR");
+                    footerHintLabel.setText("Mova o pedal ou pressione um botão MIDI CC.",juce::dontSendNotification);
+                    assignMgr.beginLearn();
+                    startTimerHz(30);
+                };
                 listContainer.addAndMakeVisible(*row);
                 rows.push_back(std::move(row));
             }
@@ -643,7 +728,7 @@ private:
     void layoutRows()
     {
         const int w = std::max(720, viewport.getWidth() - 16);
-        constexpr int rowH = 48;
+        constexpr int rowH = 74;
         if (rows.empty())
         {
             listContainer.setSize(w, 80);

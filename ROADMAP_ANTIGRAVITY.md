@@ -14,7 +14,7 @@ Abra este arquivo primeiro. A divisão abaixo tem prioridade sobre a numeração
 **Ordem aprovada para os próximos desenvolvimentos**
 
 1. Central NAM/IR, entregue para validação com guitarra.
-2. Evoluir Assign e MIDI com curvas, captura dos limites, Learn nos parâmetros compatíveis, destinos HEX e indicadores de vínculo. Manter as macros independentes para uma revisão futura.
+2. Assign e MIDI já têm curvas, captura dos limites, Learn CC por regra e destinos HEX. Próxima etapa é oferecer atribuição direta nos knobs compatíveis e indicadores de vínculo. Manter as macros independentes para uma revisão futura.
 3. Setlist para apresentações.
 4. Novos drives.
 5. Novas modulações.
@@ -135,9 +135,13 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 
 ## Diário de continuidade
 
+### Assign e MIDI
+
+Curvas por regra de EXP ou CC contínuo, SET MIN e SET MAX, LEARN CC e os 40 controles de cada HEX. Testar a MK300 e a GT-100 com o perfil ligado. Conferir no hardware se o pedal calibrado movimenta duas regras invertidas. A captura manual continua disponível para CC 0 e 32.
+
 ### Central NAM/IR
 
-O catálogo local usa caminhos portáteis. A comparação aplica a captura ao Amp escolhido, mantém o gabinete e solicita normalização. Não há compensação automática quando a captura não fornece loudness. Validar a troca entre Full Rig e Amp Only, além da seleção de IR preferido. Próxima entrega em Assign e MIDI.
+O catálogo local usa caminhos portáteis. A comparação aplica a captura ao Amp escolhido, mantém o gabinete e solicita normalização. Não há compensação automática quando a captura não fornece loudness. Validar a troca entre Full Rig e Amp Only, além da seleção de IR preferido.
 
 ### Auto Swell
 
