@@ -103,8 +103,8 @@ public:
 
         viewButton.onClick = [this]
         {
-            showBlocks = !showBlocks;
-            viewButton.setButtonText(showBlocks ? "Sleep matrix" : "Block usage");
+            view = (view + 1) % 3;
+            viewButton.setButtonText(view == 0 ? "Signal levels" : view == 1 ? "Sleep matrix" : "Block usage");
             repaint();
         };
         addAndMakeVisible(viewButton);
@@ -118,13 +118,14 @@ public:
                    << "\nDSP avg " << juce::String(rigState.cpuLoadPercent.load(), 1)
                    << "% | peak " << juce::String(rigState.cpuPeakPercent.load(), 1)
                    << "% | XRun counter " << int(rigState.xrunCount.load())
-                   << "\nBlock | avg % | peak % of audio deadline (last second)\n";
+                   << "\nBlock | avg % | peak % of audio deadline | IN dBFS | OUT dBFS (last second)\n";
             for (auto i : ranking)
             {
                 const auto row = snapshot.rows[i];
-                if (row.peak > 0)
+                if (row.order)
                     report << blockName(i) << " | " << juce::String(row.average, 2)
-                           << " | " << juce::String(row.peak, 2) << "\n";
+                           << " | " << juce::String(row.peak, 2) << " | " << levelText(row.input)
+                           << " | " << levelText(row.output) << "\n";
             }
             juce::SystemClipboard::copyTextToClipboard(report);
             copyReport.setButtonText("Copied!");
@@ -171,7 +172,7 @@ public:
         drawDspGauge(g);
         drawStageProfiler(g);
         drawMetricCards(g);
-        if (showBlocks) drawBlocks(g);
+        if (view != 2) drawBlocks(g);
         else drawModuleMatrix(g);
     }
 
@@ -452,6 +453,11 @@ private:
         }
     }
 
+    static juce::String levelText(float gain)
+    {
+        return gain <= 0 ? juce::String("-inf") : juce::String(juce::Decibels::gainToDecibels(gain, -160.f), 1);
+    }
+
     void drawBlocks(juce::Graphics& g) const
     {
         g.setColour(PixelPalette::panelWell);
@@ -459,7 +465,9 @@ private:
         auto area = matrixBounds.reduced(10, 6);
         g.setFont(assets.makeFont(14.f, true));
         g.setColour(PixelPalette::inputCyan);
-        g.drawText("Block usage   /   % of audio buffer time   /   highest average first",
+        const bool levels = view == 1;
+        g.drawText(levels ? "Signal levels   /   1 s peak in dBFS   /   red = 0 dBFS or higher"
+                          : "Block usage   /   % of audio buffer time   /   highest average first",
                    area.removeFromTop(22), juce::Justification::centredLeft);
         if (!copyReport.isEnabled())
         {
@@ -482,18 +490,35 @@ private:
                 {
                     g.setColour(PixelPalette::textMuted);
                     g.drawText("BLOCK", nameBox, juce::Justification::centredLeft);
-                    g.drawText("AVG", avgBox, juce::Justification::centredRight);
-                    g.drawText("PEAK", peakBox, juce::Justification::centredRight);
+                    g.drawText(levels ? "IN" : "AVG", avgBox, juce::Justification::centredRight);
+                    g.drawText(levels ? "OUT" : "PEAK", peakBox, juce::Justification::centredRight);
                     continue;
                 }
                 const auto rank = size_t(col * rows + line);
                 if (rank >= ranking.size()) break;
-                const auto index = ranking[rank];
+                const auto index = levels ? signalOrder[rank] : ranking[rank];
                 const auto row = snapshot.rows[index];
-                if (row.peak <= 0) break;
+                if (levels ? !row.order : row.peak <= 0) break;
                 g.setColour(PixelPalette::textPrimary);
                 g.drawText(blockName(index), nameBox, juce::Justification::centredLeft);
                 g.setFont(assets.makeMonoFont(12.5f, true));
+                if (levels)
+                {
+                    auto meter = [&](float gain, juce::Rectangle<int> box, int offset, juce::Colour colour)
+                    {
+                        auto bar = rect.withSizeKeepingCentre(rect.getWidth(), 4).translated(0, offset);
+                        g.setColour(PixelPalette::outlineDark);
+                        g.fillRect(bar);
+                        g.setColour(gain >= 1.f ? juce::Colour(0xffff6464) : colour);
+                        const auto db = juce::Decibels::gainToDecibels(gain, -60.f);
+                        g.fillRect(bar.removeFromLeft(juce::roundToInt(bar.getWidth() * juce::jlimit(0.f,1.f,1.f + db/60.f))));
+                        g.drawText(levelText(gain), box, juce::Justification::centredRight);
+                    };
+                    meter(row.input, avgBox, -3, PixelPalette::inputCyan);
+                    meter(row.output, peakBox, 3, PixelPalette::ts8Emerald);
+                    g.setFont(assets.makeFont(14.f, true));
+                    continue;
+                }
                 g.drawText(juce::String(row.average, 2), avgBox, juce::Justification::centredRight);
                 g.setColour(row.peak >= 50 ? PixelPalette::textGold : PixelPalette::inputCyan);
                 g.drawText(juce::String(row.peak, 2), peakBox, juce::Justification::centredRight);
@@ -610,6 +635,12 @@ private:
         if (audioEngine.getBlockProfiler().read(snapshot))
         {
             for (size_t i = 0; i < ranking.size(); ++i) ranking[i] = i;
+            signalOrder = ranking;
+            std::sort(signalOrder.begin(), signalOrder.end(), [this](size_t a, size_t b)
+            {
+                const int x = snapshot.rows[a].order, y = snapshot.rows[b].order;
+                return x && (!y || x < y);
+            });
             std::stable_sort(ranking.begin(), ranking.end(), [this](size_t a, size_t b)
             {
                 return snapshot.rows[a].average > snapshot.rows[b].average;
@@ -626,8 +657,9 @@ private:
     BlockProfiler::Snapshot snapshot;
     std::array<size_t, BlockProfiler::count> ranking {};
     int staleTicks = 0;
-    bool showBlocks = true;
-    juce::TextButton viewButton { "Sleep matrix" }, copyReport { "Copy report" };
+    std::array<size_t, BlockProfiler::count> signalOrder {};
+    int view = 0;
+    juce::TextButton viewButton { "Signal levels" }, copyReport { "Copy report" };
     const PixelArtAssets& assets;
     AudioEngine&          audioEngine;
     RigState&             rigState;

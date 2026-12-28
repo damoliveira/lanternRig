@@ -81,7 +81,7 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 
 ### 3 • Utilitários de sinal e palco
 
-- [ ] Medidores por bloco, pico de entrada e saída, alerta de clipping e indicador de sinal entre blocos. Publicar valores atômicos e desenhar na UI.
+- [x] CPU → Signal levels mostra picos de entrada e saída por bloco e destaca 0 dBFS em vermelho. Copy report inclui os dois níveis. Conferir em ensaio com uma cadeia paralela.
 - [x] Mono Check, correlação e largura com centro preservado. Testes sintéticos de fase, desequilíbrio, silêncio, perfis e cancelamento seletivo. Pendente escuta em equipamento real.
 - [ ] Auto Swell independente com ataque, release, sensibilidade e curva. Verificar palhetadas, legato e reabertura sem estalos.
 - [ ] Macros configuráveis Ambience, Drive, Width e Presence sobre Assign. Permitir destinos múltiplos, limites, inversão e expressão.
@@ -122,6 +122,10 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 - [ ] Antigravity — após definição dos controles, revisar nomes, unidades, dicas e tamanhos do editor. Escrever guia com exemplos de ajustes e conferir a navegação.
 
 ## Diário de continuidade
+
+### Níveis por bloco
+
+O painel mede apenas enquanto a telemetria está aberta. Os testes cobrem picos estéreo, janelas de medição e ordem de execução. Próximo passo em bancada com guitarra e interface é comparar os níveis com modulação ligada e desligada no mesmo trecho. A próxima tarefa de DSP em aberto é o Auto Swell.
 
 ### Perfis por entrada MIDI
 

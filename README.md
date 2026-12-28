@@ -49,6 +49,12 @@ O painel aprende CC, Program Change e notas. Configure CC 0 e 32 manualmente, po
 
 Por padrão, comandos sem vínculo seguem o mapa global. Marque **Somente perfil** para ignorá-los. Você pode reutilizar destinos do mapa global e exportar ou importar perfis do LanternRig. O aprendizado usa as mensagens transmitidas pela pedaleira e não lê os Assigns internos do fabricante.
 
+## Níveis por bloco
+
+Abra **CPU → Signal levels** e toque o mesmo trecho com o efeito ligado e desligado. **IN** mostra o pico de entrada e **OUT** o de saída no último segundo, em dBFS. A barra superior indica entrada e a inferior indica saída. Os blocos aparecem na ordem de processamento. Dois drives processados juntos aparecem como **OD 1 + 2**.
+
+O vermelho indica um pico igual ou superior a 0 dBFS. O processamento interno em ponto flutuante pode passar desse nível sem distorcer. Confira também a saída final. Use **Copy report** para copiar os níveis e o custo de CPU.
+
 ## Global Input Trim
 
 Clique em **TRIM** na barra principal, ao lado de **CALL**. Ajuste de −24 a +12 dB ou clique em **AUTO** e toque seus acordes mais fortes por seis segundos. **APLICAR** aceita a sugestão para um pico de −12 dBFS, dentro dos limites do controle. Se RAW saturar, reduza o ganho na interface e repita. **0 dB** remove a compensação da interface ativa.

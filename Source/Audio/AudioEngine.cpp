@@ -634,6 +634,8 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
         if (node == ChainNodeType::None || node >= ChainNodeType::Count)
             continue;
 
+        const auto signalPeak = [&] { return BlockProfiler::magnitude(bufL, isStereo ? bufR : nullptr, numSamples); };
+        const float inputPeak = profileStages ? signalPeak() : 0.f;
         const juce::int64 t0 = profileStages ? juce::Time::getHighResolutionTicks() : 0;
 
         // Zero inter-pedal aliasing optimization when TS8 & BB sit directly adjacent on the same rail!
@@ -653,7 +655,7 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
                 {
                     const auto elapsed = juce::Time::getHighResolutionTicks() - t0;
                     stageTicks[2] += elapsed;
-                    blockProfiler.record(ChainNodeType::None, elapsed);
+                    blockProfiler.record(ChainNodeType::None, elapsed, inputPeak, signalPeak());
                 }
                 ++idx;
                 continue;
@@ -818,7 +820,7 @@ void AudioEngine::executeChainLane(const ChainNodeType* nodes,
         {
             const auto elapsed = juce::Time::getHighResolutionTicks() - t0;
             stageTicks[stageBucket(transition.current().kind(node))] += elapsed;
-            blockProfiler.record(node, elapsed);
+            blockProfiler.record(node, elapsed, inputPeak, signalPeak());
         }
     }
 }

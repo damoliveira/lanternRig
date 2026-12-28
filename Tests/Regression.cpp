@@ -2411,15 +2411,19 @@ void testDsp()
     {
         BlockProfiler profiler;
         BlockProfiler::Snapshot data;
-        profiler.record(ChainNodeType::AmpA, 40);
+        const float left[] = {0.f,-.5f}, right[] = {-1.25f,.1f};
+        profiler.record(ChainNodeType::AmpA, 40, BlockProfiler::magnitude(left,nullptr,2),
+                        BlockProfiler::magnitude(left,right,2));
         profiler.record(ChainNodeType::AmpA, 10);
         profiler.finish(true, .25, 1000);
         check(!profiler.read(data), "Partial profile published");
-        profiler.record(ChainNodeType::AmpA, 75);
+        profiler.record(ChainNodeType::AmpA, 75, .75f, .25f);
         profiler.record(ChainNodeType::None, 30);
         profiler.finish(true, .75, 1000);
         check(profiler.read(data), "Missing profile");
         const auto amp = data.rows[size_t(ChainNodeType::AmpA)];
+        check(amp.input == .75f && amp.output == 1.25f && amp.order == 1 && data.rows[0].order == 2,
+              "Stereo peaks and processing order");
         check(amp.average == 12.5f && amp.peak == 20.f && data.rows[0].average == 3.f
               && data.rows[0].peak == 4.f && !profiler.read(data), "Weighted block profile");
         profiler.record(ChainNodeType::Reverb2, 20);
@@ -2428,6 +2432,7 @@ void testDsp()
         profiler.finish(true, 1., 1000);
         check(profiler.read(data) && data.rows[size_t(ChainNodeType::Reverb2)].peak == 0.f,
               "Stale CPU measurements after closing telemetry");
+        check(data.rows[size_t(ChainNodeType::AmpA)].output == 0 && data.rows[0].order == 0, "Stale signal peaks");
     }
     modulationLevels();
     testStereoMonitor();
