@@ -4344,7 +4344,7 @@ void MainComponent::openCorpsSelectorDialog()
 void MainComponent::applyCorpsVisualSettings(const CorpsVisualConfig& cfg, bool saveSession)
 {
     CorpsThemeManager::instance().setVisualConfig(
-        cfg, findParentComponentOfClass<juce::TopLevelWindow>());
+        cfg, findParentComponentOfClass<juce::TopLevelWindow>(), saveSession && !restoringSession);
 
     pixelLnf.refreshThemeColours();
     refreshCorpsThemeWidgets();

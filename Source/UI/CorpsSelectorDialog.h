@@ -52,21 +52,21 @@ public:
         };
         addAndMakeVisible(syncToggleBtn);
 
-        exportIcoBtn.setButtonText("Gerar .ICO para Atalho");
+        exportIcoBtn.setButtonText("Atualizar Atalhos & .ICO");
         exportIcoBtn.setWantsKeyboardFocus(false);
-        exportIcoBtn.setTooltip("Exporta um arquivo .ICO multi-resolu\xC3\xA7\xC3\xA3o (16, 32, 48, 64 e 256 px) na pasta do Rig Dos Lanterna");
+        exportIcoBtn.setTooltip(juce::String::fromUTF8(
+            "Cria ou atualiza os atalhos Rig Dos Lanterna.lnk (Desktop + pasta do app) com o .ICO da Tropa selecionada"));
         exportIcoBtn.onClick = [this]
         {
-            juce::File outFile;
-            if (CorpsThemeManager::instance().exportActiveShortcutIco(outFile))
+            juce::String summary;
+            if (CorpsThemeManager::instance().updateShortcutLinks(true, &summary))
             {
-                statusText = juce::String::fromUTF8("\xE2\x9C\x93 Salvo em: ") + outFile.getFileName();
+                statusText = summary;
                 statusIsError = false;
-                outFile.revealToUser();
             }
             else
             {
-                statusText = "Falha ao exportar .ICO. Verifique permiss\xC3\xB5" "es da pasta.";
+                statusText = juce::String::fromUTF8("Falha ao atualizar atalhos/.ICO. Verifique permiss\xC3\xB5" "es da pasta.");
                 statusIsError = true;
             }
             repaint();
@@ -418,6 +418,8 @@ private:
     {
         if (onConfigChanged)
             onConfigChanged(cfg);
+        statusText = juce::String::fromUTF8("\xE2\x9C\x93 Tema, janela e atalhos (.LNK) atualizados!");
+        statusIsError = false;
         syncControlsFromManager();
         repaint();
     }

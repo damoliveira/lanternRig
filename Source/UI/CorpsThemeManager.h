@@ -77,7 +77,9 @@ public:
     static juce::Colour contrastingInkFor(juce::Colour fillColour) noexcept;
 
     // Live Theme & Config Application
-    void setVisualConfig(const CorpsVisualConfig& cfg, juce::TopLevelWindow* topWindow = nullptr);
+    void setVisualConfig(const CorpsVisualConfig& cfg,
+                         juce::TopLevelWindow* topWindow = nullptr,
+                         bool syncShortcuts = false);
     const CorpsVisualConfig& getVisualConfig() const noexcept { return currentConfig; }
 
     /** Applies the specified Corps palette immediately to PixelPalette & LanternUI globals. */
@@ -98,6 +100,12 @@ public:
 
     /** Exports a multi-resolution Windows .ico (16, 32, 48, 64, 256 px) into the app root folder. */
     bool exportActiveShortcutIco(juce::File& outFile);
+
+    /**
+     * Creates or updates "Rig Dos Lanterna.lnk" on the Windows Desktop AND in the app root folder
+     * pointing to the active Corps/Shape .ico and notifies Windows Explorer immediately.
+     */
+    bool updateShortcutLinks(bool createIfMissing, juce::String* outSummary = nullptr);
 
     static juce::File locateCorpsAssetsDirectory();
 

@@ -9,6 +9,9 @@
 
 #if JUCE_WINDOWS
     #include <windows.h>
+    #include <objbase.h>
+    #include <shobjidl.h>
+    #include <shlobj.h>
 #endif
 
 namespace worship
@@ -97,6 +100,48 @@ HICON createWin32AlphaIcon(const juce::Image& srcImg, int targetSize)
         DeleteObject(hMask);
 
     return hIcon;
+}
+
+bool writeWindowsShortcutLnk(const juce::File& lnkFile,
+                             const juce::File& targetExe,
+                             const juce::File& iconIco)
+{
+    const HRESULT hrInit = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const bool needUninit = (hrInit == S_OK || hrInit == S_FALSE);
+
+    bool ok = false;
+    IShellLinkW* shellLink = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
+                                   IID_IShellLinkW, reinterpret_cast<void**>(&shellLink)))
+        && shellLink != nullptr)
+    {
+        shellLink->SetPath(targetExe.getFullPathName().toWideCharPointer());
+        shellLink->SetWorkingDirectory(targetExe.getParentDirectory().getFullPathName().toWideCharPointer());
+        shellLink->SetDescription(L"Rig Dos Lanterna");
+        shellLink->SetIconLocation(iconIco.getFullPathName().toWideCharPointer(), 0);
+
+        IPersistFile* persistFile = nullptr;
+        if (SUCCEEDED(shellLink->QueryInterface(IID_IPersistFile, reinterpret_cast<void**>(&persistFile)))
+            && persistFile != nullptr)
+        {
+            const auto lnkPath = lnkFile.getFullPathName();
+            if (SUCCEEDED(persistFile->Save(lnkPath.toWideCharPointer(), TRUE)))
+            {
+                ok = true;
+                SHChangeNotify(SHCNE_UPDATEITEM,
+                               SHCNF_PATHW | SHCNF_FLUSHNOWAIT,
+                               lnkPath.toWideCharPointer(),
+                               nullptr);
+            }
+            persistFile->Release();
+        }
+        shellLink->Release();
+    }
+
+    if (needUninit)
+        CoUninitialize();
+
+    return ok;
 }
 #endif
 
@@ -244,7 +289,9 @@ void CorpsThemeManager::applyPalette(CorpsId id) noexcept
     LanternUI::muted    = PixelPalette::textMuted;
 }
 
-void CorpsThemeManager::setVisualConfig(const CorpsVisualConfig& cfg, juce::TopLevelWindow* topWindow)
+void CorpsThemeManager::setVisualConfig(const CorpsVisualConfig& cfg,
+                                        juce::TopLevelWindow* topWindow,
+                                        bool syncShortcuts)
 {
     currentConfig = cfg;
     applyPalette(currentConfig.themeCorps);
@@ -252,6 +299,7 @@ void CorpsThemeManager::setVisualConfig(const CorpsVisualConfig& cfg, juce::TopL
     loadCorpsIconsIfNeeded(currentConfig.effectiveIconCorps());
     if (topWindow != nullptr)
         applyWindowAndTaskbarIcon(topWindow);
+    updateShortcutLinks(syncShortcuts, nullptr);
 }
 
 juce::File CorpsThemeManager::locateCorpsAssetsDirectory()
@@ -662,6 +710,53 @@ bool CorpsThemeManager::exportActiveShortcutIco(juce::File& outFile)
         out.write(pngStreams[i].getData(), pngStreams[i].getSize());
 
     return outFile.replaceWithData(icoData.getData(), icoData.getSize());
+}
+
+bool CorpsThemeManager::updateShortcutLinks(bool createIfMissing, juce::String* outSummary)
+{
+#if JUCE_WINDOWS
+    const auto desktopDir = juce::File::getSpecialLocation(juce::File::userDesktopDirectory);
+    const auto rootDir    = AssetLibrary::getRootDirectory();
+    const auto desktopLnk = desktopDir.getChildFile("Rig Dos Lanterna.lnk");
+    const auto appLnk     = rootDir.getChildFile("Rig Dos Lanterna.lnk");
+
+    const bool wantDesktop = createIfMissing || desktopLnk.existsAsFile();
+    const bool wantApp     = createIfMissing || appLnk.existsAsFile();
+    if (!wantDesktop && !wantApp)
+        return false;
+
+    juce::File icoFile;
+    if (!exportActiveShortcutIco(icoFile) || !icoFile.existsAsFile())
+        return false;
+
+    const auto exeFile = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
+    if (!exeFile.existsAsFile())
+        return false;
+
+    bool okDesktop = false;
+    bool okApp     = false;
+    if (wantDesktop && desktopDir.isDirectory())
+        okDesktop = writeWindowsShortcutLnk(desktopLnk, exeFile, icoFile);
+    if (wantApp && rootDir.isDirectory())
+        okApp = writeWindowsShortcutLnk(appLnk, exeFile, icoFile);
+
+    if (outSummary != nullptr)
+    {
+        if (okDesktop && okApp)
+            *outSummary = juce::String::fromUTF8("\xE2\x9C\x93 Atalhos (Desktop + Pasta) atualizados com ") + icoFile.getFileName();
+        else if (okDesktop)
+            *outSummary = juce::String::fromUTF8("\xE2\x9C\x93 Atalho no Desktop atualizado com ") + icoFile.getFileName();
+        else if (okApp)
+            *outSummary = juce::String::fromUTF8("\xE2\x9C\x93 Atalho na pasta atualizado com ") + icoFile.getFileName();
+        else
+            *outSummary = juce::String::fromUTF8("\xE2\x9C\x93 .ICO salvo em ") + icoFile.getFileName();
+    }
+
+    return okDesktop || okApp;
+#else
+    juce::ignoreUnused(createIfMissing, outSummary);
+    return false;
+#endif
 }
 
 } // namespace worship
