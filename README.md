@@ -43,7 +43,7 @@ RAW mede o canal selecionado sem correção. TRIM mostra o pico após o ajuste g
 
 ## HEX Reverb
 
-Use **A > B** para copiar o timbre, selecione **B** e experimente uma variação. Alterne **A** e **B** enquanto toca. Ao fechar o HEX +, só a versão ativa fica no bloco. Use **SAVE** para gravá-la.
+Clique em **B**, ajuste o timbre e volte a **A** para ouvir o original. **A = B** indica que os 31 controles estão iguais. **COPY > B** substitui B pelos ajustes de A e mantém A ativa. A comparação continua disponível ao reabrir o mesmo bloco sem outras mudanças. **SAVE** grava só a versão ativa. Trocar de preset encerra a comparação.
 
 Em **Reverb → HEX → HEX +**, escolha o espaço e depois as vozes. Comece com **Horizon** em Space e **Aurora** em Pitch. Compare usando **Mute Voices**. O botão silencia as duas camadas adicionais e preserva a configuração do espaço.
 

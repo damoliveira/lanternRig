@@ -123,6 +123,10 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 
 ## Diário de continuidade
 
+### HEX • revisão da comparação
+
+Os botões A e B selecionam versões. COPY substitui a inativa. A comparação dos 31 knobs fica na memória ao fechar e reabrir o mesmo bloco sem mudanças. Carregar outro preset limpa essa memória. SAVE continua gravando somente o som ativo.
+
 ### HEX v4 • MOTION
 
 Drift e Shape modulam as oito linhas com MOD aberto. Speed controla Pulse e Orbit depois da realimentação, antes dos filtros. A/B agora inclui 31 knobs. Presets e favoritos anteriores carregam com movimento adicional neutro. O teste reverb mede o motor isolado a 48 kHz com blocos irregulares, Freeze, duas vozes e regeneração máxima. Conferir em hardware com cenas e expressão, em estéreo e mono. Próxima proposta do HEX é Texture.

@@ -2314,12 +2314,58 @@ int main(int argc, char** argv)
             if(state.hex.read().values!=original.values || state.reverbMix.load()!=mix) return 3;
             click("A");
             if(state.hex.read().values!=horizon.values || state.reverbMix.load()!=.61f) return 4;
-            click("A > B");
+            click("COPY > B");
             click("ORIGINAL");
             click("B");
             if(state.hex.read().values!=horizon.values || state.reverbMix.load()!=.61f) return 5;
             click("A");
             if(state.hex.read().values!=original.values || state.reverbMix.load()!=mix) return 6;
+            for(bool second:{false,true})
+            {
+                worship::RigState live;
+                worship::HexComparisons cache;
+                (second ? live.reverb2Mode:live.reverbMode)=int(worship::ReverbMode::Hex);
+                (second ? live.reverb2Enabled:live.reverbEnabled)=true;
+                auto& amount=second ? live.reverb2Mix:live.reverbMix;
+                amount=0;
+                worship::StereoReverb engine(second);
+                engine.prepare(48000,128);
+                auto compare=[&](worship::HexPanel& editor,const char* label,float expected)
+                {
+                    editor.setBounds(0,0,856,570);
+                    editor.setVisible(true);
+                    for(auto* child:editor.getChildren())
+                    {
+                        auto* key=dynamic_cast<juce::TextButton*>(child);
+                        if(!key || key->getButtonText()!=label) continue;
+                        check(editor.getComponentAt(key->getBounds().getCentre())==key && key->isEnabled(),"HEX hit test");
+                        key->onClick();
+                        check(key->getToggleState() && amount.load()==expected,"HEX selected version");
+                        engine.reset();
+                        float l[128],r[128];
+                        for(int block=0;block<120;++block)
+                        {
+                            std::fill_n(l,128,0.f); std::fill_n(r,128,0.f);
+                            if(block==119) l[127]=r[127]=.1f;
+                            engine.processStereo(l,r,128,live);
+                        }
+                        check(std::abs(l[127]-.1f*(1-expected))<.001f,"HEX A/B audio mix");
+                        return;
+                    }
+                    throw std::runtime_error("Missing HEX comparison key");
+                };
+                {
+                    worship::HexPanel editor(live,second,&cache);
+                    compare(editor,"B",0);
+                    amount=1;
+                    compare(editor,"A",0);
+                    compare(editor,"B",1);
+                    editor.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
+                }
+                worship::HexPanel reopened(live,second,&cache);
+                compare(reopened,"A",0);
+                compare(reopened,"B",1);
+            }
             for(auto page:{"space","pitch","motion"})
             {
                 if(juce::String(page)=="pitch") { click("PITCH"); click("AURORA"); }

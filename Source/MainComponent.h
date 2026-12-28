@@ -17,6 +17,7 @@
 #include "UI/CorpsThemeManager.h"
 #include "UI/GlobalBpmCheckBox.h"
 #include "UI/CodexPanel.h"
+#include "UI/HexPanel.h"
 #include "UI/LibraryManagerDialog.h"
 #include "UI/LevelMatchWindow.h"
 #include "UI/PixelArtAssets.h"
@@ -638,6 +639,7 @@ private:
     juce::ComboBox     reverbModeBox;
     juce::TextButton   codexButton { "CODEX +" };
     std::shared_ptr<RigState> codexInstance;
+    HexComparisons hexComparisons;
     std::unique_ptr<ReverbEditor> codexPanel;
     FreezePadButton    reverbFreezeButton     { "FREEZE / PAD" };
     juce::TextButton   reverbFreezeModeButton { "LATCH" };

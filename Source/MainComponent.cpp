@@ -2749,6 +2749,7 @@ void MainComponent::loadPresetByIndex(int index, const PresetData* revision)
     ++patchGeneration;
     morph.stop();
     morphUiDue=0;
+    hexComparisons.clear();
     if (codexInstance || dynamic_cast<HexPanel*>(codexPanel.get()))
     {
         codexPanel.reset();
@@ -4609,7 +4610,7 @@ void MainComponent::openCodex(bool second, std::shared_ptr<RigState> instance)
     codexInstance = std::move(instance);
     auto& live=codexInstance ? *codexInstance : rigState;
     if ((second ? live.reverb2Mode : live.reverbMode).load()==int(ReverbMode::Hex))
-        codexPanel=std::make_unique<HexPanel>(live,second);
+        codexPanel=std::make_unique<HexPanel>(live,second,&hexComparisons);
     else
         codexPanel=std::make_unique<CodexPanel>(live,second);
     codexPanel->onEdit = [this] { markPatchDirty(); };

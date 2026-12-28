@@ -194,7 +194,7 @@ Abra Reverb → HEX → HEX +. Use SPACE para o ambiente, PITCH para as vozes e 
 ### Escolha o ponto de partida
 Chamber aproxima as reflexões, Halo abre o estéreo e Horizon cresce devagar. Original restaura os 31 knobs de abertura na versão ativa.
 
-A e B começam iguais. Use A > B para substituir B por uma cópia de A. Selecione B, ajuste as vozes e alterne A e B. Ao fechar, só a versão ativa permanece. Use SAVE para gravar.
+A e B começam iguais. Clique em B, ajuste as vozes e alterne A e B. COPY > B substitui B por A. Reabrir o mesmo bloco sem mudanças mantém a comparação. SAVE grava só a versão ativa.
 
 ### Desenhe o ataque
 Size altera o tamanho do espaço. Density muda a contribuição das linhas secundárias. Diffusion espalha o ataque. Early controla o nível das primeiras reflexões. Para ouvi-las isoladas, zere Tail e teste com Mix em 100%.

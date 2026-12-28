@@ -1,16 +1,29 @@
 #pragma once
 #include "ReverbEditor.h"
+#include <map>
 
 namespace worship
 {
+// Message-thread comparison memory. The weak key identifies a specific HEX instance.
+struct HexComparison
+{
+    using Snapshot=std::array<float,HexSettings::Count+4>;
+    std::array<Snapshot,2> versions{};
+    int active=0;
+};
+using HexComparisons=std::map<std::weak_ptr<std::atomic<int>>,HexComparison,std::owner_less<>>;
+
 class HexPanel final : public ReverbEditor, private juce::Timer
 {
     using H=HexSettings;
     RigState& state;
     bool second;
     HexControls& controls;
-    using Snapshot=std::array<float,H::Count+4>;
-    Snapshot initial{}, alternate{};
+    using Snapshot=HexComparison::Snapshot;
+    Snapshot initial{};
+    HexComparison comparison;
+    HexComparisons* memory;
+    int differences=-1;
     Key compareA,compareB,copy;
     std::array<Dial,H::Count+4> dials;
     Key space,pitch,motion,power,done,freeze,trails,solo,mono;
@@ -67,26 +80,47 @@ class HexPanel final : public ReverbEditor, private juce::Timer
         for(size_t i=0;i<values.size();++i) dials[i].source->store(values[i]);
         changed();
     }
-    void selectVersion(bool b)
+    void updateComparison()
     {
-        if(compareB.getToggleState()==b) return;
+        const bool b=comparison.active==1;
         compareA.setToggleState(!b,juce::dontSendNotification);
         compareB.setToggleState(b,juce::dontSendNotification);
-        copy.setButtonText(b ? "B > A":"A > B");
-        auto current=capture();
-        current.swap(alternate);
-        restore(current);
+        copy.setButtonText(b ? "COPY > A":"COPY > B");
+        const auto& a=comparison.versions[0];
+        const auto& other=comparison.versions[1];
+        int count=0;
+        for(size_t i=0;i<a.size();++i)
+            if(std::abs(a[i]-other[i])>1.e-6f) ++count;
+        copy.setEnabled(count>0);
+        if(count!=differences) { differences=count; repaint(); }
+    }
+    void selectVersion(int index)
+    {
+        if(comparison.active==index) return;
+        auto& current=comparison.versions[comparison.active];
+        current=capture();
+        comparison.active=index;
+        const auto& target=comparison.versions[index];
+        if(current!=target) restore(target);
+        else { updateComparison(); repaint(); }
     }
     void changed() { if(onEdit) onEdit(); sync(); repaint(); }
     void dismiss()
     {
         stopTimer();
+        if(memory && (second ? state.reverb2Mode:state.reverbMode).load()==int(ReverbMode::Hex))
+        {
+            comparison.versions[comparison.active]=capture();
+            (*memory)[controls.listen]=comparison;
+        }
         controls.listen->store(0);
         setVisible(false);
         if(onClose) onClose();
     }
     void sync()
     {
+        comparison.versions[comparison.active]=capture();
+        updateComparison();
         power.setToggleState(enabled().load(),juce::dontSendNotification);
         freeze.setToggleState(held().load(),juce::dontSendNotification);
         trails.setToggleState(trailing().load(),juce::dontSendNotification);
@@ -97,7 +131,7 @@ class HexPanel final : public ReverbEditor, private juce::Timer
             if(!d.isMouseButtonDown()) d.setValue(d.source->load(),juce::dontSendNotification);
         }
         if(copy.isMouseOver()) next=juce::String::fromUTF8("Copia todos os knobs para a outra versão e substitui os ajustes dela.");
-        if(compareA.isMouseOver() || compareB.isMouseOver()) next=juce::String::fromUTF8("Ao fechar, só a versão ativa fica no bloco. Use SAVE para gravar.");
+        if(compareA.isMouseOver() || compareB.isMouseOver()) next=juce::String::fromUTF8("A e B alternam os ajustes. SAVE grava apenas a versão ativa.");
         if(next!=hint) {hint=next; repaint();}
     }
     void timerCallback() override
@@ -148,8 +182,8 @@ class HexPanel final : public ReverbEditor, private juce::Timer
     }
 
 public:
-    HexPanel(RigState& s,bool slotB)
-        : state(s),second(slotB),controls(second ? s.hex2:s.hex)
+    HexPanel(RigState& s,bool slotB,HexComparisons* cache=nullptr)
+        : state(s),second(slotB),controls(second ? s.hex2:s.hex),memory(cache)
     {
         setWantsKeyboardFocus(true);
         auto button=[this](Key& k,const char* name,std::function<void()> click)
@@ -164,10 +198,9 @@ public:
         button(motion,"MOTION",[this]{page(false,true);});
         button(done,"DONE",[this]{dismiss();});
         button(power,"ON",[this]{enabled()=!enabled().load(); changed();});
-        button(compareA,"A",[this]{selectVersion(false);});
-        button(compareB,"B",[this]{selectVersion(true);});
-        compareA.setToggleState(true,juce::dontSendNotification);
-        button(copy,"A > B",[this]{alternate=capture();});
+        button(compareA,"A",[this]{selectVersion(0);});
+        button(compareB,"B",[this]{selectVersion(1);});
+        button(copy,"COPY > B",[this]{comparison.versions[1-comparison.active]=capture();sync();});
         button(freeze,"FREEZE",[this]{held()=!held().load(); changed();});
         button(trails,"TRAILS",[this]{trailing()=!trailing().load(); changed();});
         auto monitor=[this]{controls.listen->store(int(solo.getToggleState())+2*int(mono.getToggleState()));};
@@ -201,7 +234,17 @@ public:
         dial(H::Count+1,second?s.reverb2Decay:s.reverbDecay,"Decay","Duração base da cauda.",.72);
         dial(H::Count+2,second?s.reverb2Mod:s.reverbMod,"Mod","Profundidade do movimento.",.25);
         dial(H::Count+3,second?s.reverb2Mix:s.reverbMix,"Mix","Mistura do efeito com a guitarra.",.32);
-        initial=alternate=capture();
+        initial=capture();
+        comparison.versions.fill(initial);
+        if(memory)
+        {
+            for(auto it=memory->begin();it!=memory->end();)
+                if(it->first.expired()) it=memory->erase(it); else ++it;
+            auto found=memory->find(controls.listen);
+            if(found!=memory->end()
+                && found->second.versions[found->second.active]==initial)
+                comparison=found->second;
+        }
         page(false);
         sync();
         startTimerHz(12);
@@ -216,7 +259,7 @@ public:
         motion.setBounds(x+352,y+26,90,34);
         compareA.setBounds(x+459,y+26,44,34);
         compareB.setBounds(x+508,y+26,44,34);
-        copy.setBounds(x+557,y+26,84,34);
+        copy.setBounds(x+557,y+26,100,34);
         power.setBounds(x+667,y+26,68,34);
         done.setBounds(x+742,y+26,86,34);
         for(int i=0;i<4;++i) presets[size_t(i)].setBounds(x+28+i*202,y+145,194,31);
@@ -253,6 +296,12 @@ public:
         g.setColour(gold());
         g.setFont(font(13,true));
         g.drawText("STEREO REVERB",32,60,190,20,juce::Justification::centredLeft);
+        g.setColour(ink().withAlpha(.94f));
+        g.fillRoundedRectangle(459.f,66.f,198.f,25.f,6.f);
+        g.setColour(comparison.active ? gold() : ice());
+        const auto status=juce::String(comparison.active ? "B  |  " : "A  |  ")
+            +(differences==0 ? juce::String("A = B") : juce::String(differences)+" DIF.");
+        g.drawText(status,459,66,198,25,juce::Justification::centred);
         bool voices=pitch.getToggleState();
         g.setColour(ice());
         const bool moving=motion.getToggleState();
