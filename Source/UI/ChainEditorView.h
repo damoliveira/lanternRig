@@ -3423,14 +3423,14 @@ private:
         const auto available = inspectorContentBounds.reduced(16, 8).withTrimmedTop(isPedal ? 12 : 2);
         const int selectorWidth = static_cast<int>(genericCombos.size()) * 204 + 68;
         const int buttonWidth = static_cast<int>(genericButtons.size()) * 131 + 76;
-        const int pedalLeftCol = isPedal ? 92 : 0;
+        const int pedalLeftCol = isPedal ? 76 : 0;
         const int cabArtCol = isCab ? 276 : 0;
-        const int desiredWidth = std::max({ isCab ? (cabArtCol + 580) : 520,
+        const int desiredWidth = std::max({ isCab ? (cabArtCol + 580) : 540,
                                             numK * 140 + 56 + pedalLeftCol + cabArtCol,
                                             selectorWidth + pedalLeftCol + cabArtCol,
                                             buttonWidth + pedalLeftCol + cabArtCol });
         const int boxW = std::min(available.getWidth(), std::min(desiredWidth, 1080));
-        const int boxH = std::min(available.getHeight(), isCab ? 306 : 272);
+        const int boxH = std::min(available.getHeight(), isCab ? 306 : 276);
         heroEnclosureBounds = available.withSizeKeepingCentre(boxW, boxH);
         repaint(inspectorContentBounds);
 
@@ -3453,7 +3453,7 @@ private:
 
         auto area = heroEnclosureBounds.reduced(std::min(20, boxW / 10), std::min(14, boxH / 12));
         if (isPedal)
-            area.removeFromBottom(16);
+            area.removeFromBottom(18);
         else if (isCab)
             area.removeFromBottom(10);
 
@@ -3467,8 +3467,8 @@ private:
         }
         else if (isPedal && boxW >= 360)
         {
-            auto leftDeck = area.removeFromLeft(78);
-            area.removeFromLeft(10);
+            auto leftDeck = area.removeFromLeft(62);
+            area.removeFromLeft(8);
             const int swSz = 44;
             heroFootswitchBounds = juce::Rectangle<int>(leftDeck.getCentreX() - swSz / 2,
                                                         leftDeck.getBottom() - swSz - 2,
@@ -3589,14 +3589,11 @@ private:
             {
                 static constexpr const char* kCompNames[4] = { "DYNA / OTA", "OPTICAL", "1176 FET", "VCA STUDIO" };
                 const int ct = std::clamp(rigState.compType.load(std::memory_order_relaxed), 0, 3);
-                v.pngFile    = "pedal_comp_crimson.png";
+                v.pngFile    = "pedal_art_comp.png";
                 v.brandTitle = "COMPRESSOR";
                 v.subTitle   = kCompNames[ct];
-                v.inkColour  = juce::Colour(0xFFF9EFE4);
+                v.inkColour  = juce::Colour(0xFFFBF0E4);
                 v.ledColour  = juce::Colour(0xFFF59E0B);
-                v.artCorps   = CorpsId::Red;
-                v.artShape   = CorpsIconShape::Lantern;
-                v.artOpacity = 0.20f;
                 break;
             }
 
@@ -3605,7 +3602,7 @@ private:
             {
                 const bool isWhammy = (kind == ChainNodeType::Whammy) || (selectedNode == ChainNodeType::Pog && fxSelection() == 1);
                 const bool isSubOct = (selectedNode == ChainNodeType::Pog && fxSelection() == 2);
-                v.pngFile    = "pedal_pog_red.png";
+                v.pngFile    = "pedal_art_pog.png";
                 if (isWhammy)
                 {
                     static constexpr const char* kW[5] = { "+1 OCT", "+2 OCT", "-1 OCT", "+5TH", "DIVE BOMB" };
@@ -3622,11 +3619,8 @@ private:
                     v.brandTitle = "POG OCTAVE";
                     v.subTitle   = "POLYPHONIC OCTAVE";
                 }
-                v.inkColour  = juce::Colour(0xFFFFF6F2);
-                v.ledColour  = juce::Colour(0xFFD946EF);
-                v.artCorps   = CorpsId::Violet;
-                v.artShape   = CorpsIconShape::Ring;
-                v.artOpacity = 0.22f;
+                v.inkColour  = juce::Colour(0xFFFBF2FF);
+                v.ledColour  = juce::Colour(0xFFE879F9);
                 break;
             }
 
@@ -3636,59 +3630,41 @@ private:
                 const int m = (kind == ChainNodeType::Bb)
                     ? rigState.od1Model.load(std::memory_order_relaxed)
                     : rigState.od2Model.load(std::memory_order_relaxed);
-                if (m == 1) // BB Preamp -> Brushed Gold + Yellow Lantern
+                if (m == 1) // BB Preamp -> Brushed Champagne Gold Solar Preamp Art
                 {
-                    v.pngFile      = "pedal_od_green.png";
-                    v.tintColour   = juce::Colour(0xFFD9951E);
-                    v.tintAlpha    = 0.72f;
+                    v.pngFile      = "pedal_art_bb.png";
                     v.brandTitle   = "BB PREAMP";
                     v.subTitle     = "BOUTIQUE DRIVE";
-                    v.inkColour    = juce::Colour(0xFF1A1308);
+                    v.inkColour    = juce::Colour(0xFF1E1308);
                     v.ledColour    = juce::Colour(0xFFF59E0B);
-                    v.artCorps     = CorpsId::Yellow;
-                    v.artShape     = CorpsIconShape::Lantern;
-                    v.artOpacity   = 0.22f;
                     v.lightSurface = true;
                 }
-                else if (m == 2) // NAM Drive -> Satin Steel + White Ring
+                else if (m == 2) // NAM Drive -> Titanium Eclipse Shield Art
                 {
-                    v.pngFile      = "pedal_comp_crimson.png";
-                    v.tintColour   = juce::Colour(0xFF28303B);
-                    v.tintAlpha    = 0.88f;
+                    v.pngFile      = "pedal_art_obsidian.png";
                     v.brandTitle   = "NAM DRIVE";
                     v.subTitle     = "NEURAL CAPTURE";
-                    v.inkColour    = juce::Colour(0xFFF0F4F8);
-                    v.ledColour    = juce::Colour(0xFFE2E8F0);
-                    v.artCorps     = CorpsId::White;
-                    v.artShape     = CorpsIconShape::Ring;
-                    v.artOpacity   = 0.20f;
+                    v.inkColour    = juce::Colour(0xFFF0F6FA);
+                    v.ledColour    = juce::Colour(0xFF34D399);
                 }
-                else // TS8 Overdrive -> Emerald + Green Lantern
+                else // TS8 Overdrive -> Emerald Art-Deco Willpower Lantern Art
                 {
-                    v.pngFile      = "pedal_od_green.png";
+                    v.pngFile      = "pedal_art_ts8.png";
                     v.brandTitle   = "TS8 OVERDRIVE";
                     v.subTitle     = "TUBE SCREAMER";
-                    v.inkColour    = juce::Colour(0xFF101C0B);
+                    v.inkColour    = juce::Colour(0xFFF7F0DA);
                     v.ledColour    = juce::Colour(0xFF22C55E);
-                    v.artCorps     = CorpsId::Green;
-                    v.artShape     = CorpsIconShape::Lantern;
-                    v.artOpacity   = 0.22f;
-                    v.lightSurface = true;
+                    v.lightSurface = false;
                 }
                 break;
             }
 
             case ChainNodeType::SoloBoost:
-                v.pngFile      = "pedal_od_green.png";
-                v.tintColour   = juce::Colour(0xFFC25E18);
-                v.tintAlpha    = 0.78f;
-                v.brandTitle   = "SOLO BOOST";
-                v.subTitle     = "CLEAN LEAD STAGE";
-                v.inkColour    = juce::Colour(0xFFFFF5EB);
-                v.ledColour    = juce::Colour(0xFFFB923C);
-                v.artCorps     = CorpsId::Orange;
-                v.artShape     = CorpsIconShape::Ring;
-                v.artOpacity   = 0.22f;
+                v.pngFile    = "pedal_art_solar.png";
+                v.brandTitle = "SOLO BOOST";
+                v.subTitle   = "CLEAN LEAD STAGE";
+                v.inkColour  = juce::Colour(0xFFFFF4E6);
+                v.ledColour  = juce::Colour(0xFFFB923C);
                 break;
 
             case ChainNodeType::Mod:
@@ -3698,14 +3674,11 @@ private:
                     "STEREO CHORUS", "HARMONIC TREM", "OPTICAL TREM", "MICROPITCH", "PHASER"
                 };
                 const int mm = std::clamp((selectedNode == ChainNodeType::Mod2 ? eff.mod2Mode : eff.modMode).load(std::memory_order_relaxed), 0, 4);
-                v.pngFile      = "pedal_mod_white.png";
+                v.pngFile      = "pedal_art_mod.png";
                 v.brandTitle   = (selectedNode == ChainNodeType::Mod2) ? "STEREO MOD 2" : "STEREO MOD";
                 v.subTitle     = kModNames[mm];
-                v.inkColour    = juce::Colour(0xFF123C46);
+                v.inkColour    = juce::Colour(0xFF10374F);
                 v.ledColour    = juce::Colour(0xFF0EA5E9);
-                v.artCorps     = CorpsId::Blue;
-                v.artShape     = CorpsIconShape::Ring;
-                v.artOpacity   = 0.24f;
                 v.lightSurface = true;
                 break;
             }
@@ -3714,16 +3687,11 @@ private:
             case ChainNodeType::Delay2:
             {
                 const int dm = std::clamp((selectedNode == ChainNodeType::Delay2 ? eff.delay2Mode : eff.delayMode).load(std::memory_order_relaxed), 0, 7);
-                v.pngFile    = "pedal_comp_crimson.png";
-                v.tintColour = juce::Colour(0xFF103B66);
-                v.tintAlpha  = 0.84f;
+                v.pngFile    = "pedal_art_delay.png";
                 v.brandTitle = (selectedNode == ChainNodeType::Delay2) ? "STEREO DELAY 2" : "STEREO DELAY";
                 v.subTitle   = juce::String(getDelayModeName(dm)).toUpperCase();
-                v.inkColour  = juce::Colour(0xFFEAF4FF);
+                v.inkColour  = juce::Colour(0xFFEAF6FF);
                 v.ledColour  = juce::Colour(0xFF38BDF8);
-                v.artCorps   = CorpsId::Blue;
-                v.artShape   = CorpsIconShape::Lantern;
-                v.artOpacity = 0.20f;
                 break;
             }
 
@@ -3731,57 +3699,37 @@ private:
             case ChainNodeType::Reverb2:
             {
                 const int rm = std::clamp((selectedNode == ChainNodeType::Reverb2 ? eff.reverb2Mode : eff.reverbMode).load(std::memory_order_relaxed), 0, lastReverbMode);
-                v.pngFile    = "pedal_comp_crimson.png";
-                v.tintColour = juce::Colour(0xFF281A56);
-                v.tintAlpha  = 0.85f;
+                v.pngFile    = "pedal_art_reverb.png";
                 v.brandTitle = (selectedNode == ChainNodeType::Reverb2) ? "WORSHIP REVERB 2" : "WORSHIP REVERB";
                 v.subTitle   = juce::String(getReverbModeName(rm)).toUpperCase();
-                v.inkColour  = juce::Colour(0xFFF0ECFF);
-                v.ledColour  = juce::Colour(0xFFA78BFA);
-                v.artCorps   = CorpsId::Indigo;
-                v.artShape   = CorpsIconShape::Lantern;
-                v.artOpacity = 0.22f;
+                v.inkColour  = juce::Colour(0xFFF5F0FF);
+                v.ledColour  = juce::Colour(0xFFC084FC);
                 break;
             }
 
             case ChainNodeType::Wah:
-                v.pngFile    = "pedal_od_green.png";
-                v.tintColour = juce::Colour(0xFF9C4B16);
-                v.tintAlpha  = 0.80f;
+                v.pngFile    = "pedal_art_solar.png";
                 v.brandTitle = "CRYO WAH";
                 v.subTitle   = rigState.wahMode.load(std::memory_order_relaxed) == 1 ? "MANUAL WAH" : "AUTO WAH";
-                v.inkColour  = juce::Colour(0xFFFFF4E8);
+                v.inkColour  = juce::Colour(0xFFFFF4E6);
                 v.ledColour  = juce::Colour(0xFFFB923C);
-                v.artCorps   = CorpsId::Orange;
-                v.artShape   = CorpsIconShape::Ring;
-                v.artOpacity = 0.20f;
                 break;
 
             case ChainNodeType::Swell:
-                v.pngFile    = "pedal_comp_crimson.png";
-                v.tintColour = juce::Colour(0xFF193C4B);
-                v.tintAlpha  = 0.84f;
+                v.pngFile    = "pedal_art_swell.png";
                 v.brandTitle = "AUTO SWELL";
                 v.subTitle   = "AMBIENT VOLUME";
-                v.inkColour  = juce::Colour(0xFFEAF6FA);
+                v.inkColour  = juce::Colour(0xFFEAFDFB);
                 v.ledColour  = juce::Colour(0xFF2DD4BF);
-                v.artCorps   = CorpsId::Indigo;
-                v.artShape   = CorpsIconShape::Ring;
-                v.artOpacity = 0.20f;
                 break;
 
             case ChainNodeType::Gate:
             default:
-                v.pngFile    = "pedal_comp_crimson.png";
-                v.tintColour = juce::Colour(0xFF1D222A);
-                v.tintAlpha  = 0.90f;
+                v.pngFile    = "pedal_art_obsidian.png";
                 v.brandTitle = "NOISE GATE";
                 v.subTitle   = "STUDIO THRESHOLD";
-                v.inkColour  = juce::Colour(0xFFE8EDF2);
-                v.ledColour  = LanternUI::mint;
-                v.artCorps   = CorpsId::Black;
-                v.artShape   = CorpsIconShape::Ring;
-                v.artOpacity = 0.22f;
+                v.inkColour  = juce::Colour(0xFFECF4F8);
+                v.ledColour  = juce::Colour(0xFF34D399);
                 break;
         }
         return v;
@@ -3954,7 +3902,7 @@ private:
         drawTopJack(r.getX() + r.getWidth() * 0.24f);
         drawTopJack(r.getX() + r.getWidth() * 0.76f);
 
-        // 2. Stylized Boutique Die-Cast Pedal Enclosure + Lantern/Ring Graphic Art
+        // 2. Bespoke Museum-Grade Silkscreen Pedal Faceplate (100% Unique Art Per Effect — ZERO flat tint wash!)
         {
             juce::Graphics::ScopedSaveState ss(g);
             juce::Path clip;
@@ -3964,67 +3912,38 @@ private:
             const auto& png = HardwareAssets::getCachedImage(v.pngFile);
             if (png.isValid())
             {
-                const int pw = png.getWidth(), ph = png.getHeight();
                 g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-                g.drawImage(png,
-                            juce::roundToInt(r.getX()), juce::roundToInt(r.getY()),
-                            juce::roundToInt(r.getWidth()), juce::roundToInt(r.getHeight()),
-                            juce::roundToInt(pw * 0.04f), juce::roundToInt(ph * 0.13f),
-                            juce::roundToInt(pw * 0.92f), juce::roundToInt(ph * 0.83f));
-                if (v.tintAlpha > 0.01f)
-                {
-                    g.setColour(v.tintColour.withAlpha(v.tintAlpha));
-                    g.fillRect(r);
-                }
+                // Anchor to bottom-right so every focal artwork (Anvil, Prism, Lantern, Compass, Waves, Astrolabe, Cathedral, Eclipse) shines cleanly!
+                g.drawImage(png, r, juce::RectanglePlacement::fillDestination | juce::RectanglePlacement::xRight | juce::RectanglePlacement::yBottom);
             }
             else
             {
-                g.setColour(v.tintAlpha > 0.01f ? v.tintColour : PixelPalette::panelBody);
+                g.setColour(PixelPalette::panelBody);
                 g.fillRect(r);
             }
 
-            // Diagonal boutique sunburst sheen across the metal face
-            juce::ColourGradient diagSheen(juce::Colours::white.withAlpha(v.lightSurface ? 0.16f : 0.09f),
-                                           r.getX(), r.getY(),
-                                           juce::Colours::transparentWhite,
-                                           r.getCentreX(), r.getBottom(), false);
-            g.setGradientFill(diagSheen);
+            // Ultra-subtle upper-left contrast gradient so 0-10 knob dials remain effortless to read without muting the focal artwork
+            juce::ColourGradient legScrim(v.lightSurface ? juce::Colour(0x28FAF6EE) : juce::Colour(0x4205070B),
+                                          r.getX(), r.getY(),
+                                          juce::Colours::transparentBlack,
+                                          r.getRight(), r.getBottom(), false);
+            g.setGradientFill(legScrim);
             g.fillRect(r);
 
-            // Overhead studio bevel highlight + lower chamfer shadow
+            // Overhead die-cast studio bevel highlight + lower chamfer edge shadow
             juce::ColourGradient topSheen(juce::Colours::white.withAlpha(0.24f), 0.0f, r.getY(),
-                                          juce::Colours::transparentWhite, 0.0f, r.getY() + 18.0f, false);
+                                          juce::Colours::transparentWhite, 0.0f, r.getY() + 16.0f, false);
             g.setGradientFill(topSheen);
-            g.fillRect(r.withHeight(18.0f));
-            juce::ColourGradient botShade(juce::Colours::transparentBlack, 0.0f, r.getBottom() - 24.0f,
-                                          juce::Colours::black.withAlpha(0.32f), 0.0f, r.getBottom(), false);
+            g.fillRect(r.withHeight(16.0f));
+            juce::ColourGradient botShade(juce::Colours::transparentBlack, 0.0f, r.getBottom() - 22.0f,
+                                          juce::Colours::black.withAlpha(0.36f), 0.0f, r.getBottom(), false);
             g.setGradientFill(botShade);
-            g.fillRect(r.withTop(r.getBottom() - 24.0f));
-
-            // Boutique Double-Pinstripe Ornamental Frame
-            g.setColour(v.inkColour.withAlpha(v.lightSurface ? 0.24f : 0.28f));
-            g.drawRoundedRectangle(r.reduced(7.5f), 9.0f, 1.2f);
-            g.setColour(v.inkColour.withAlpha(0.10f));
-            g.drawRoundedRectangle(r.reduced(11.0f), 7.0f, 0.8f);
-
-            // Subtle Large Corps Emblem Watermark on the right-hand pedal artwork canvas
-            const auto& corpsArt = CorpsThemeManager::instance().getIcon256(v.artCorps, v.artShape);
-            if (corpsArt.isValid())
-            {
-                const float wmSize = std::min(r.getHeight() * 0.74f, 195.0f);
-                const auto wmRect = juce::Rectangle<float>(r.getRight() - wmSize * 0.82f,
-                                                           r.getCentreY() - wmSize * 0.50f,
-                                                           wmSize, wmSize);
-                g.setOpacity(v.artOpacity);
-                g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-                g.drawImage(corpsArt, wmRect, juce::RectanglePlacement::centred);
-                g.setOpacity(1.0f);
-            }
+            g.fillRect(r.withTop(r.getBottom() - 22.0f));
 
             // 4 Brushed Metallic Enclosure Corner Screws (with angled slot)
             auto drawCornerScrew = [&](float sx, float sy)
             {
-                const float sr = 4.2f;
+                const float sr = 4.0f;
                 g.setColour(juce::Colours::black.withAlpha(0.45f));
                 g.fillEllipse(sx - sr + 0.5f, sy - sr + 1.0f, sr * 2.0f, sr * 2.0f);
                 juce::ColourGradient scg(juce::Colour(0xFFE6ECF2), sx - sr, sy - sr,
@@ -4032,9 +3951,9 @@ private:
                 g.setGradientFill(scg);
                 g.fillEllipse(sx - sr, sy - sr, sr * 2.0f, sr * 2.0f);
                 g.setColour(juce::Colour(0xFF20252B).withAlpha(0.75f));
-                g.drawLine(sx - 2.4f, sy - 1.5f, sx + 2.4f, sy + 1.5f, 1.0f);
+                g.drawLine(sx - 2.2f, sy - 1.4f, sx + 2.2f, sy + 1.4f, 1.0f);
             };
-            const float scOff = 15.0f;
+            const float scOff = 13.0f;
             drawCornerScrew(r.getX() + scOff, r.getY() + scOff);
             drawCornerScrew(r.getRight() - scOff, r.getY() + scOff);
             drawCornerScrew(r.getX() + scOff, r.getBottom() - scOff);
@@ -4042,16 +3961,16 @@ private:
 
             g.setColour(juce::Colours::white.withAlpha(0.24f));
             g.drawRoundedRectangle(r.reduced(1.4f), 12.0f, 1.4f);
-            g.setColour(juce::Colours::black.withAlpha(0.75f));
+            g.setColour(juce::Colours::black.withAlpha(0.80f));
             g.drawRoundedRectangle(r.reduced(0.5f), 13.0f, 1.5f);
         }
 
-        // 3. Left Hardware Deck: Glowing Bezel LED + Crisp Lantern/Ring Corps Crest Medallion + 3D Chrome 3PDT Footswitch
+        // 3. Left Hardware Deck: Glowing Bezel LED + Clickable 3D Chrome 3PDT Footswitch (clean — zero pasted clip-art!)
         if (!heroFootswitchBounds.isEmpty())
         {
             const bool engaged = isNodeEngaged(selectedNode);
             const float deckCx = static_cast<float>(heroFootswitchBounds.getCentreX());
-            const float ledCy  = r.getY() + 26.0f;
+            const float ledCy  = r.getY() + 30.0f;
             const juce::Rectangle<float> ledR(deckCx - 6.5f, ledCy - 6.5f, 13.0f, 13.0f);
 
             // Chrome LED bezel
@@ -4065,8 +3984,8 @@ private:
             g.fillEllipse(ledR.expanded(0.5f));
             if (engaged)
             {
-                g.setColour(v.ledColour.withAlpha(0.38f));
-                g.fillEllipse(ledR.expanded(7.5f));
+                g.setColour(v.ledColour.withAlpha(0.40f));
+                g.fillEllipse(ledR.expanded(8.0f));
                 juce::ColourGradient lg(v.ledColour.brighter(0.70f), ledR.getX() + 2.0f, ledR.getY() + 2.0f,
                                         v.ledColour.darker(0.30f), ledR.getRight(), ledR.getBottom(), true);
                 g.setGradientFill(lg);
@@ -4078,28 +3997,6 @@ private:
             {
                 g.setColour(v.ledColour.darker(0.82f));
                 g.fillEllipse(ledR);
-            }
-
-            // Centerpiece Lantern/Ring Corps Crest Medallion between LED and 3PDT Footswitch!
-            const auto& corpsEmblem = CorpsThemeManager::instance().getIcon256(v.artCorps, v.artShape);
-            const float midTop = ledR.getBottom() + 14.0f;
-            const float midBot = static_cast<float>(heroFootswitchBounds.getY()) - 12.0f;
-            if (corpsEmblem.isValid() && (midBot - midTop) >= 48.0f)
-            {
-                const float medSize = std::min(62.0f, midBot - midTop - 8.0f);
-                const float medCy = (midTop + midBot) * 0.5f;
-                const auto medR = juce::Rectangle<float>(deckCx - medSize * 0.5f, medCy - medSize * 0.5f, medSize, medSize);
-
-                // Etched boutique medallion ring behind the Lantern/Ring art
-                g.setColour(v.lightSurface ? juce::Colours::black.withAlpha(0.10f) : juce::Colours::black.withAlpha(0.34f));
-                g.fillEllipse(medR.expanded(4.0f));
-                g.setColour(v.inkColour.withAlpha(0.32f));
-                g.drawEllipse(medR.expanded(4.0f), 1.2f);
-                g.setColour(v.inkColour.withAlpha(0.14f));
-                g.drawEllipse(medR.expanded(7.0f), 0.7f);
-
-                g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-                g.drawImage(corpsEmblem, medR.reduced(3.0f), juce::RectanglePlacement::centred);
             }
 
             // 3D Chrome 3PDT Stompbox Footswitch
@@ -4144,24 +4041,19 @@ private:
             g.setColour(juce::Colours::white.withAlpha(0.75f));
             g.drawEllipse(fcx - btnR * 0.7f, fcy - btnR * 0.7f, btnR * 1.4f, btnR * 1.4f, 1.0f);
 
-            // Stylized vertical filigree divider separating left deck from control deck
-            const float divX = r.getX() + 96.0f;
-            g.setColour(v.inkColour.withAlpha(0.24f));
-            g.fillRect(juce::roundToInt(divX), heroEnclosureBounds.getY() + 18, 1, heroEnclosureBounds.getHeight() - 36);
-
-            // Stylized Boutique Nameplate Plaque at bottom-right (Real Name + Active Mode)
-            const auto plaqueR = juce::Rectangle<float>(r.getRight() - 228.0f, r.getBottom() - 28.0f, 210.0f, 18.0f);
-            g.setColour(v.lightSurface ? juce::Colours::white.withAlpha(0.32f) : juce::Colours::black.withAlpha(0.36f));
-            g.fillRoundedRectangle(plaqueR, 4.0f);
-            g.setColour(v.inkColour.withAlpha(0.28f));
-            g.drawRoundedRectangle(plaqueR, 4.0f, 0.8f);
-
+            // Sleek Boutique Engraved Nameplate at bottom-left beside footswitch (never covers the right-side artwork!)
             const juce::String plaqueText = v.subTitle.isNotEmpty()
                 ? (v.brandTitle + "  •  " + v.subTitle)
                 : v.brandTitle;
-            g.setFont(juce::Font(juce::FontOptions("Georgia", 10.5f, juce::Font::bold)));
-            g.setColour(v.inkColour.withAlpha(0.90f));
-            g.drawText(plaqueText, plaqueR.reduced(6.0f, 0.0f).toNearestInt(), juce::Justification::centredRight, true);
+            const auto plaqueR = juce::Rectangle<float>(fr.getRight() + 14.0f, r.getBottom() - 28.0f, 238.0f, 20.0f);
+            g.setColour(v.lightSurface ? juce::Colour(0xCCF7F3EA) : juce::Colour(0xB4090C11));
+            g.fillRoundedRectangle(plaqueR, 5.0f);
+            g.setColour(v.inkColour.withAlpha(0.35f));
+            g.drawRoundedRectangle(plaqueR, 5.0f, 0.9f);
+
+            g.setFont(juce::Font(juce::FontOptions("Georgia", 11.0f, juce::Font::bold)));
+            g.setColour(v.inkColour.withAlpha(0.96f));
+            g.drawText(plaqueText, plaqueR.reduced(8.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft, true);
         }
     }
 

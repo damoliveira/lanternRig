@@ -285,27 +285,76 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        const auto& enclosure = HardwareAssets::getCachedImage(spec.pngFileName);
-        if (enclosure.isValid())
-        {
-            g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-            g.drawImageWithin(enclosure, 0, 0, getWidth(), getHeight(),
-                              juce::RectanglePlacement::stretchToFit, false);
-        }
-        else
-        {
-            g.setColour(spec.lightChassis ? juce::Colour(0xFFECEAE4) : juce::Colour(0xFF282D34));
-            g.fillRoundedRectangle(bodyBounds.toFloat(), 10.0f);
-        }
+        const auto r = bodyBounds.toFloat();
 
-        // 1. Stylized Boutique Pinstripe Border & 4 Corner Enclosure Screws
-        {
-            const auto frame = bodyBounds.toFloat().reduced(7.0f, 7.0f);
-            g.setColour(spec.inkColour.withAlpha(spec.lightChassis ? 0.24f : 0.20f));
-            g.drawRoundedRectangle(frame, 8.0f, 1.1f);
-            g.setColour(spec.inkColour.withAlpha(spec.lightChassis ? 0.12f : 0.10f));
-            g.drawRoundedRectangle(frame.reduced(3.0f), 6.0f, 0.8f);
+        // 0. Studio cast shadow behind physical die-cast pedal
+        g.setColour(juce::Colours::black.withAlpha(0.58f));
+        g.fillRoundedRectangle(r.translated(0.0f, 5.0f), 12.0f);
 
+        // 1. Two Photorealistic Chrome 1/4" Top-Mounted Input/Output Jacks protruding above the enclosure
+        auto drawTopJack = [&](float cx)
+        {
+            const float nutW = 26.0f, nutH = 7.0f;
+            const float slvW = 18.0f, slvH = 9.0f;
+            const float topY = r.getY();
+
+            juce::ColourGradient sg(juce::Colour(0xFFF2F6FA), cx - slvW * 0.5f, topY - nutH - slvH,
+                                    juce::Colour(0xFF4C5560), cx + slvW * 0.5f, topY - nutH, false);
+            g.setGradientFill(sg);
+            g.fillRoundedRectangle(cx - slvW * 0.5f, topY - nutH - slvH + 1.0f, slvW, slvH, 2.0f);
+            g.setColour(juce::Colours::black.withAlpha(0.45f));
+            for (float ty = topY - nutH - slvH + 3.0f; ty < topY - nutH; ty += 2.4f)
+                g.drawHorizontalLine(juce::roundToInt(ty), cx - slvW * 0.48f, cx + slvW * 0.48f);
+
+            juce::ColourGradient ng(juce::Colour(0xFFFFFFFF), cx - nutW * 0.5f, topY - nutH,
+                                    juce::Colour(0xFF5A636E), cx + nutW * 0.5f, topY, false);
+            g.setGradientFill(ng);
+            g.fillRoundedRectangle(cx - nutW * 0.5f, topY - nutH + 1.0f, nutW, nutH, 2.0f);
+            g.setColour(juce::Colours::black.withAlpha(0.62f));
+            g.drawRoundedRectangle(cx - nutW * 0.5f, topY - nutH + 1.0f, nutW, nutH, 2.0f, 0.9f);
+        };
+        drawTopJack(r.getX() + r.getWidth() * 0.25f);
+        drawTopJack(r.getX() + r.getWidth() * 0.75f);
+
+        // 2. Bespoke Museum-Grade Silkscreen Pedal Faceplate Artwork (edge-to-edge inside beveled chassis)
+        {
+            juce::Graphics::ScopedSaveState ss(g);
+            juce::Path clip;
+            clip.addRoundedRectangle(r, 12.0f);
+            g.reduceClipRegion(clip);
+
+            const auto& artwork = HardwareAssets::getCachedImage(spec.pngFileName);
+            if (artwork.isValid())
+            {
+                g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+                // Frame bottom-right focal illustration inside vertical stompbox cleanly with zero distortion
+                g.drawImage(artwork, r, juce::RectanglePlacement::fillDestination | juce::RectanglePlacement::xRight | juce::RectanglePlacement::yBottom);
+            }
+            else
+            {
+                g.setColour(spec.lightChassis ? juce::Colour(0xFFECEAE4) : juce::Colour(0xFF282D34));
+                g.fillRect(r);
+            }
+
+            // Subtle upper legibility scrim behind knob rows (preserves 100% of lower-half artwork vibrancy!)
+            juce::ColourGradient topLeg(spec.lightChassis ? juce::Colour(0x30FAF7F0) : juce::Colour(0x4005070A),
+                                        0.0f, r.getY(),
+                                        juce::Colours::transparentBlack,
+                                        0.0f, r.getY() + r.getHeight() * 0.52f, false);
+            g.setGradientFill(topLeg);
+            g.fillRect(r);
+
+            // Physical die-cast top specular bevel + lower chamfer edge shadow
+            juce::ColourGradient topBevel(juce::Colours::white.withAlpha(0.26f), 0.0f, r.getY(),
+                                          juce::Colours::transparentWhite, 0.0f, r.getY() + 14.0f, false);
+            g.setGradientFill(topBevel);
+            g.fillRect(r.withHeight(14.0f));
+            juce::ColourGradient botShade(juce::Colours::transparentBlack, 0.0f, r.getBottom() - 22.0f,
+                                          juce::Colours::black.withAlpha(0.38f), 0.0f, r.getBottom(), false);
+            g.setGradientFill(botShade);
+            g.fillRect(r.withTop(r.getBottom() - 22.0f));
+
+            // 4 tiny machined corner enclosure screws
             auto drawScrew = [&](float sx, float sy)
             {
                 const float sr = 3.2f;
@@ -317,51 +366,41 @@ public:
                 g.drawEllipse(sx - sr, sy - sr, sr * 2.0f, sr * 2.0f, 0.7f);
                 g.drawLine(sx - sr * 0.55f, sy - sr * 0.35f, sx + sr * 0.55f, sy + sr * 0.35f, 0.8f);
             };
-            drawScrew(bodyBounds.getX() + 12.0f,      bodyBounds.getY() + 12.0f);
-            drawScrew(bodyBounds.getRight() - 12.0f,  bodyBounds.getY() + 12.0f);
-            drawScrew(bodyBounds.getX() + 12.0f,      bodyBounds.getBottom() - 12.0f);
-            drawScrew(bodyBounds.getRight() - 12.0f,  bodyBounds.getBottom() - 12.0f);
+            drawScrew(r.getX() + 11.0f,     r.getY() + 11.0f);
+            drawScrew(r.getRight() - 11.0f, r.getY() + 11.0f);
+            drawScrew(r.getX() + 11.0f,     r.getBottom() - 11.0f);
+            drawScrew(r.getRight() - 11.0f, r.getBottom() - 11.0f);
+
+            g.setColour(juce::Colours::white.withAlpha(0.24f));
+            g.drawRoundedRectangle(r.reduced(1.2f), 11.0f, 1.2f);
+            g.setColour(juce::Colours::black.withAlpha(0.80f));
+            g.drawRoundedRectangle(r.reduced(0.5f), 12.0f, 1.5f);
         }
 
-        // 2. Stylized Lantern / Power Ring Centerpiece Graphic printed onto the pedal face!
-        const auto& corpsArt = CorpsThemeManager::instance().getIcon256(spec.artCorps, spec.artShape);
-        if (corpsArt.isValid() && brandSlotBounds.getHeight() >= 22)
-        {
-            juce::Graphics::ScopedSaveState ss(g);
-            g.setOpacity(spec.artOpacity);
-            g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-            const int artSide = std::clamp(std::min(bodyBounds.getWidth() - 56, brandSlotBounds.getHeight() + 44), 56, 118);
-            const int ax = bodyBounds.getCentreX() - artSide / 2;
-            const int ay = brandSlotBounds.getCentreY() - artSide / 2 - 4;
-            g.drawImageWithin(corpsArt, ax, ay, artSide, artSide,
-                              juce::RectanglePlacement::centred | juce::RectanglePlacement::onlyReduceInSize, false);
-        }
-
-        // 3. Crisp Boutique Silkscreen Nameplate Ribbon (ZERO overlap!)
+        // 3. Sleek Boutique Nameplate Ribbon (crisp typography cleanly framed above the 3PDT footswitch)
         if (brandSlotBounds.getHeight() >= 22)
         {
             auto bArea = brandSlotBounds;
             const bool showSub = bArea.getHeight() >= 36;
-            const int ribbonH = showSub ? 40 : 24;
-            auto ribbon = bArea.withSizeKeepingCentre(bArea.getWidth() - 8, ribbonH).toFloat();
+            const int ribbonH = showSub ? 38 : 22;
+            auto ribbon = bArea.withSizeKeepingCentre(bArea.getWidth() - 10, ribbonH).toFloat();
 
-            // Subtle translucent ribbon backing so typography pops cleanly over the Lantern/Ring graphic!
-            g.setColour(spec.lightChassis ? juce::Colour(0xCCEEF2F0) : juce::Colour(0xAA0C0F13));
+            g.setColour(spec.lightChassis ? juce::Colour(0xD6F7F4EC) : juce::Colour(0xBA090C11));
             g.fillRoundedRectangle(ribbon, 6.0f);
-            g.setColour(spec.inkColour.withAlpha(0.38f));
+            g.setColour(spec.inkColour.withAlpha(0.45f));
             g.drawRoundedRectangle(ribbon, 6.0f, 1.0f);
 
             auto inner = ribbon.toNearestInt().reduced(6, 2);
-            auto titleRect = inner.removeFromTop(21);
-            g.setFont(juce::Font(juce::FontOptions("Georgia", 16.5f, juce::Font::bold)));
+            auto titleRect = inner.removeFromTop(20);
+            g.setFont(juce::Font(juce::FontOptions("Georgia", 15.5f, juce::Font::bold)));
             g.setColour(spec.inkColour.withAlpha(0.98f));
             g.drawFittedText(spec.brandTitle, titleRect, juce::Justification::centred, 1, 0.72f);
 
             if (showSub)
             {
                 const juce::String sub = spec.readDynamicSub ? spec.readDynamicSub() : spec.subTitle;
-                g.setFont(assets.makeMonoFont(9.5f, true));
-                g.setColour(spec.inkColour.withAlpha(0.80f));
+                g.setFont(assets.makeMonoFont(9.2f, true));
+                g.setColour(spec.inkColour.withAlpha(0.82f));
                 g.drawFittedText(sub, inner, juce::Justification::centred, 1, 0.72f);
             }
         }
@@ -423,17 +462,14 @@ public:
                              std::function<void()> onRigEditedCb)
         : assets(artAssets), rigState(state), onRigEdited(std::move(onRigEditedCb))
     {
-        // Pedal 1: COMPRESSOR (Anodized Crimson Brushed Aluminum + Red Lantern Art)
+        // Pedal 1: COMPRESSOR (Bespoke Crimson Rage Forge Anvil Artwork)
         {
             BoutiqueStompboxPedal::Spec s;
-            s.pngFileName  = "pedal_comp_crimson.png";
+            s.pngFileName  = "pedal_art_comp.png";
             s.brandTitle   = "COMPRESSOR";
             s.subTitle     = "DYNA / OTA";
-            s.artCorps     = CorpsId::Red;
-            s.artShape     = CorpsIconShape::Lantern;
-            s.artOpacity   = 0.42f;
             s.lightChassis = false;
-            s.inkColour    = juce::Colour(0xFFF6E7D4);
+            s.inkColour    = juce::Colour(0xFFFBF0E4);
             s.ledColour    = juce::Colour(0xFFF59E0B);
             s.readDynamicSub = [this]() -> juce::String
             {
@@ -464,18 +500,15 @@ public:
             addAndMakeVisible(*pedals[0]);
         }
 
-        // Pedal 2: POG OCTAVE (Satin Vermilion Matte Red + Violet Ring Art)
+        // Pedal 2: POG OCTAVE (Bespoke Violet Star Prism Artwork)
         {
             BoutiqueStompboxPedal::Spec s;
-            s.pngFileName  = "pedal_pog_red.png";
+            s.pngFileName  = "pedal_art_pog.png";
             s.brandTitle   = "POG OCTAVE";
             s.subTitle     = "POLYPHONIC OCTAVE";
-            s.artCorps     = CorpsId::Violet;
-            s.artShape     = CorpsIconShape::Ring;
-            s.artOpacity   = 0.45f;
             s.lightChassis = false;
-            s.inkColour    = juce::Colour(0xFFFFF5F0);
-            s.ledColour    = juce::Colour(0xFFFF3B30);
+            s.inkColour    = juce::Colour(0xFFFBF2FF);
+            s.ledColour    = juce::Colour(0xFFE879F9);
             s.knobs = {
                 { "SUB",    0.0, 100.0, 35.0, "%", 0,
                   [this] { return rigState.pogSubOct.load(std::memory_order_relaxed) * 100.0f; },
@@ -497,17 +530,14 @@ public:
             addAndMakeVisible(*pedals[1]);
         }
 
-        // Pedal 3: TS8 OVERDRIVE (Anodized Metallic Green + Green Lantern Art)
+        // Pedal 3: TS8 OVERDRIVE (Bespoke Willpower Emerald Art-Deco Lantern Artwork)
         {
             BoutiqueStompboxPedal::Spec s;
-            s.pngFileName  = "pedal_od_green.png";
+            s.pngFileName  = "pedal_art_ts8.png";
             s.brandTitle   = "TS8 OVERDRIVE";
-            s.subTitle     = "WILLPOWER DRIVE";
-            s.artCorps     = CorpsId::Green;
-            s.artShape     = CorpsIconShape::Lantern;
-            s.artOpacity   = 0.48f;
+            s.subTitle     = "TUBE SCREAMER";
             s.lightChassis = false;
-            s.inkColour    = juce::Colour(0xFF121C0D);
+            s.inkColour    = juce::Colour(0xFFF7F0DA);
             s.ledColour    = juce::Colour(0xFF22C55E);
             s.knobs = {
                 { "DRIVE", 0.0, 100.0, 0.0, "%", 0,
@@ -522,7 +552,7 @@ public:
             };
             s.hasToggle    = true;
             s.toggleLabel  = "BB > TS8";
-            s.lightChassis = true; // dark silkscreen ink on bright metallic olive-green chassis!
+            s.lightChassis = false;
             s.readToggle   = [this] { return rigState.driveOrderBbFirst.load(std::memory_order_relaxed); };
             s.writeToggle  = [this](bool v) { rigState.driveOrderBbFirst.store(v, std::memory_order_relaxed); };
             s.readEnabled  = [this] { return rigState.ts8Enabled.load(std::memory_order_relaxed); };
@@ -531,17 +561,14 @@ public:
             addAndMakeVisible(*pedals[2]);
         }
 
-        // Pedal 4: STEREO MOD (Satin Pearl-White + Vibrant Blue Ring Art)
+        // Pedal 4: STEREO MOD (Bespoke Pearl-Ivory Celestial Waves & Swallows Artwork)
         {
             BoutiqueStompboxPedal::Spec s;
-            s.pngFileName  = "pedal_mod_white.png";
+            s.pngFileName  = "pedal_art_mod.png";
             s.brandTitle   = "STEREO MOD";
             s.subTitle     = "STEREO CHORUS";
-            s.artCorps     = CorpsId::Blue;
-            s.artShape     = CorpsIconShape::Ring;
-            s.artOpacity   = 0.56f;
             s.lightChassis = true;
-            s.inkColour    = juce::Colour(0xFF123B46);
+            s.inkColour    = juce::Colour(0xFF10374F);
             s.ledColour    = juce::Colour(0xFF0EA5E9);
             s.readDynamicSub = [this]() -> juce::String
             {
