@@ -7,6 +7,7 @@
 #include <cmath>
 #include <functional>
 #include "Audio/AudioEngine.h"
+#include "Audio/AssetLibraryManager.h"
 #include "Audio/RigState.h"
 #include "UI/PixelArtAssets.h"
 #include "UI/NamSetup.h"
@@ -15,17 +16,174 @@ namespace worship
 {
 
 /**
- * Realistic 3D-Shaded Studio Hardware Rotary Knob (Fluted / Skirted Amp & Boutique Pedal Knob).
+ * Shared Hardware Asset Locator (Assets/Hardware/) — strictly Message-Thread UI only.
+ */
+namespace HardwareAssets
+{
+inline juce::File locateHardwareDir()
+{
+    auto dir = AssetLibrary::getRootDirectory().getChildFile("Assets").getChildFile("Hardware");
+    if (dir.isDirectory())
+        return dir;
+
+    auto probe = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+    for (int depth = 0; depth < 4; ++depth)
+    {
+        auto candidate = probe.getChildFile("Assets").getChildFile("Hardware");
+        if (candidate.isDirectory())
+            return candidate;
+        probe = probe.getParentDirectory();
+    }
+    return dir;
+}
+
+inline const juce::Image& getCachedImage(const juce::String& fileName)
+{
+    static std::map<juce::String, juce::Image> cache;
+    auto it = cache.find(fileName);
+    if (it != cache.end())
+        return it->second;
+
+    juce::Image loaded;
+    const auto f = locateHardwareDir().getChildFile(fileName);
+    if (f.existsAsFile())
+        loaded = juce::ImageFileFormat::loadFrom(f);
+    auto [ins, _] = cache.emplace(fileName, std::move(loaded));
+    return ins->second;
+}
+} // namespace HardwareAssets
+
+/**
+ * Realistic 3D-Shaded Chrome Mini-Toggle Switch + Jewel Indicator LED (Munizz / Boutique Hardware).
+ * Physically flips its specular chrome bat lever UP (ON) or DOWN (OFF).
+ */
+class ChromeMiniToggle final : public juce::Button
+{
+public:
+    explicit ChromeMiniToggle(const PixelArtAssets& artAssets)
+        : juce::Button("ChromeToggle"), assets(artAssets)
+    {
+        setClickingTogglesState(true);
+        setWantsKeyboardFocus(false);
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    }
+
+    void setDarkFaceplateText(bool useDarkInk) noexcept { darkInk = useDarkInk; repaint(); }
+    void setLedColour(juce::Colour c) noexcept { ledColour = c; repaint(); }
+
+    void paintButton(juce::Graphics& g, bool highlighted, bool /*down*/) override
+    {
+        const bool on = getToggleState();
+        const float alpha = isEnabled() ? 1.0f : 0.42f;
+        juce::Graphics::ScopedSaveState ss(g);
+        if (alpha < 0.99f) g.setOpacity(alpha);
+
+        auto r = getLocalBounds().toFloat();
+        const float cy = r.getCentreY();
+        const float swX = r.getX() + 14.0f;
+
+        // 1. Cast shadow behind chrome hex nut
+        g.setColour(juce::Colours::black.withAlpha(0.42f));
+        g.fillEllipse(swX - 7.5f, cy - 6.0f, 15.0f, 15.0f);
+
+        // 2. Chrome hex nut & threaded bushing
+        juce::Path hex;
+        for (int i = 0; i < 6; ++i)
+        {
+            const float ang = juce::MathConstants<float>::twoPi * (static_cast<float>(i) / 6.0f) + 0.523598f;
+            const float hx = swX + std::cos(ang) * 7.2f;
+            const float hy = cy  + std::sin(ang) * 7.2f;
+            if (i == 0) hex.startNewSubPath(hx, hy); else hex.lineTo(hx, hy);
+        }
+        hex.closeSubPath();
+        juce::ColourGradient nutGrad(juce::Colour(0xFFF3F6F8), swX - 5.0f, cy - 5.0f,
+                                     juce::Colour(0xFF5A626A), swX + 6.0f, cy + 6.0f, false);
+        g.setGradientFill(nutGrad);
+        g.fillPath(hex);
+        g.setColour(juce::Colours::black.withAlpha(0.65f));
+        g.strokePath(hex, juce::PathStrokeType(0.9f));
+
+        // Inner dark socket
+        g.setColour(juce::Colour(0xFF1A1E22));
+        g.fillEllipse(swX - 3.6f, cy - 3.6f, 7.2f, 7.2f);
+
+        // 3. Chrome bat lever pointing UP (ON) or DOWN (OFF)
+        const float tipY = on ? (cy - 10.5f) : (cy + 10.5f);
+        const float tipR = 3.2f;
+        // Shadow under lever
+        g.setColour(juce::Colours::black.withAlpha(0.45f));
+        g.drawLine(swX + 1.5f, cy + 1.5f, swX + 1.5f, tipY + 1.5f, 4.4f);
+
+        juce::ColourGradient batGrad(juce::Colour(0xFFFFFFFF), swX - 2.0f, std::min(cy, tipY),
+                                     juce::Colour(0xFF7B858E), swX + 3.0f, std::max(cy, tipY), false);
+        g.setGradientFill(batGrad);
+        g.drawLine(swX, cy, swX, tipY, 4.0f);
+        g.fillEllipse(swX - tipR, tipY - tipR, tipR * 2.0f, tipR * 2.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.85f));
+        g.fillEllipse(swX - 1.3f, tipY - 1.3f, 2.2f, 2.2f);
+
+        // 4. Label + Jewel LED
+        const float ledR = 4.2f;
+        const float ledX = r.getRight() - 9.0f;
+        auto txtRect = juce::Rectangle<float>(swX + 11.0f, r.getY(), std::max(10.0f, ledX - (swX + 18.0f)), r.getHeight());
+        g.setFont(assets.makeFont(11.8f, true));
+        const juce::Colour txtCol = darkInk
+            ? (highlighted ? juce::Colour(0xFF000000) : juce::Colour(0xFF1E170C))
+            : (highlighted ? juce::Colour(0xFFFFFFFF) : juce::Colour(0xFFE6EDF3));
+        g.setColour(txtCol);
+        g.drawFittedText(getButtonText(), txtRect.toNearestInt(), juce::Justification::centredLeft, 1, 0.72f);
+
+        // Chrome LED bezel
+        g.setColour(juce::Colour(0xFF7A838C));
+        g.fillEllipse(ledX - ledR - 1.3f, cy - ledR - 1.3f, (ledR + 1.3f) * 2.0f, (ledR + 1.3f) * 2.0f);
+        g.setColour(juce::Colour(0xFF181A1E));
+        g.fillEllipse(ledX - ledR - 0.3f, cy - ledR - 0.3f, (ledR + 0.3f) * 2.0f, (ledR + 0.3f) * 2.0f);
+
+        if (on)
+        {
+            g.setColour(ledColour.withAlpha(0.35f));
+            g.fillEllipse(ledX - ledR - 4.0f, cy - ledR - 4.0f, (ledR + 4.0f) * 2.0f, (ledR + 4.0f) * 2.0f);
+            juce::ColourGradient lg(ledColour.brighter(0.65f), ledX - 1.5f, cy - 1.5f,
+                                    ledColour.darker(0.35f), ledX + ledR, cy + ledR, true);
+            g.setGradientFill(lg);
+            g.fillEllipse(ledX - ledR, cy - ledR, ledR * 2.0f, ledR * 2.0f);
+            g.setColour(juce::Colours::white.withAlpha(0.85f));
+            g.fillEllipse(ledX - 1.8f, cy - 2.0f, 2.2f, 1.8f);
+        }
+        else
+        {
+            g.setColour(ledColour.darker(0.82f));
+            g.fillEllipse(ledX - ledR, cy - ledR, ledR * 2.0f, ledR * 2.0f);
+        }
+    }
+
+private:
+    const PixelArtAssets& assets;
+    bool         darkInk   { true };
+    juce::Colour ledColour { 0xFFDC2626 };
+};
+
+/**
+ * Realistic 3D-Shaded Studio Hardware Rotary Knob (Chicken-Head, Knurled Aluminum, Skirted, Brass Plexi).
  *
- * - Soft cast drop shadow, fluted dark barrel with metallic bevel, glossy top cap,
- *   crisp white indicator pointer, circular 0..10 tick marks around the dial,
- *   and a floating high-contrast live numeric readout pill on hover/drag.
+ * - Soft directional cast drop shadow, specular 3D body, crisp circular 0..10 numbered dial,
+ *   and live numeric value pill on hover/drag (or always-visible compact value readout).
+ * - Preserves right-click exact numeric editor ("Edit value") and double-click reset!
  * - ZERO heap allocations in paint()!
  */
 class StudioHardwareKnob final : public juce::Slider
 {
 public:
-    enum class Style { SkirtedAmp, BrassPlexi, IvoryBoutique, StompDark };
+    enum class Style
+    {
+        SkirtedAmp,
+        BrassPlexi,
+        IvoryBoutique,
+        StompDark,
+        ChickenHead,
+        ChickenHeadIvory,
+        KnurledAluminum
+    };
 
     StudioHardwareKnob(const PixelArtAssets& artAssets, Style s = Style::SkirtedAmp)
         : assets(artAssets), style(s)
@@ -37,6 +195,8 @@ public:
     }
 
     void setStyle(Style s) noexcept { if (style != s) { style = s; repaint(); } }
+    void setDialInkColour(juce::Colour c) noexcept { dialInk = c; repaint(); }
+    void setShowScaleNumbers(bool show) noexcept { showScaleNumbers = show; repaint(); }
     void setValueSuffix(const juce::String& suf, int dec) { suffix = suf; decimals = dec; }
     void setCustomTextFormatter(std::function<juce::String(double)> fmt,
                                 std::function<double(double)> displayToRaw = {})
@@ -70,59 +230,296 @@ public:
         dialog->enterModalState(true, juce::ModalCallbackFunction::create(
             [dialog, safe = juce::Component::SafePointer<StudioHardwareKnob>(this)](int result)
             {
-                if (!safe || result != 1) return;
-                auto input = dialog->getTextEditorContents("value").trim().replaceCharacter(',', '.');
-                auto digits = input.substring(input.startsWithChar('-') || input.startsWithChar('+') ? 1 : 0);
-                const auto typed = input.getDoubleValue();
-                if (digits.containsOnly("0123456789.") && digits.containsAnyOf("0123456789")
-                    && digits.indexOfChar('.') == digits.lastIndexOfChar('.')
-                    && typed >= safe->getMinimum() && typed <= safe->getMaximum())
-                {
-                    const double raw = safe->customDisplayToRaw ? safe->customDisplayToRaw(typed) : typed;
-                    safe->setValue(std::clamp(raw, safe->getMinimum(), safe->getMaximum()), juce::sendNotificationSync);
-                }
-                else
-                    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
-                        "Invalid value", "Enter a number within the displayed range.");
+                if (result != 1 || safe == nullptr) return;
+                const auto typed = dialog->getTextEditorContents("value").trim().replaceCharacter(',', '.');
+                const auto digits = typed.substring(typed.startsWithChar('-') || typed.startsWithChar('+') ? 1 : 0);
+                const double parsed = typed.getDoubleValue();
+                if (!digits.containsAnyOf("0123456789") || digits.containsAnyOf("+-")
+                    || digits.indexOfChar('.') != digits.lastIndexOfChar('.'))
+                    return;
+                const double raw = safe->customDisplayToRaw ? safe->customDisplayToRaw(parsed) : parsed;
+                safe->setValue(std::clamp(raw, safe->getMinimum(), safe->getMaximum()), juce::sendNotificationSync);
             }), true);
     }
     void mouseUp(const juce::MouseEvent& e)    override { dragging = false; repaint(); juce::Slider::mouseUp(e); }
 
     void paint(juce::Graphics& g) override
     {
-        auto a = getLocalBounds();
-        const auto accent = (hovering || dragging) ? LanternUI::hover : LanternUI::mint;
-        auto value = a.removeFromBottom(getHeight() < 76 ? 15 : 21);
-        const juce::String txt = customTextFormatter ? customTextFormatter(getValue())
-                                                     : juce::String(getValue(),decimals) + suffix;
-        LanternUI::dial(g,a.toFloat(),float(valueToProportionOfLength(getValue())),accent,hovering || dragging);
-        g.setColour(accent);
-        g.setFont(assets.makeFont(getHeight() < 76 ? 12.5f : 16.0f,true));
-        g.drawFittedText(txt,value,juce::Justification::centred,1,0.7f);
+        auto bounds = getLocalBounds().toFloat();
+        const float alpha = isEnabled() ? 1.0f : 0.40f;
+        juce::Graphics::ScopedSaveState ss(g);
+        if (alpha < 0.99f) g.setOpacity(alpha);
+
+        const float norm = static_cast<float>(valueToProportionOfLength(getValue()));
+        const float startAng = juce::degreesToRadians(225.0f);
+        const float endAng   = juce::degreesToRadians(495.0f);
+        const float angle    = startAng + norm * (endAng - startAng); // 0 = 12 o'clock clockwise in JUCE trig
+
+        const bool isCompact = bounds.getHeight() < 74.0f;
+        const bool isHardware3D = (style == Style::ChickenHead || style == Style::ChickenHeadIvory
+                                   || style == Style::KnurledAluminum || style == Style::BrassPlexi
+                                   || style == Style::SkirtedAmp || style == Style::IvoryBoutique);
+
+        if (!isHardware3D)
+        {
+            // Legacy flat studio dial fallback
+            auto a = getLocalBounds();
+            const auto accent = (hovering || dragging) ? LanternUI::hover : LanternUI::mint;
+            auto value = a.removeFromBottom(isCompact ? 15 : 21);
+            const juce::String txt = customTextFormatter ? customTextFormatter(getValue())
+                                                         : juce::String(getValue(), decimals) + suffix;
+            LanternUI::dial(g, a.toFloat(), norm, accent, hovering || dragging);
+            g.setColour(accent);
+            g.setFont(assets.makeFont(isCompact ? 12.5f : 15.5f, true));
+            g.drawFittedText(txt, value, juce::Justification::centred, 1, 0.7f);
+            return;
+        }
+
+        // Reserve subtle bottom space only for compact value pill when hovered/dragged (or subtle readout)
+        const float side = std::min(bounds.getWidth(), bounds.getHeight());
+        const float cx   = bounds.getCentreX();
+        const float cy   = bounds.getCentreY() - (showScaleNumbers ? 1.0f : 2.0f);
+
+        // 1. Crisp 0..10 Circular Scale Ticks & Numbers around knob (authentic Munizz / Amp faceplate look!)
+        const float dialOuterR = side * 0.47f;
+        const float knobR      = side * (showScaleNumbers ? 0.305f : 0.365f);
+
+        if (showScaleNumbers)
+        {
+            // Subtle engraved arc track
+            juce::Path arc;
+            arc.addCentredArc(cx, cy, knobR + 4.5f, knobR + 4.5f, 0.0f, startAng, endAng, true);
+            g.setColour(dialInk.withAlpha(0.28f));
+            g.strokePath(arc, juce::PathStrokeType(1.1f));
+
+            g.setFont(assets.makeMonoFont(std::clamp(side * 0.105f, 8.5f, 11.0f), true));
+            for (int step = 0; step <= 10; ++step)
+            {
+                const float t = static_cast<float>(step) / 10.0f;
+                const float a = startAng + t * (endAng - startAng);
+                const float s = std::sin(a);
+                const float c = -std::cos(a);
+
+                const bool major = (step % 2 == 0) || step == 5;
+                const float rIn  = knobR + 2.8f;
+                const float rOut = knobR + (major ? 6.8f : 4.8f);
+                g.setColour(dialInk.withAlpha(major ? 0.85f : 0.45f));
+                g.drawLine(cx + s * rIn, cy + c * rIn, cx + s * rOut, cy + c * rOut, major ? 1.4f : 1.0f);
+
+                if (side >= 76.0f)
+                {
+                    const float rNum = dialOuterR - 2.0f;
+                    const float nx = cx + s * rNum;
+                    const float ny = cy + c * rNum;
+                    g.setColour(dialInk.withAlpha(0.88f));
+                    g.drawText(juce::String(step),
+                               juce::Rectangle<float>(nx - 9.0f, ny - 6.0f, 18.0f, 12.0f).toNearestInt(),
+                               juce::Justification::centred, false);
+                }
+            }
+        }
+        else
+        {
+            // Clean radial tick marks for boutique stompbox pedals
+            for (int step = 0; step <= 10; ++step)
+            {
+                const float t = static_cast<float>(step) / 10.0f;
+                const float a = startAng + t * (endAng - startAng);
+                const float s = std::sin(a);
+                const float c = -std::cos(a);
+                const bool major = (step == 0 || step == 5 || step == 10);
+                const float rIn  = knobR + 2.5f;
+                const float rOut = knobR + (major ? 6.2f : 4.2f);
+                g.setColour(dialInk.withAlpha(major ? 0.72f : 0.36f));
+                g.drawLine(cx + s * rIn, cy + c * rIn, cx + s * rOut, cy + c * rOut, major ? 1.4f : 1.0f);
+            }
+        }
+
+        // 2. Soft Directional Studio Drop Shadow (top-left overhead softbox -> shadow down-right)
+        g.setColour(juce::Colours::black.withAlpha(0.42f));
+        g.fillEllipse(cx - knobR + 2.2f, cy - knobR + 4.0f, knobR * 2.0f, knobR * 2.0f);
+        g.setColour(juce::Colours::black.withAlpha(0.22f));
+        g.fillEllipse(cx - knobR + 3.5f, cy - knobR + 6.0f, knobR * 2.08f, knobR * 2.08f);
+
+        // 3. Draw Authentic 3D Knob Geometry per Style
+        if (style == Style::ChickenHead || style == Style::ChickenHeadIvory)
+        {
+            const bool ivory = (style == Style::ChickenHeadIvory);
+            const juce::Colour bodyHi  = ivory ? juce::Colour(0xFFF6F1E3) : juce::Colour(0xFF42474E);
+            const juce::Colour bodyMid = ivory ? juce::Colour(0xFFDCD2B9) : juce::Colour(0xFF1D2024);
+            const juce::Colour bodyLo  = ivory ? juce::Colour(0xFF9C9178) : juce::Colour(0xFF0A0B0D);
+
+            // Base circular skirt collar
+            const float skirtR = knobR * 0.76f;
+            juce::ColourGradient skGrad(bodyHi, cx - skirtR * 0.5f, cy - skirtR * 0.6f,
+                                        bodyLo, cx + skirtR * 0.6f, cy + skirtR * 0.8f, false);
+            g.setGradientFill(skGrad);
+            g.fillEllipse(cx - skirtR, cy - skirtR, skirtR * 2.0f, skirtR * 2.0f);
+            g.setColour(juce::Colours::black.withAlpha(0.65f));
+            g.drawEllipse(cx - skirtR, cy - skirtR, skirtR * 2.0f, skirtR * 2.0f, 1.0f);
+
+            // Tapered Chicken-Head pointer body rotated to exact `angle`
+            juce::Path body;
+            const float tipLen  = knobR * 1.18f;
+            const float tailLen = knobR * 0.72f;
+            const float tailW   = knobR * 0.44f;
+            const float tipW    = knobR * 0.13f;
+            body.startNewSubPath(-tailW, tailLen);
+            body.quadraticTo(-tailW * 1.05f, 0.0f, -tipW, -tipLen);
+            body.lineTo(tipW, -tipLen);
+            body.quadraticTo(tailW * 1.05f, 0.0f, tailW, tailLen);
+            body.quadraticTo(0.0f, tailLen + knobR * 0.16f, -tailW, tailLen);
+            body.closeSubPath();
+
+            const auto xform = juce::AffineTransform::rotation(angle).translated(cx, cy);
+            const auto shadowXform = juce::AffineTransform::rotation(angle).translated(cx + 2.5f, cy + 4.0f);
+
+            // Cast pointer shadow
+            g.setColour(juce::Colours::black.withAlpha(0.45f));
+            g.fillPath(body, shadowXform);
+
+            // Glossy beveled chicken-head body
+            juce::ColourGradient chGrad(bodyHi, cx - knobR * 0.4f, cy - knobR * 0.6f,
+                                        bodyLo, cx + knobR * 0.6f, cy + knobR * 0.7f, false);
+            g.setGradientFill(chGrad);
+            g.fillPath(body, xform);
+            g.setColour(bodyMid.darker(0.55f));
+            g.strokePath(body, juce::PathStrokeType(1.1f), xform);
+
+            // Raised central specular ridge + crisp white/dark pointer stripe
+            juce::Path ridge;
+            ridge.startNewSubPath(0.0f, -tipLen + 1.8f);
+            ridge.lineTo(0.0f, tailLen * 0.45f);
+            g.setColour(ivory ? juce::Colour(0xFF1F1C18) : juce::Colour(0xFFF3F6F8));
+            g.strokePath(ridge, juce::PathStrokeType(2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), xform);
+
+            // Center metallic rivet cap
+            const float capR = knobR * 0.28f;
+            juce::ColourGradient capG(juce::Colour(0xFFE5EAEE), cx - capR * 0.4f, cy - capR * 0.4f,
+                                      juce::Colour(0xFF555E66), cx + capR * 0.5f, cy + capR * 0.6f, false);
+            g.setGradientFill(capG);
+            g.fillEllipse(cx - capR, cy - capR, capR * 2.0f, capR * 2.0f);
+            g.setColour(juce::Colours::black.withAlpha(0.55f));
+            g.drawEllipse(cx - capR, cy - capR, capR * 2.0f, capR * 2.0f, 0.8f);
+        }
+        else if (style == Style::KnurledAluminum)
+        {
+            // Machined silver knurled boutique pedal knob (Monkey Komp / OKTO / Aristocrat / Freebird!)
+            // Outer knurled rim ring
+            juce::ColourGradient rimG(juce::Colour(0xFFECEFF2), cx - knobR * 0.55f, cy - knobR * 0.75f,
+                                      juce::Colour(0xFF454C54), cx + knobR * 0.65f, cy + knobR * 0.80f, false);
+            g.setGradientFill(rimG);
+            g.fillEllipse(cx - knobR, cy - knobR, knobR * 2.0f, knobR * 2.0f);
+
+            // Fine knurling grooves around perimeter
+            const int teeth = 28;
+            for (int t = 0; t < teeth; ++t)
+            {
+                const float ta = juce::MathConstants<float>::twoPi * (static_cast<float>(t) / static_cast<float>(teeth));
+                const float s = std::sin(ta), c = -std::cos(ta);
+                g.setColour((t & 1) ? juce::Colours::black.withAlpha(0.32f) : juce::Colours::white.withAlpha(0.28f));
+                g.drawLine(cx + s * (knobR * 0.82f), cy + c * (knobR * 0.82f),
+                           cx + s * (knobR * 0.99f), cy + c * (knobR * 0.99f), 1.0f);
+            }
+
+            // Inner chamfered brushed-aluminum face
+            const float faceR = knobR * 0.80f;
+            juce::ColourGradient faceG(juce::Colour(0xFFF6F8FA), cx - faceR * 0.65f, cy - faceR * 0.65f,
+                                       juce::Colour(0xFF7B838C), cx + faceR * 0.75f, cy + faceR * 0.75f, false);
+            g.setGradientFill(faceG);
+            g.fillEllipse(cx - faceR, cy - faceR, faceR * 2.0f, faceR * 2.0f);
+
+            // Subtle concentric metallic sheen ring
+            g.setColour(juce::Colours::white.withAlpha(0.55f));
+            g.drawEllipse(cx - faceR, cy - faceR, faceR * 2.0f, faceR * 2.0f, 1.0f);
+            g.setColour(juce::Colours::black.withAlpha(0.45f));
+            g.drawEllipse(cx - knobR, cy - knobR, knobR * 2.0f, knobR * 2.0f, 1.0f);
+
+            // Crisp dark engraved pointer notch rotating at `angle`
+            const float s = std::sin(angle), c = -std::cos(angle);
+            g.setColour(juce::Colour(0xFF14181C));
+            g.drawLine(cx + s * (faceR * 0.25f), cy + c * (faceR * 0.25f),
+                       cx + s * (faceR * 0.94f), cy + c * (faceR * 0.94f), 2.5f);
+        }
+        else
+        {
+            // SkirtedAmp / BrassPlexi / IvoryBoutique 3D Fluted Amp Knob
+            const bool isBrass = (style == Style::BrassPlexi);
+            const bool isIvory = (style == Style::IvoryBoutique);
+
+            const juce::Colour skirtHi = isIvory ? juce::Colour(0xFFEDE6D5) : juce::Colour(0xFF3A4047);
+            const juce::Colour skirtLo = isIvory ? juce::Colour(0xFF9C927A) : juce::Colour(0xFF0E1012);
+            const juce::Colour capHi   = isBrass ? juce::Colour(0xFFF2D27C) : (isIvory ? juce::Colour(0xFFF8F4E9) : juce::Colour(0xFFC8D0D8));
+            const juce::Colour capLo   = isBrass ? juce::Colour(0xFF8C661A) : (isIvory ? juce::Colour(0xFFC4B89B) : juce::Colour(0xFF565E67));
+
+            // Outer fluted dark/ivory skirt
+            juce::ColourGradient sg(skirtHi, cx - knobR * 0.6f, cy - knobR * 0.6f,
+                                    skirtLo, cx + knobR * 0.7f, cy + knobR * 0.7f, false);
+            g.setGradientFill(sg);
+            g.fillEllipse(cx - knobR, cy - knobR, knobR * 2.0f, knobR * 2.0f);
+            g.setColour(juce::Colours::black.withAlpha(0.60f));
+            g.drawEllipse(cx - knobR, cy - knobR, knobR * 2.0f, knobR * 2.0f, 1.1f);
+
+            // Metallic top cap
+            const float capR = knobR * 0.68f;
+            juce::ColourGradient cg(capHi, cx - capR * 0.6f, cy - capR * 0.6f,
+                                    capLo, cx + capR * 0.7f, cy + capR * 0.7f, false);
+            g.setGradientFill(cg);
+            g.fillEllipse(cx - capR, cy - capR, capR * 2.0f, capR * 2.0f);
+            g.setColour(juce::Colours::white.withAlpha(0.45f));
+            g.drawEllipse(cx - capR, cy - capR, capR * 2.0f, capR * 2.0f, 0.9f);
+
+            // Crisp pointer line
+            const float s = std::sin(angle), c = -std::cos(angle);
+            g.setColour(isBrass || isIvory ? juce::Colour(0xFF181410) : juce::Colour(0xFFFFFFFF));
+            g.drawLine(cx + s * (capR * 0.25f), cy + c * (capR * 0.25f),
+                       cx + s * (knobR * 0.94f), cy + c * (knobR * 0.94f), 2.4f);
+        }
+
+        // 4. Subtle hover ring + crisp live numeric readout pill on hover/drag
+        if (hovering || dragging)
+        {
+            g.setColour(LanternUI::mint.withAlpha(dragging ? 0.85f : 0.45f));
+            g.drawEllipse(cx - knobR - 1.5f, cy - knobR - 1.5f, (knobR + 1.5f) * 2.0f, (knobR + 1.5f) * 2.0f, 1.6f);
+
+            const juce::String txt = customTextFormatter ? customTextFormatter(getValue())
+                                                         : juce::String(getValue(), decimals) + suffix;
+            const float pillW = std::min(bounds.getWidth(), 56.0f);
+            const float pillH = 17.0f;
+            auto pill = juce::Rectangle<float>(cx - pillW * 0.5f, bounds.getBottom() - pillH - 1.0f, pillW, pillH);
+            g.setColour(juce::Colour(0xE8101317));
+            g.fillRoundedRectangle(pill, 4.0f);
+            g.setColour(LanternUI::mint.withAlpha(0.85f));
+            g.drawRoundedRectangle(pill, 4.0f, 1.0f);
+            g.setFont(assets.makeMonoFont(11.0f, true));
+            g.setColour(PixelPalette::textPrimary);
+            g.drawFittedText(txt, pill.toNearestInt().reduced(2, 0), juce::Justification::centred, 1, 0.72f);
+        }
     }
 
 private:
     const PixelArtAssets& assets;
-    Style        style      { Style::SkirtedAmp };
-    juce::Colour ringColour { PixelPalette::emeraldMint };
+    Style        style            { Style::SkirtedAmp };
+    juce::Colour ringColour       { PixelPalette::emeraldMint };
+    juce::Colour dialInk          { 0xFF1B150D };
+    bool         showScaleNumbers { true };
     juce::String suffix;
-    int          decimals   { 1 };
+    int          decimals         { 1 };
     std::function<juce::String(double)> customTextFormatter;
     std::function<double(double)>       customDisplayToRaw;
-    bool         hovering   { false };
-    bool         dragging   { false };
+    bool         hovering         { false };
+    bool         dragging         { false };
 };
 
 /**
- * Realistic Studio Hardware Amp Head Centerpiece (Munizz Bundle / Neural DSP Pro Style).
+ * Photorealistic Boutique Tube Amp Head Centerpiece (Munizz / Neural DSP Studio Style).
  *
- * - Pre-renders and caches the full physical amp head chassis (leather carrying handle,
- *   textured mahogany/tolex shell, 4 riveted brass/chrome corner protectors, cream/silver
- *   piping, brushed recessed control panel, woven diamond/basketweave grille cloth, and
- *   riveted metallic brand nameplate) to an offscreen juce::Image ONLY when size or amp model
- *   changes -> ZERO allocations in paint() and 0% audio thread impact!
- * - Optional custom PNG override: drop ac30_head.png / fender_head.png / marshall_head.png /
- *   fusion_head.png / nam_head.png into assets/amps/ next to the executable.
+ * - Composites the photorealistic tolex cabinet, leather carrying handle, woven basketweave
+ *   grille cloth, cream piping, and brushed champagne-gold aluminum faceplate from
+ *   Assets/Hardware/amp_head_boutique.png (with model-specific finishes for NAM, AC30,
+ *   Fender, Marshall, and Fusion) into an offscreen cached juce::Image -> ZERO paint() allocs!
+ * - Renders real rotating 3D Chicken-Head / Skirted / Brass Plexi knobs with 0..10 dials,
+ *   real 3D Chrome Mini-Toggle switches + Jewel LEDs, and live pulsing Jewel pilot lamp.
  */
 class RealisticAmpHeadView final : public juce::Component
 {
@@ -135,57 +532,52 @@ public:
                          AudioEngine& engine,
                          RigState& state,
                          AmpSlotId initialSlot = AmpSlotId::AmpA)
-        : assets(artAssets), audioEngine(engine), rigState(state), slotId(initialSlot)
+        : assets(artAssets),
+          audioEngine(engine),
+          rigState(state),
+          slotId(initialSlot),
+          sw1Toggle(artAssets),
+          sw2Toggle(artAssets)
     {
         for (int i = 0; i < 6; ++i)
         {
             knobLabels[static_cast<size_t>(i)] = std::make_unique<juce::Label>();
             auto& lbl = *knobLabels[static_cast<size_t>(i)];
-            lbl.setFont(assets.makeFont(13.5f, true));
-            lbl.setColour(juce::Label::textColourId, juce::Colour(0xFFEAF5EF));
+            lbl.setFont(assets.makeFont(12.8f, true));
+            lbl.setColour(juce::Label::textColourId, juce::Colour(0xFF1B150D));
             lbl.setJustificationType(juce::Justification::centred);
             addAndMakeVisible(lbl);
 
-            knobs[static_cast<size_t>(i)] = std::make_unique<StudioHardwareKnob>(assets);
+            knobs[static_cast<size_t>(i)] = std::make_unique<StudioHardwareKnob>(assets, StudioHardwareKnob::Style::ChickenHead);
             auto& k = *knobs[static_cast<size_t>(i)];
             k.onValueChange = [this, i] { handleKnobChanged(i); };
             addAndMakeVisible(k);
         }
 
-        auto styleMiniSwitch = [this](juce::TextButton& b, const juce::String& txt)
-        {
-            b.setButtonText(txt);
-            b.setWantsKeyboardFocus(false);
-            b.setClickingTogglesState(true);
-            b.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF1A2220));
-            b.setColour(juce::TextButton::buttonOnColourId, PixelPalette::emeraldWill);
-            b.setColour(juce::TextButton::textColourOffId, juce::Colour(0xFFB8C9C2));
-            b.setColour(juce::TextButton::textColourOnId, PixelPalette::textDarkInk);
-            addChildComponent(b);
-        };
+        sw1Toggle.setButtonText("BRIGHT");
+        sw1Toggle.onClick = [this] { handleSwitch1(); };
+        addChildComponent(sw1Toggle);
 
-        styleMiniSwitch(sw1Button, "BRIGHT");
-        sw1Button.onClick = [this] { handleSwitch1(); };
+        sw2Toggle.setButtonText("MID BOOST");
+        sw2Toggle.onClick = [this] { handleSwitch2(); };
+        addChildComponent(sw2Toggle);
 
-        styleMiniSwitch(sw2Button, "MID BOOST");
-        sw2Button.onClick = [this] { handleSwitch2(); };
-
-        // NAM Model Picker Plaque controls (shown centered on lower grille ONLY in NAM mode!)
+        // NAM Model Picker Plaque controls (shown centered inside the upper woven grille in NAM mode)
         namPrevBtn.setButtonText("<");
         namPrevBtn.setWantsKeyboardFocus(false);
-        namPrevBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF142721));
-        namPrevBtn.setColour(juce::TextButton::textColourOffId, PixelPalette::emeraldMint);
+        namPrevBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF14181E));
+        namPrevBtn.setColour(juce::TextButton::textColourOffId, PixelPalette::textPrimary);
         namPrevBtn.onClick = [this] { stepNamModel(-1); };
         addChildComponent(namPrevBtn);
 
         namNextBtn.setButtonText(">");
         namNextBtn.setWantsKeyboardFocus(false);
-        namNextBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF142721));
-        namNextBtn.setColour(juce::TextButton::textColourOffId, PixelPalette::emeraldMint);
+        namNextBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF14181E));
+        namNextBtn.setColour(juce::TextButton::textColourOffId, PixelPalette::textPrimary);
         namNextBtn.onClick = [this] { stepNamModel(+1); };
         addChildComponent(namNextBtn);
 
-        namBox.setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xFF0A1411));
+        namBox.setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xFF101317));
         namBox.setColour(juce::ComboBox::textColourId, PixelPalette::textPrimary);
         namBox.onChange = [this]
         {
@@ -202,10 +594,13 @@ public:
 
         namLoadBtn.setButtonText("LOAD .NAM");
         namLoadBtn.setWantsKeyboardFocus(false);
-        namLoadBtn.setColour(juce::TextButton::buttonColourId, PixelPalette::emeraldWill);
+        namLoadBtn.setColour(juce::TextButton::buttonColourId, LanternUI::mint);
         namLoadBtn.setColour(juce::TextButton::textColourOffId, PixelPalette::textDarkInk);
         namLoadBtn.onClick = [this] { browseNamFile(); };
         addChildComponent(namLoadBtn);
+
+        namSetup.setWantsKeyboardFocus(false);
+        namSetup.setTooltip("Open NAM Setup (Reference mode, Raw/Normalized/Calibrated & interface dBu).");
         namSetup.onClick = [this]
         {
             NamSetup::show(*this, audioEngine, rigState, slotId == AmpSlotId::AmpB ? 1 : 0,
@@ -245,10 +640,20 @@ public:
             cachedModelForChassis = -1;
         }
 
-        const auto knobStyle = (mode == AmpMode::Marshall) ? StudioHardwareKnob::Style::BrassPlexi
-                             : (mode == AmpMode::Fusion)   ? StudioHardwareKnob::Style::IvoryBoutique
-                                                           : StudioHardwareKnob::Style::SkirtedAmp;
-        const auto lblCol = PixelPalette::textPrimary;
+        // Authentic per-amp faceplate ink & 3D knob style
+        const bool lightGoldFace = (mode == AmpMode::NAM || mode == AmpMode::Marshall || mode == AmpMode::Fusion);
+        const auto knobStyle = (mode == AmpMode::AC30)     ? StudioHardwareKnob::Style::ChickenHeadIvory
+                             : (mode == AmpMode::Fender)   ? StudioHardwareKnob::Style::SkirtedAmp
+                             : (mode == AmpMode::Marshall) ? StudioHardwareKnob::Style::ChickenHead
+                             : (mode == AmpMode::Fusion)   ? StudioHardwareKnob::Style::ChickenHead
+                                                           : StudioHardwareKnob::Style::ChickenHead;
+        const auto lblCol  = lightGoldFace ? juce::Colour(0xFF1A140B) : juce::Colour(0xFFECEFF3);
+        const auto dialCol = lightGoldFace ? juce::Colour(0xFF21190E) : juce::Colour(0xFFD5DCE3);
+
+        sw1Toggle.setDarkFaceplateText(lightGoldFace);
+        sw2Toggle.setDarkFaceplateText(lightGoldFace);
+        sw1Toggle.setLedColour(mode == AmpMode::NAM ? LanternUI::mint : juce::Colour(0xFFDC2626));
+        sw2Toggle.setLedColour(mode == AmpMode::Fusion ? juce::Colour(0xFFF59E0B) : juce::Colour(0xFFDC2626));
 
         auto cfg = [&](int idx, const juce::String& name, double lo, double hi, double val, double def, const juce::String& suf, int dec)
         {
@@ -258,6 +663,8 @@ public:
             auto& k = *knobs[static_cast<size_t>(idx)];
             k.setVisible(true);
             k.setStyle(knobStyle);
+            k.setDialInkColour(dialCol);
+            k.setShowScaleNumbers(true);
             k.setRange(lo, hi, (hi - lo) / 200.0);
             k.setDoubleClickReturnValue(true, def);
             k.setValueSuffix(suf, dec);
@@ -281,12 +688,12 @@ public:
             hideKnob(5);
             activeKnobCount = 5;
 
-            sw1Button.setVisible(true);
-            sw1Button.setButtonText("REFERENCE");
-            sw1Button.setToggleState(rigState.namReference.load(), juce::dontSendNotification);
-            sw2Button.setVisible(true);
-            sw2Button.setButtonText("POST EQ");
-            sw2Button.setToggleState((isB ? rigState.namBEqEnabled : rigState.namEqEnabled).load(), juce::dontSendNotification);
+            sw1Toggle.setVisible(true);
+            sw1Toggle.setButtonText("REF");
+            sw1Toggle.setToggleState(rigState.namReference.load(), juce::dontSendNotification);
+            sw2Toggle.setVisible(true);
+            sw2Toggle.setButtonText("POST EQ");
+            sw2Toggle.setToggleState((isB ? rigState.namBEqEnabled : rigState.namEqEnabled).load(), juce::dontSendNotification);
         }
         else if (mode == AmpMode::AC30)
         {
@@ -297,8 +704,8 @@ public:
             cfg(4, "MASTER", 0.0, 10.0, (isB ? rigState.ampBMaster : rigState.ampMaster).load() * 10.0, 6.8, "", 1);
             hideKnob(5);
             activeKnobCount = 5;
-            sw1Button.setVisible(false);
-            sw2Button.setVisible(false);
+            sw1Toggle.setVisible(false);
+            sw2Toggle.setVisible(false);
         }
         else if (mode == AmpMode::Fender)
         {
@@ -309,10 +716,10 @@ public:
             cfg(4, "MASTER", 0.0, 10.0, (isB ? rigState.ampBMaster : rigState.ampMaster).load() * 10.0, 7.0, "", 1);
             hideKnob(5);
             activeKnobCount = 5;
-            sw1Button.setVisible(true);
-            sw1Button.setButtonText("BRIGHT");
-            sw1Button.setToggleState((isB ? rigState.ampBBright : rigState.ampBright).load(), juce::dontSendNotification);
-            sw2Button.setVisible(false);
+            sw1Toggle.setVisible(true);
+            sw1Toggle.setButtonText("BRIGHT");
+            sw1Toggle.setToggleState((isB ? rigState.ampBBright : rigState.ampBright).load(), juce::dontSendNotification);
+            sw2Toggle.setVisible(false);
         }
         else // Marshall or Fusion (6 knobs!)
         {
@@ -324,15 +731,15 @@ public:
             cfg(5, "MASTER",   0.0, 10.0, (isB ? rigState.ampBMaster : rigState.ampMaster).load() * 10.0, 7.0, "", 1);
             activeKnobCount = 6;
             const bool isFusion = (mode == AmpMode::Fusion);
-            sw1Button.setVisible(isFusion);
-            sw2Button.setVisible(isFusion);
+            sw1Toggle.setVisible(isFusion);
+            sw2Toggle.setVisible(isFusion);
             if (isFusion)
             {
                 const bool rock = (isB ? rigState.ampBFusionRock : rigState.ampFusionRock).load();
-                sw1Button.setButtonText(rock ? "ROCK" : "JAZZ");
-                sw1Button.setToggleState(rock, juce::dontSendNotification);
-                sw2Button.setButtonText("MID BOOST");
-                sw2Button.setToggleState((isB ? rigState.ampBFusionMidBoost : rigState.ampFusionMidBoost).load(), juce::dontSendNotification);
+                sw1Toggle.setButtonText(rock ? "ROCK" : "JAZZ");
+                sw1Toggle.setToggleState(rock, juce::dontSendNotification);
+                sw2Toggle.setButtonText("MID BOOST");
+                sw2Toggle.setToggleState((isB ? rigState.ampBFusionMidBoost : rigState.ampFusionMidBoost).load(), juce::dontSendNotification);
             }
         }
 
@@ -343,10 +750,11 @@ public:
         namLoadBtn.setVisible(showNamBar);
         namSetup.setVisible(showNamBar);
         const bool ref = showNamBar && rigState.namReference.load();
-        sw1Button.setTooltip(showNamBar ? "Both amps: raw, no post EQ, 45 Hz to 12 kHz cabs, input HPF and global EQ off" : "");
-        sw2Button.setEnabled(!ref);
-        if (ref) sw2Button.setToggleState(false, juce::dontSendNotification);
-        for (int i = 1; i <= 3; ++i) knobs[i]->setEnabled(!ref);
+        sw1Toggle.setTooltip(showNamBar ? "Reference mode: raw capture without post EQ, HPF/Cab cuts or Global EQ." : "Toggle amp voicing switch.");
+        sw2Toggle.setTooltip(showNamBar ? "Engage post-NAM 3-band Bass/Mid/Treble tone stack." : "Engage vocal midrange Preamp Boost (PAB).");
+        sw2Toggle.setEnabled(!ref);
+        if (ref) sw2Toggle.setToggleState(false, juce::dontSendNotification);
+        for (int i = 1; i <= 3; ++i) knobs[static_cast<size_t>(i)]->setEnabled(!ref);
         if (showNamBar)
             refreshNamList();
 
@@ -366,59 +774,38 @@ public:
 
     void resized() override
     {
-        headBounds = getLocalBounds().reduced(16,10);
+        const int maxHeadW = std::min(getWidth() - 20, 1080);
+        const int headH    = std::max(180, getHeight() - kHandlePadTop - 6);
+        headBounds = juce::Rectangle<int>(
+            (getWidth() - maxHeadW) / 2,
+            kHandlePadTop,
+            maxHeadW,
+            headH);
+        cachedModelForChassis = -1;
         layoutInsideHead();
     }
 
     void paint(juce::Graphics& g) override
     {
-        if (headBounds.isEmpty()) return;
-        const auto r = headBounds.toFloat();
-        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff133b32),r.getX(),r.getY(),
-                                               juce::Colour(0xff111d22),controlPanelBounds.getX()+40.0f,r.getBottom(),false));
-        g.fillRoundedRectangle(r,16);
-        g.setColour(LanternUI::line);
-        g.drawRoundedRectangle(r.reduced(0.6f),16,1);
-        const int model = std::clamp(getModeAtomic().load(),0,4);
-        static constexpr const char* names[] = { "Neural", "AC30", "Fender", "Marshall", "Fusion" };
-        static constexpr const char* desc[] = { "NAM  /  Model capture", "Chime  /  Class A", "Clean  /  American", "Drive  /  British", "Lead  /  Boutique" };
-        const bool on = (slotId == AmpSlotId::AmpB ? rigState.ampBEnabled : rigState.ampEnabled).load();
-        auto art = headBounds.withRight(controlPanelBounds.getX()-12);
-        auto left = art.reduced(24,16);
-        const int y = left.getY() + std::max(0,(left.getHeight()-205)/3);
-        g.setColour(on ? LanternUI::mint : LanternUI::muted);
-        g.fillEllipse(jewelBounds.toFloat());
-        if (on) { g.setColour(LanternUI::mint.withAlpha(0.12f+jewelPulse*0.25f)); g.fillEllipse(jewelBounds.expanded(4).toFloat()); }
-        g.setColour(LanternUI::mint);
-        g.setFont(assets.makeFont(14,true));
-        g.drawText(slotId == AmpSlotId::AmpB ? "AMP   /   B" : "AMP   /   A", left.getX()+21,y,140,20,juce::Justification::centredLeft);
-        g.setFont(assets.makeFont(37,true));
-        g.setColour(PixelPalette::textPrimary);
-        g.drawText(names[model],left.getX(),y+23,left.getWidth(),42,juce::Justification::centredLeft);
-        g.setFont(assets.makeFont(15,false));
-        g.setColour(juce::Colour(0xffb3d8ca));
-        g.drawText(desc[model],left.getX(),y+67,left.getWidth(),20,juce::Justification::centredLeft);
-        for (int i=0;i<18;++i)
+        if (headBounds.isEmpty())
+            return;
+
+        const int model = std::clamp(getModeAtomic().load(std::memory_order_relaxed), 0, 4);
+        ensureChassisCache(model);
+
+        if (chassisCache.isValid())
         {
-            juce::Path wave;
-            const float t=i/17.0f;
-            for (int j=0;j<=90;++j)
-            {
-                const float u=j/90.0f;
-                const float x=art.getX()+10+u*(art.getWidth()-20);
-                const float v=art.getBottom()-28.0f-std::min(64.0f,art.getHeight()*0.22f)
-                            * std::sin(u*3.141593f)*(0.65f+0.36f*std::sin(9*u-4*t+model*0.55f))+14*t;
-                if (!j) wave.startNewSubPath(x,v); else wave.lineTo(x,v);
-            }
-            g.setColour(LanternUI::mint.interpolatedWith(LanternUI::gold,t).withAlpha(0.46f-t*0.25f));
-            g.strokePath(wave,juce::PathStrokeType(1));
+            g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+            g.drawImageAt(chassisCache, headBounds.getX(), headBounds.getY() - kHandlePadTop);
         }
-        g.setColour(LanternUI::line);
-        g.fillRect(art.getRight(),art.getY()+18,1,art.getHeight()-36);
+
+        // Live pulsing Jewel Pilot Lamp on the control faceplate
+        const bool on = (slotId == AmpSlotId::AmpB ? rigState.ampBEnabled : rigState.ampEnabled).load(std::memory_order_relaxed);
+        drawJewelLamp(g, jewelBounds.toFloat(), on, static_cast<AmpMode>(model));
     }
 
 private:
-    static constexpr int kHandlePadTop = 22;
+    static constexpr int kHandlePadTop = 20;
 
     std::atomic<int>& getModeAtomic() noexcept { return (slotId == AmpSlotId::AmpB) ? rigState.ampBMode : rigState.ampMode; }
     AmpSection&       getAmpSection() noexcept { return (slotId == AmpSlotId::AmpB) ? audioEngine.getAmpSectionB() : audioEngine.getAmpSection(); }
@@ -426,37 +813,73 @@ private:
 
     void layoutInsideHead()
     {
-        if (headBounds.isEmpty()) return;
+        if (headBounds.isEmpty())
+            return;
 
-        const int side = std::clamp(headBounds.getWidth()/4,225,340);
-        controlPanelBounds = headBounds.withTrimmedLeft(side).reduced(12,8);
-        jewelBounds = {headBounds.getX()+25,headBounds.getY()+22+std::max(0,(headBounds.getHeight()-237)/3),8,8};
-        auto row = controlPanelBounds;
-        grilleBounds = row.removeFromBottom(namBox.isVisible() ? 42 : 0);
-        if (sw1Button.isVisible() || sw2Button.isVisible())
+        // Proportions matching our photorealistic amp head layout:
+        // Upper 38% = woven grille cloth (brand badge + NAM bar)
+        // Lower 56% = spacious brushed-gold / black / bronze control faceplate (switches + Chicken-Head knobs!)
+        auto inner = headBounds.reduced(18, 12);
+        const int grilleH = std::clamp(static_cast<int>(inner.getHeight() * 0.36f), 58, 108);
+        grilleBounds = inner.removeFromTop(grilleH);
+        inner.removeFromTop(10);
+        controlPanelBounds = inner.reduced(10, 4);
+
+        // Jewel pilot lamp on far left of faceplate
+        jewelBounds = juce::Rectangle<int>(controlPanelBounds.getX() + 14,
+                                           controlPanelBounds.getCentreY() - 7,
+                                           14, 14);
+
+        auto panelWork = controlPanelBounds.withTrimmedLeft(38).withTrimmedRight(10);
+
+        // Top mini-toggle switch strip inside faceplate (just like Munizz BOG RED!)
+        const bool hasSwitches = sw1Toggle.isVisible() || sw2Toggle.isVisible();
+        if (hasSwitches)
         {
-            auto col = row.removeFromRight(98).withSizeKeepingCentre(96,sw2Button.isVisible()?76:34);
-            sw1Button.setBounds(col.removeFromTop(34));
-            sw2Button.setBounds(col.removeFromBottom(34));
+            auto swRow = panelWork.removeFromTop(24);
+            const int swW = 108;
+            if (sw1Toggle.isVisible() && sw2Toggle.isVisible())
+            {
+                const int totalW = swW * 2 + 24;
+                auto centered = swRow.withSizeKeepingCentre(totalW, 24);
+                sw1Toggle.setBounds(centered.removeFromLeft(swW));
+                centered.removeFromLeft(24);
+                sw2Toggle.setBounds(centered);
+            }
+            else if (sw1Toggle.isVisible())
+            {
+                sw1Toggle.setBounds(swRow.withSizeKeepingCentre(swW, 24));
+            }
+            else if (sw2Toggle.isVisible())
+            {
+                sw2Toggle.setBounds(swRow.withSizeKeepingCentre(swW, 24));
+            }
+            panelWork.removeFromTop(2);
         }
-        const int cnt = std::max(1,activeKnobCount);
-        const int w = std::min(row.getWidth()/cnt,168);
-        const int h = std::min({w-6,row.getHeight()-24,144});
-        const int y = row.getCentreY()-(h+24)/2;
-        for (int i=0;i<cnt;++i)
+
+        // Knobs row across the faceplate
+        const int cnt = std::max(1, activeKnobCount);
+        const int slotW = std::min(panelWork.getWidth() / cnt, 134);
+        const int knobSide = std::clamp(std::min(slotW - 4, panelWork.getHeight() - 18), 54, 102);
+        const int rowY = panelWork.getCentreY() - (knobSide + 18) / 2;
+        const int startX = panelWork.getCentreX() - (cnt * slotW) / 2;
+
+        for (int i = 0; i < cnt; ++i)
         {
-            const int x=row.getCentreX()-cnt*w/2+i*w;
-            knobLabels[static_cast<size_t>(i)]->setBounds(x,y,w,20);
-            knobs[static_cast<size_t>(i)]->setBounds(x+(w-h)/2,y+23,h,h);
+            const int x = startX + i * slotW;
+            knobLabels[static_cast<size_t>(i)]->setBounds(x, rowY, slotW, 17);
+            knobs[static_cast<size_t>(i)]->setBounds(x + (slotW - knobSide) / 2, rowY + 17, knobSide, knobSide);
         }
-        auto namBar=grilleBounds.withSizeKeepingCentre(std::min(grilleBounds.getWidth()-12,708),32);
-        namPrevBtn.setBounds(namBar.removeFromLeft(30));
+
+        // NAM capture selector centered cleanly inside the woven grille when NAM mode is active
+        auto namBar = grilleBounds.withSizeKeepingCentre(std::min(grilleBounds.getWidth() - 28, 660), 30);
+        namPrevBtn.setBounds(namBar.removeFromLeft(28));
         namBar.removeFromLeft(4);
-        namSetup.setBounds(namBar.removeFromRight(102));
+        namSetup.setBounds(namBar.removeFromRight(96));
         namBar.removeFromRight(4);
-        namLoadBtn.setBounds(namBar.removeFromRight(92));
+        namLoadBtn.setBounds(namBar.removeFromRight(90));
         namBar.removeFromRight(4);
-        namNextBtn.setBounds(namBar.removeFromRight(30));
+        namNextBtn.setBounds(namBar.removeFromRight(28));
         namBar.removeFromRight(4);
         namBox.setBounds(namBar);
     }
@@ -474,7 +897,7 @@ private:
             if (idx >= 1 && idx <= 3)
             {
                 (isB ? rigState.namBEqEnabled : rigState.namEqEnabled).store(true);
-                sw2Button.setToggleState(true, juce::dontSendNotification);
+                sw2Toggle.setToggleState(true, juce::dontSendNotification);
             }
             if (idx == 1) (isB ? rigState.namBBass     : rigState.namBass).store((v + 12.0f) / 24.0f, std::memory_order_relaxed);
             if (idx == 2) (isB ? rigState.namBMid      : rigState.namMid).store((v + 12.0f) / 24.0f, std::memory_order_relaxed);
@@ -514,7 +937,7 @@ private:
         if (isSyncing) return;
         const bool isB = (slotId == AmpSlotId::AmpB);
         const auto mode = static_cast<AmpMode>(std::clamp(getModeAtomic().load(std::memory_order_relaxed), 0, 4));
-        const bool on = sw1Button.getToggleState();
+        const bool on = sw1Toggle.getToggleState();
         if (mode == AmpMode::NAM)
         {
             rigState.namReference.store(on);
@@ -524,7 +947,7 @@ private:
         else if (mode == AmpMode::Fusion)
         {
             (isB ? rigState.ampBFusionRock : rigState.ampFusionRock).store(on, std::memory_order_relaxed);
-            sw1Button.setButtonText(on ? "ROCK" : "JAZZ");
+            sw1Toggle.setButtonText(on ? "ROCK" : "JAZZ");
         }
         notifyEdited();
     }
@@ -534,7 +957,7 @@ private:
         if (isSyncing) return;
         const bool isB = (slotId == AmpSlotId::AmpB);
         const auto mode = static_cast<AmpMode>(std::clamp(getModeAtomic().load(std::memory_order_relaxed), 0, 4));
-        const bool on = sw2Button.getToggleState();
+        const bool on = sw2Toggle.getToggleState();
         if (mode == AmpMode::NAM)         (isB ? rigState.namBEqEnabled      : rigState.namEqEnabled).store(on, std::memory_order_relaxed);
         else if (mode == AmpMode::Fusion) (isB ? rigState.ampBFusionMidBoost : rigState.ampFusionMidBoost).store(on, std::memory_order_relaxed);
         notifyEdited();
@@ -608,38 +1031,42 @@ private:
 
     void drawJewelLamp(juce::Graphics& g, juce::Rectangle<float> r, bool on, AmpMode mode) const
     {
-        const juce::Colour litCol = (mode == AmpMode::NAM)      ? PixelPalette::emeraldMint
+        const juce::Colour litCol = (mode == AmpMode::NAM)      ? LanternUI::mint
                                   : (mode == AmpMode::AC30)     ? juce::Colour(0xFFFFA526)
                                   : (mode == AmpMode::Fender)   ? juce::Colour(0xFFEF4444)
                                   : (mode == AmpMode::Marshall) ? juce::Colour(0xFFEF4444)
-                                                                : PixelPalette::inputCyan;
-        // Chrome bezel
-        g.setColour(juce::Colour(0xFF8C9799));
-        g.fillEllipse(r.expanded(2.0f));
-        g.setColour(juce::Colour(0xFF1F2626));
-        g.fillEllipse(r.expanded(0.5f));
+                                                                : juce::Colour(0xFF38BDF8);
+        // Faceted chrome bezel
+        g.setColour(juce::Colours::black.withAlpha(0.55f));
+        g.fillEllipse(r.expanded(2.5f).translated(1.0f, 1.5f));
+        juce::ColourGradient bz(juce::Colour(0xFFE5EAEE), r.getX(), r.getY(),
+                                juce::Colour(0xFF4C555E), r.getRight(), r.getBottom(), false);
+        g.setGradientFill(bz);
+        g.fillEllipse(r.expanded(2.4f));
+        g.setColour(juce::Colour(0xFF1A1E22));
+        g.fillEllipse(r.expanded(0.6f));
 
         if (on)
         {
             const float gAlpha = 0.25f + 0.30f * jewelPulse;
             g.setColour(litCol.withAlpha(gAlpha));
             g.fillEllipse(r.expanded(7.0f));
-            juce::ColourGradient jg(litCol.brighter(0.6f), r.getCentreX() - 2.0f, r.getCentreY() - 2.0f,
+            juce::ColourGradient jg(litCol.brighter(0.65f), r.getCentreX() - 2.0f, r.getCentreY() - 2.0f,
                                     litCol.darker(0.35f), r.getRight(), r.getBottom(), true);
             g.setGradientFill(jg);
             g.fillEllipse(r);
-            g.setColour(juce::Colours::white.withAlpha(0.75f));
-            g.fillEllipse(r.getX() + r.getWidth() * 0.25f, r.getY() + r.getHeight() * 0.22f, 4.0f, 3.0f);
+            g.setColour(juce::Colours::white.withAlpha(0.85f));
+            g.fillEllipse(r.getX() + r.getWidth() * 0.24f, r.getY() + r.getHeight() * 0.20f, 4.0f, 3.0f);
         }
         else
         {
-            g.setColour(litCol.darker(0.75f));
+            g.setColour(litCol.darker(0.78f));
             g.fillEllipse(r);
         }
     }
 
     // =========================================================================
-    // Offscreen Procedural Studio Amp Head Chassis Baker (ZERO paint() allocs!)
+    // Offscreen Photorealistic Amp Head Baker (uses real Assets/Hardware PNG!)
     // =========================================================================
     void ensureChassisCache(int modeInt)
     {
@@ -652,238 +1079,275 @@ private:
         cachedModelForChassis = modeInt;
         chassisCache = juce::Image(juce::Image::ARGB, std::max(1, cacheW), std::max(1, cacheH), true);
         juce::Graphics g(chassisCache);
+        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
 
         const auto mode = static_cast<AmpMode>(modeInt);
+        const auto& photo = HardwareAssets::getCachedImage("amp_head_boutique.png");
+
         const juce::Rectangle<float> body(0.0f, static_cast<float>(kHandlePadTop),
                                           static_cast<float>(cacheW), static_cast<float>(headBounds.getHeight()));
 
-        // Optional Custom PNG Chassis Override from assets/amps/<model>_head.png
-        static const char* kPngNames[5] = { "nam_head.png", "ac30_head.png", "fender_head.png", "marshall_head.png", "fusion_head.png" };
-        const auto pngFile = AudioEngine::getAppDataDirectory().getChildFile("assets").getChildFile("amps").getChildFile(kPngNames[modeInt]);
-        if (pngFile.existsAsFile())
+        // Local coordinates matching layoutInsideHead() relative to (headBounds.x, headBounds.y - kHandlePadTop)
+        const auto toLocal = [&](juce::Rectangle<int> r) -> juce::Rectangle<float>
         {
-            const auto img = juce::ImageFileFormat::loadFrom(pngFile);
-            if (img.isValid())
-            {
-                g.drawImageWithin(img, 0, 0, cacheW, cacheH, juce::RectanglePlacement::stretchToFit);
-                return;
-            }
-        }
+            return r.translated(-headBounds.getX(), -(headBounds.getY() - kHandlePadTop)).toFloat();
+        };
+        const auto grlR  = toLocal(grilleBounds);
+        const auto ctrlR = toLocal(controlPanelBounds);
 
-        // Theme palette per Amp Model (AC30 matches the warm mahogany/gold-diamond Munizz reference!)
-        juce::Colour shellTop, shellBot, cornerCol, pipingCol, faceTop, faceBot, grilleBg, grilleThread;
-        juce::String plaqueText;
+        // Per-amp finish palette
+        juce::Colour tolexTint, grilleTint, faceTint, pipingCol, badgeBg, badgeBorder;
+        juce::String brandMain, brandSub;
+        float faceTintAlpha = 0.0f;
 
         switch (mode)
         {
             case AmpMode::AC30:
-                shellTop     = juce::Colour(0xFF7D3B16); // Warm Chestnut/Mahogany Leatherette
-                shellBot     = juce::Colour(0xFF421C09);
-                cornerCol    = juce::Colour(0xFFC8B48A); // Aged Brass corners
-                pipingCol    = juce::Colour(0xFFEBD9B7); // Cream piping
-                faceTop      = juce::Colour(0xFF1A1716);
-                faceBot      = juce::Colour(0xFF0E0C0B);
-                grilleBg     = juce::Colour(0xFF2B100A); // Classic AC30 Burgundy/Brown diamond cloth
-                grilleThread = juce::Colour(0xFFB88850);
-                plaqueText   = "LANTERN AC30";
+                tolexTint     = juce::Colour(0xFF7B3314);
+                grilleTint    = juce::Colour(0xFF4A160B);
+                faceTint      = juce::Colour(0xFF1D1715);
+                faceTintAlpha = 0.86f;
+                pipingCol     = juce::Colour(0xFFEBD9B7);
+                badgeBg       = juce::Colour(0xFF5A1612);
+                badgeBorder   = juce::Colour(0xFFD9B97A);
+                brandMain     = "Lantern";
+                brandSub      = "AC30  TOP BOOST";
                 break;
 
             case AmpMode::Fender:
-                shellTop     = juce::Colour(0xFF24282C); // Blackface Levant Tolex
-                shellBot     = juce::Colour(0xFF111316);
-                cornerCol    = juce::Colour(0xFFC4CCD2); // Brushed Chrome
-                pipingCol    = juce::Colour(0xFFD8E0E6); // Silver piping
-                faceTop      = juce::Colour(0xFF161A1E);
-                faceBot      = juce::Colour(0xFF0C0E11);
-                grilleBg     = juce::Colour(0xFF1C2024); // Silver-sparkle cloth
-                grilleThread = juce::Colour(0xFF788591);
-                plaqueText   = "LANTERN BLACKFACE";
+                tolexTint     = juce::Colour(0xFF1A1E24);
+                grilleTint    = juce::Colour(0xFF3E4752);
+                faceTint      = juce::Colour(0xFF15191F);
+                faceTintAlpha = 0.88f;
+                pipingCol     = juce::Colour(0xFFD8E0E8);
+                badgeBg       = juce::Colour(0xFF1C222A);
+                badgeBorder   = juce::Colour(0xFFC5CFD8);
+                brandMain     = "Lantern";
+                brandSub      = "BLACKFACE  REVERB";
                 break;
 
             case AmpMode::Marshall:
-                shellTop     = juce::Colour(0xFF1F2022); // Classic Black Levant
-                shellBot     = juce::Colour(0xFF0E0F10);
-                cornerCol    = juce::Colour(0xFFCFA752); // Gold corners
-                pipingCol    = juce::Colour(0xFFE0BA63); // Gold piping
-                faceTop      = juce::Colour(0xFFD8AD4E); // Iconic Brushed Brass Plexi Faceplate!
-                faceBot      = juce::Colour(0xFF9F7828);
-                grilleBg     = juce::Colour(0xFF181614); // Dark Basketweave
-                grilleThread = juce::Colour(0xFF564B3D);
-                plaqueText   = "LANTERN PLEXI";
+                tolexTint     = juce::Colour(0xFF18191B);
+                grilleTint    = juce::Colour(0xFF2A241E);
+                faceTint      = juce::Colour(0xFFD6A84A);
+                faceTintAlpha = 0.24f;
+                pipingCol     = juce::Colour(0xFFE4C98A);
+                badgeBg       = juce::Colour(0xFF6B1A16);
+                badgeBorder   = juce::Colour(0xFFE8D39E);
+                brandMain     = "Lantern";
+                brandSub      = "PLEXI  LEAD";
                 break;
 
             case AmpMode::Fusion:
-                shellTop     = juce::Colour(0xFF1F2A38); // Boutique Midnight Slate Suede
-                shellBot     = juce::Colour(0xFF10161F);
-                cornerCol    = juce::Colour(0xFFB88D5A); // Brushed Bronze
-                pipingCol    = juce::Colour(0xFFDCC39E);
-                faceTop      = juce::Colour(0xFF1D222B);
-                faceBot      = juce::Colour(0xFF11151B);
-                grilleBg     = juce::Colour(0xFF151921);
-                grilleThread = juce::Colour(0xFF9A7B4F);
-                plaqueText   = "LANTERN FUSION";
+                tolexTint     = juce::Colour(0xFF1A2535);
+                grilleTint    = juce::Colour(0xFF283040);
+                faceTint      = juce::Colour(0xFFC9A66B);
+                faceTintAlpha = 0.16f;
+                pipingCol     = juce::Colour(0xFFE2CDA3);
+                badgeBg       = juce::Colour(0xFF241B3E);
+                badgeBorder   = juce::Colour(0xFFD8BC88);
+                brandMain     = "Lantern";
+                brandSub      = "FUSION  ODS";
                 break;
 
             case AmpMode::NAM:
             default:
-                shellTop     = juce::Colour(0xFF122620); // Signature LanternRig Obsidian-Emerald Tolex
-                shellBot     = juce::Colour(0xFF08120F);
-                cornerCol    = juce::Colour(0xFF8FA8A0); // Brushed Titanium
-                pipingCol    = juce::Colour(0xFF22C55E); // Subtle Willpower Emerald piping
-                faceTop      = juce::Colour(0xFF111B18);
-                faceBot      = juce::Colour(0xFF0A100E);
-                grilleBg     = juce::Colour(0xFF0B1412);
-                grilleThread = juce::Colour(0xFF1E4438);
-                plaqueText   = "LANTERN NAM CORE";
+                tolexTint     = juce::Colour(0xFF12161A);
+                grilleTint    = juce::Colour(0xFF1E2428);
+                faceTint      = juce::Colour(0xFFD2B275);
+                faceTintAlpha = 0.10f;
+                pipingCol     = juce::Colour(0xFFE5D4AE);
+                badgeBg       = juce::Colour(0xFF5A1612);
+                badgeBorder   = juce::Colour(0xFFE5D4AE);
+                brandMain     = "Lantern";
+                brandSub      = (slotId == AmpSlotId::AmpB) ? "NAM  AMP B" : "NAM  NEURAL";
                 break;
         }
 
-        // 1. Stitched Leather Carrying Handle centered on top
+        // 1. Leather Carrying Handle (sourced directly from photorealistic amp_head_boutique.png top strip!)
+        if (photo.isValid())
+        {
+            const int pw = photo.getWidth();
+            const int ph = photo.getHeight();
+            const int handleSrcH = juce::roundToInt(ph * 0.135f);
+            const int handleDrawW = std::min(cacheW, juce::roundToInt(static_cast<float>(cacheW) * 0.72f));
+            g.drawImage(photo,
+                        (cacheW - handleDrawW) / 2, 0, handleDrawW, kHandlePadTop + 5,
+                        pw / 8, 0, pw * 3 / 4, handleSrcH);
+        }
+        else
         {
             const float hw = std::min(body.getWidth() * 0.28f, 180.0f);
             const float hx = body.getCentreX() - hw * 0.5f;
-            const float hy = body.getY();
-
-            // End brackets (brass/chrome)
-            g.setColour(cornerCol.darker(0.15f));
-            g.fillRoundedRectangle(hx - 14.0f, hy - 7.0f, 20.0f, 11.0f, 3.0f);
-            g.fillRoundedRectangle(hx + hw - 6.0f, hy - 7.0f, 20.0f, 11.0f, 3.0f);
-
-            // Arched leather strap
             juce::Path strap;
-            strap.startNewSubPath(hx, hy - 3.0f);
-            strap.quadraticTo(body.getCentreX(), hy - 23.0f, hx + hw, hy - 3.0f);
-            g.setColour(juce::Colour(0xFF1B1410));
-            g.strokePath(strap, juce::PathStrokeType(9.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            g.setColour(juce::Colour(0xFF3E2D22));
-            g.strokePath(strap, juce::PathStrokeType(5.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            // Subtle top stitch highlight
-            g.setColour(juce::Colour(0xFF6B5342));
-            g.strokePath(strap, juce::PathStrokeType(1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            strap.startNewSubPath(hx, body.getY() - 2.0f);
+            strap.quadraticTo(body.getCentreX(), body.getY() - 20.0f, hx + hw, body.getY() - 2.0f);
+            g.setColour(juce::Colour(0xFF1E1A18));
+            g.strokePath(strap, juce::PathStrokeType(7.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
 
-        // 2. Outer Textured Tolex / Mahogany Cabinet Shell
-        juce::ColourGradient shellGrad(shellTop, 0.0f, body.getY(), shellBot, 0.0f, body.getBottom(), false);
-        g.setGradientFill(shellGrad);
-        g.fillRoundedRectangle(body, 10.0f);
-
-        // Procedural fine wood/tolex horizontal grain lines (baked once!)
-        g.setColour(juce::Colours::black.withAlpha(0.10f));
-        for (float y = body.getY() + 3.0f; y < body.getBottom() - 2.0f; y += 3.0f)
-            g.drawHorizontalLine(juce::roundToInt(y), body.getX() + 4.0f, body.getRight() - 4.0f);
-
-        // Top-down 3D studio rim highlight & bottom shadow bevel
-        g.setColour(juce::Colours::white.withAlpha(0.18f));
-        g.drawRoundedRectangle(body.reduced(1.0f), 9.0f, 1.4f);
-        g.setColour(juce::Colours::black.withAlpha(0.55f));
-        g.drawRoundedRectangle(body.reduced(0.5f), 10.0f, 1.5f);
-
-        // 3. Recessed Control Panel + Lower Woven Grille Cloth
-        auto inner = body.reduced(14.0f, 14.0f);
-        auto ctrlR = inner.removeFromTop(inner.getHeight() * 0.43f);
-        inner.removeFromTop(8.0f);
-        auto grlR = inner;
-
-        // Crisp Piping Trim around Control Panel
-        g.setColour(pipingCol.withAlpha(0.85f));
-        g.drawRoundedRectangle(ctrlR.expanded(2.0f), 4.0f, 2.0f);
-        juce::ColourGradient faceGrad(faceTop, 0.0f, ctrlR.getY(), faceBot, 0.0f, ctrlR.getBottom(), false);
-        g.setGradientFill(faceGrad);
-        g.fillRoundedRectangle(ctrlR, 3.0f);
-        g.setColour(juce::Colours::black.withAlpha(0.65f));
-        g.drawRoundedRectangle(ctrlR, 3.0f, 1.5f);
-
-        // Lower Grille Cloth with Authentic Diagonal Diamond Fret Pattern
-        g.setColour(pipingCol.withAlpha(0.85f));
-        g.drawRoundedRectangle(grlR.expanded(2.0f), 4.0f, 2.0f);
-        g.setColour(grilleBg);
-        g.fillRoundedRectangle(grlR, 3.0f);
-
+        // 2. Outer Pebble-Grain Tolex Cabinet Body (composited from photorealistic tolex photo!)
         {
-            juce::Graphics::ScopedSaveState clipG(g);
-            g.reduceClipRegion(grlR.toNearestInt());
+            juce::Graphics::ScopedSaveState ss(g);
+            juce::Path bodyClip;
+            bodyClip.addRoundedRectangle(body, 11.0f);
+            g.reduceClipRegion(bodyClip);
 
-            // Subtle woven horizontal threads
-            g.setColour(juce::Colours::black.withAlpha(0.22f));
-            for (float y = grlR.getY(); y < grlR.getBottom(); y += 4.0f)
-                g.drawHorizontalLine(juce::roundToInt(y), grlR.getX(), grlR.getRight());
-
-            // Diagonal diamond fret cross-threads (signature AC30 / Boutique studio cloth!)
-            const float step = (mode == AmpMode::Marshall) ? 14.0f : 26.0f;
-            const float h    = grlR.getHeight();
-            g.setColour(grilleThread.withAlpha(mode == AmpMode::Marshall ? 0.35f : 0.62f));
-            for (float dx = -h; dx < grlR.getWidth() + h; dx += step)
+            if (photo.isValid())
             {
-                g.drawLine(grlR.getX() + dx, grlR.getY(), grlR.getX() + dx + h, grlR.getBottom(), 1.3f);
-                g.drawLine(grlR.getX() + dx + h, grlR.getY(), grlR.getX() + dx, grlR.getBottom(), 1.3f);
+                const int pw = photo.getWidth();
+                const int ph = photo.getHeight();
+                // Draw cabinet outer frame texture
+                g.drawImage(photo,
+                            juce::roundToInt(body.getX()), juce::roundToInt(body.getY()),
+                            juce::roundToInt(body.getWidth()), juce::roundToInt(body.getHeight()),
+                            0, juce::roundToInt(ph * 0.115f), pw, juce::roundToInt(ph * 0.885f));
+                if (mode == AmpMode::AC30 || mode == AmpMode::Fusion)
+                {
+                    g.setColour(tolexTint.withAlpha(mode == AmpMode::AC30 ? 0.55f : 0.35f));
+                    g.fillRect(body);
+                }
+            }
+            else
+            {
+                juce::ColourGradient sg(tolexTint.brighter(0.15f), 0.0f, body.getY(),
+                                        tolexTint.darker(0.45f), 0.0f, body.getBottom(), false);
+                g.setGradientFill(sg);
+                g.fillRect(body);
             }
 
-            // Inner shadow around grille recess
-            g.setColour(juce::Colours::black.withAlpha(0.55f));
-            g.drawRect(grlR, 4.0f);
-
-            // Signature Lantern Core Ring on NAM Head grille!
-            if (mode == AmpMode::NAM)
-            {
-                const float r = std::min(grlR.getHeight() * 0.38f, 44.0f);
-                g.setColour(PixelPalette::emeraldWill.withAlpha(0.16f));
-                g.drawEllipse(grlR.getCentreX() - r, grlR.getCentreY() - r, r * 2.0f, r * 2.0f, 3.5f);
-            }
+            // Crisp studio rim highlight & dark outer bevel
+            g.setColour(juce::Colours::white.withAlpha(0.16f));
+            g.drawRoundedRectangle(body.reduced(1.2f), 10.0f, 1.5f);
+            g.setColour(juce::Colours::black.withAlpha(0.75f));
+            g.drawRoundedRectangle(body.reduced(0.5f), 11.0f, 1.5f);
         }
 
-        // 4. Centered Riveted Metallic Brand Nameplate Plaque (hidden in NAM mode where the live .nam bar sits)
+        // 3. Upper Woven Basketweave Grille Cloth Window + Cream Piping
+        {
+            g.setColour(juce::Colours::black.withAlpha(0.70f));
+            g.fillRoundedRectangle(grlR.expanded(3.5f), 5.0f);
+            g.setColour(pipingCol.withAlpha(0.92f));
+            g.drawRoundedRectangle(grlR.expanded(2.0f), 4.5f, 2.2f);
+
+            juce::Graphics::ScopedSaveState ss(g);
+            juce::Path grlClip;
+            grlClip.addRoundedRectangle(grlR, 3.0f);
+            g.reduceClipRegion(grlClip);
+
+            if (photo.isValid())
+            {
+                const int pw = photo.getWidth();
+                const int ph = photo.getHeight();
+                // Exact clean woven basketweave grille cloth patch from amp_head_boutique.png!
+                g.drawImage(photo,
+                            juce::roundToInt(grlR.getX()), juce::roundToInt(grlR.getY()),
+                            juce::roundToInt(grlR.getWidth()), juce::roundToInt(grlR.getHeight()),
+                            juce::roundToInt(pw * 0.055f), juce::roundToInt(ph * 0.175f),
+                            juce::roundToInt(pw * 0.89f), juce::roundToInt(ph * 0.385f));
+                if (mode == AmpMode::AC30 || mode == AmpMode::Fender)
+                {
+                    g.setColour(grilleTint.withAlpha(mode == AmpMode::AC30 ? 0.52f : 0.45f));
+                    g.fillRect(grlR);
+                }
+            }
+            else
+            {
+                g.setColour(grilleTint);
+                g.fillRect(grlR);
+            }
+
+            // Recessed inner shadow around grille cloth
+            juce::ColourGradient topSh(juce::Colours::black.withAlpha(0.58f), 0.0f, grlR.getY(),
+                                       juce::Colours::transparentBlack, 0.0f, grlR.getY() + 14.0f, false);
+            g.setGradientFill(topSh);
+            g.fillRect(grlR.withHeight(14.0f));
+            g.setColour(juce::Colours::black.withAlpha(0.65f));
+            g.drawRoundedRectangle(grlR, 3.0f, 2.0f);
+        }
+
+        // 4. Classic Boutique Script Nameplate + Sub-Plaque centered on Grille (non-NAM models)
         if (mode != AmpMode::NAM)
         {
-            const float pw = 176.0f, ph = 28.0f;
-            auto plaque = juce::Rectangle<float>(grlR.getCentreX() - pw * 0.5f, grlR.getCentreY() - ph * 0.5f, pw, ph);
-            g.setColour(juce::Colours::black.withAlpha(0.55f));
-            g.fillRoundedRectangle(plaque.translated(0.0f, 2.0f), 12.0f);
-            juce::ColourGradient pg(juce::Colour(0xFF282624), plaque.getX(), plaque.getY(),
-                                    juce::Colour(0xFF121110), plaque.getX(), plaque.getBottom(), false);
-            g.setGradientFill(pg);
-            g.fillRoundedRectangle(plaque, 12.0f);
-            g.setColour(cornerCol.withAlpha(0.90f));
-            g.drawRoundedRectangle(plaque, 12.0f, 1.5f);
+            const float cx = grlR.getCentreX();
+            const float cy = grlR.getCentreY();
+            // Script title with drop shadow (like Munizz BOG RED!)
+            auto scriptFont = juce::Font(juce::FontOptions("Georgia", std::clamp(grlR.getHeight() * 0.48f, 22.0f, 36.0f),
+                                                           juce::Font::bold | juce::Font::italic));
+            g.setFont(scriptFont);
+            g.setColour(juce::Colours::black.withAlpha(0.78f));
+            g.drawText(brandMain, juce::Rectangle<float>(cx - 120.0f, cy - grlR.getHeight() * 0.44f + 2.0f, 240.0f, grlR.getHeight() * 0.55f).toNearestInt(),
+                       juce::Justification::centred, false);
+            g.setColour(juce::Colour(0xFFF5ECD8));
+            g.drawText(brandMain, juce::Rectangle<float>(cx - 120.0f, cy - grlR.getHeight() * 0.44f, 240.0f, grlR.getHeight() * 0.55f).toNearestInt(),
+                       juce::Justification::centred, false);
 
-            // Tiny corner rivets
-            g.fillEllipse(plaque.getX() + 8.0f, plaque.getCentreY() - 2.5f, 5.0f, 5.0f);
-            g.fillEllipse(plaque.getRight() - 13.0f, plaque.getCentreY() - 2.5f, 5.0f, 5.0f);
-
-            g.setFont(assets.makeFont(13.5f, true));
-            g.setColour(juce::Colour(0xFFF3ECE0));
-            g.drawText(plaqueText, plaque.reduced(16.0f, 0.0f), juce::Justification::centred, false);
+            // Riveted oval sub-plaque underneath
+            const float pw = 164.0f, ph = 20.0f;
+            auto plaque = juce::Rectangle<float>(cx - pw * 0.5f, cy + grlR.getHeight() * 0.14f, pw, ph);
+            g.setColour(juce::Colours::black.withAlpha(0.65f));
+            g.fillRoundedRectangle(plaque.translated(0.0f, 1.5f), 9.0f);
+            g.setColour(badgeBg);
+            g.fillRoundedRectangle(plaque, 9.0f);
+            g.setColour(badgeBorder);
+            g.drawRoundedRectangle(plaque, 9.0f, 1.4f);
+            g.fillEllipse(plaque.getX() + 6.0f, plaque.getCentreY() - 2.0f, 4.0f, 4.0f);
+            g.fillEllipse(plaque.getRight() - 10.0f, plaque.getCentreY() - 2.0f, 4.0f, 4.0f);
+            g.setFont(assets.makeMonoFont(10.8f, true));
+            g.setColour(juce::Colour(0xFFF6EFE0));
+            g.drawText(brandSub, plaque.reduced(12.0f, 0.0f).toNearestInt(), juce::Justification::centred, false);
         }
 
-        // 5. Four Riveted Metallic Corner Protectors with Specular Sheen
-        auto drawCorner = [&](float cx, float cy, bool rightSide, bool bottomSide)
+        // 5. Recessed Lower Brushed-Gold / Black / Bronze Aluminum Control Faceplate
         {
-            const float cw = 26.0f;
-            juce::Path p;
-            const float sx = rightSide ? -1.0f : 1.0f;
-            const float sy = bottomSide ? -1.0f : 1.0f;
-            p.startNewSubPath(cx, cy);
-            p.lineTo(cx + sx * cw, cy);
-            p.lineTo(cx + sx * cw, cy + sy * 10.0f);
-            p.quadraticTo(cx + sx * 10.0f, cy + sy * 10.0f, cx + sx * 10.0f, cy + sy * cw);
-            p.lineTo(cx, cy + sy * cw);
-            p.closeSubPath();
+            g.setColour(juce::Colours::black.withAlpha(0.80f));
+            g.fillRoundedRectangle(ctrlR.expanded(3.0f), 5.0f);
 
-            juce::ColourGradient cg(cornerCol.brighter(0.25f), cx, cy, cornerCol.darker(0.35f), cx + sx * cw, cy + sy * cw, false);
-            g.setGradientFill(cg);
-            g.fillPath(p);
-            g.setColour(juce::Colours::black.withAlpha(0.55f));
-            g.strokePath(p, juce::PathStrokeType(1.1f));
+            juce::Graphics::ScopedSaveState ss(g);
+            juce::Path ctrlClip;
+            ctrlClip.addRoundedRectangle(ctrlR, 3.5f);
+            g.reduceClipRegion(ctrlClip);
 
-            // Tiny metallic screw heads
-            g.setColour(juce::Colour(0xFF3A352C));
-            g.fillEllipse(cx + sx * 18.0f - 2.0f, cy + sy * 5.0f - 2.0f, 4.0f, 4.0f);
-            g.fillEllipse(cx + sx * 5.0f - 2.0f, cy + sy * 18.0f - 2.0f, 4.0f, 4.0f);
-        };
+            if (photo.isValid())
+            {
+                const int pw = photo.getWidth();
+                const int ph = photo.getHeight();
+                // Exact clean horizontal brushed champagne-gold aluminum texture from amp_head_boutique.png!
+                g.drawImage(photo,
+                            juce::roundToInt(ctrlR.getX()), juce::roundToInt(ctrlR.getY()),
+                            juce::roundToInt(ctrlR.getWidth()), juce::roundToInt(ctrlR.getHeight()),
+                            juce::roundToInt(pw * 0.11f), juce::roundToInt(ph * 0.73f),
+                            juce::roundToInt(pw * 0.78f), juce::roundToInt(ph * 0.18f));
+                if (faceTintAlpha > 0.01f)
+                {
+                    g.setColour(faceTint.withAlpha(faceTintAlpha));
+                    g.fillRect(ctrlR);
+                }
+            }
+            else
+            {
+                juce::ColourGradient fg(juce::Colour(0xFFDAB870), 0.0f, ctrlR.getY(),
+                                        juce::Colour(0xFFAC8842), 0.0f, ctrlR.getBottom(), false);
+                g.setGradientFill(fg);
+                g.fillRect(ctrlR);
+            }
 
-        drawCorner(body.getX() + 1.0f,      body.getY() + 1.0f,      false, false);
-        drawCorner(body.getRight() - 1.0f,  body.getY() + 1.0f,      true,  false);
-        drawCorner(body.getX() + 1.0f,      body.getBottom() - 1.0f, false, true);
-        drawCorner(body.getRight() - 1.0f,  body.getBottom() - 1.0f, true,  true);
+            // Realistic overhead recessed shadow along top of control faceplate
+            juce::ColourGradient faceSh(juce::Colours::black.withAlpha(0.45f), 0.0f, ctrlR.getY(),
+                                        juce::Colours::transparentBlack, 0.0f, ctrlR.getY() + 12.0f, false);
+            g.setGradientFill(faceSh);
+            g.fillRect(ctrlR.withHeight(12.0f));
+            g.setColour(juce::Colours::black.withAlpha(0.70f));
+            g.drawRoundedRectangle(ctrlR, 3.5f, 1.6f);
+
+            // Subtle engraved slot tag ("AMP A" / "AMP B") at bottom-left of faceplate
+            const bool lightGold = (mode == AmpMode::NAM || mode == AmpMode::Marshall || mode == AmpMode::Fusion);
+            g.setFont(assets.makeMonoFont(9.5f, true));
+            g.setColour((lightGold ? juce::Colour(0xFF281F12) : juce::Colour(0xFFAAB4BF)).withAlpha(0.75f));
+            g.drawText(slotId == AmpSlotId::AmpB ? "AMP B" : "AMP A",
+                       juce::Rectangle<float>(ctrlR.getX() + 6.0f, ctrlR.getBottom() - 16.0f, 44.0f, 13.0f).toNearestInt(),
+                       juce::Justification::centredLeft, false);
+        }
     }
 
     const PixelArtAssets& assets;
@@ -905,8 +1369,8 @@ private:
 
     std::array<std::unique_ptr<juce::Label>, 6>        knobLabels;
     std::array<std::unique_ptr<StudioHardwareKnob>, 6> knobs;
-    juce::TextButton      sw1Button;
-    juce::TextButton      sw2Button;
+    ChromeMiniToggle      sw1Toggle;
+    ChromeMiniToggle      sw2Toggle;
 
     juce::TextButton      namPrevBtn;
     juce::TextButton      namNextBtn;
