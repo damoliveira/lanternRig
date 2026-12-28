@@ -5,6 +5,7 @@
 #include "DSP/CabSection.h"
 #include "DSP/DriveSection.h"
 #include "DSP/ChainEq.h"
+#include "DSP/AutoSwell.h"
 #include "DSP/InputSection.h"
 #include "DSP/ParallelCompressor.h"
 #include "DSP/PitchSection.h"
@@ -23,6 +24,7 @@ public:
     const N type;
     const std::shared_ptr<RigState> params;
     std::unique_ptr<ChainEq> eq;
+    AutoSwell swell;
     std::unique_ptr<AmpSection> amp;
     std::unique_ptr<CabSection> cab;
     ExtraProcessor(N t, std::shared_ptr<RigState> s) : type(t), params(std::move(s))
@@ -56,6 +58,7 @@ public:
         if (amp) amp->prepare(sr,capacity);
         if (cab) cab->prepare(sr,host);
         if (eq) eq->prepare(sr);
+        if (type==N::Swell) swell.prepare(sr);
         boost.reset(sr,.015);
         params->sampleRate = sr;
         if ((amp || cab) && params->instanceAsset.isNotEmpty())
@@ -74,6 +77,12 @@ public:
         auto& s = *params;
         s.bpm.store(global.bpm.load(),std::memory_order_relaxed);
         if (eq) { eq->process(l,stereo ? r : nullptr,n,s.chainEq); return; }
+        if (type==N::Swell)
+        {
+            swell.process(l,stereo ? r : nullptr,n,s.instanceOn,s.swellAttack,s.swellRelease,
+                          s.swellSensitivity,s.swellCurve);
+            return;
+        }
         if (delay || mod || reverb)
         {
             if (!stereo) juce::FloatVectorOperations::copy(r,l,n);

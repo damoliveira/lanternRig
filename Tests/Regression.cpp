@@ -1,5 +1,6 @@
 #include "Audio/PresetManager.h"
 #include "Audio/BlockProfiler.h"
+#include "DSP/AutoSwell.h"
 #include "Audio/BlockSettings.h"
 #include "Audio/ChainTransition.h"
 #include "DSP/DspUtils.h"
@@ -1021,8 +1022,64 @@ void testSpillover()
     check(!incompatible.cost,"terminal EQ prevents unfiltered spillover");
 }
 
+void testAutoSwell()
+{
+    for (int rate : {44100, 48000, 96000})
+    {
+        AutoSwell fx;
+        fx.prepare(rate);
+        auto run = [&](int n, float value, bool on = true)
+        {
+            float l[137], r[137], last = 0;
+            while (n > 0)
+            {
+                const int size = std::min(n,137);
+                std::fill_n(l,size,value);
+                std::fill_n(r,size,-value*.5f);
+                fx.process(l,r,size,on,100,50,60,50);
+                for (int i=0;i<size;++i)
+                    check(std::isfinite(l[i]) && r[i]==-.5f*l[i] && std::abs(l[i])<=std::abs(value),
+                          "Auto Swell stereo link and headroom");
+                last = l[size-1];
+                n -= size;
+            }
+            return last;
+        };
+        check(run(rate/10,.0001f)==0,"Swell noise floor");
+        check(std::abs(run(rate/20,.5f)-.25f)<.001f,"Swell attack duration");
+        check(run(rate/10,.5f)==.5f,"Swell sustain");
+        run(rate/100,0);
+        check(run(1,.25f)==.25f,"Swell legato");
+        run(rate/4,0);
+        check(run(1,.5f)<.001f,"Swell new attack");
+        check(run(rate/50,.5f,false)==.5f,"Swell bypass");
+    }
+    using N = ChainNodeType;
+    ChainTopology graph;
+    RigState state;
+    AssignManager assigns;
+    for(int i=0;i<2;++i)
+    {
+        auto id=graph.available(N::Swell);
+        check(isExtra(id) && graph.insertSeriesAt(id,i),"Insert Auto Swell");
+        graph.kinds[extraIndex(id)]=N::Swell;
+        auto& slot=state.instances[extraIndex(id)];
+        slot=std::make_shared<RigState>();
+        slot->swellAttack=500.f+i;
+        slot->instanceOn=i==0;
+    }
+    auto patch=PresetManager::captureFromState("Swell",state,assigns,{}, {}, {}, &graph);
+    PresetData restored;
+    check(PresetManager::fromJsonVar(juce::JSON::parse(juce::JSON::toString(PresetManager::toJsonVar(patch))),restored)
+          && restored.chainTopology.kinds[1]==N::Swell,"Auto Swell preset");
+    PresetManager::applyToState(restored,state,assigns);
+    check(state.instances[0] && state.instances[1] && state.instances[0]->swellAttack==500.f
+          && state.instances[1]->swellAttack==501.f && !state.instances[1]->instanceOn,"Auto Swell settings");
+}
+
 void transitions()
 {
+    testAutoSwell();
     {
         AmbientHold pad;
         constexpr int n=480;

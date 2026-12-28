@@ -19,6 +19,7 @@ inline juce::String family(Node n)
         case Node::Delay: case Node::Delay2: return "Delay";
         case Node::Reverb: case Node::Reverb2: return "Reverb";
         case Node::Eq: return "Studio EQ";
+        case Node::Swell: return "Auto Swell";
         case Node::Gate: case Node::Comp: case Node::Wah: case Node::SoloBoost:
             return ChainTopology::getNodeKey(n);
         default: return {};
@@ -218,6 +219,12 @@ void fields(RigState& s, Node node, Visitor visit, int fx = 0, int model = 0)
             visit("Range", s.wahRange, 0, 1);
             visit("Mix", s.wahMix, 0, 1);
             visit("AutoEngage", s.wahAutoEngage, 0, 1);
+            break;
+        case Node::Swell:
+            visit("Attack", s.swellAttack, 10, 3000);
+            visit("Release", s.swellRelease, 10, 1500);
+            visit("Sensitivity", s.swellSensitivity, 0, 100);
+            visit("Curve", s.swellCurve, 0, 100);
             break;
         case Node::SoloBoost:
             visit("Db", s.soloBoostDb, 0, 6);

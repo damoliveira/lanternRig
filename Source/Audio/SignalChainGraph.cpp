@@ -31,6 +31,7 @@ const char* ChainTopology::getNodeKey(ChainNodeType node) noexcept
         case ChainNodeType::Mod2:      return "mod2";
         case ChainNodeType::Delay2:    return "delay2";
         case ChainNodeType::Reverb2:   return "reverb2";
+        case ChainNodeType::Swell:     return "autoSwell";
         case ChainNodeType::Eq:        return "chainEq";
         default:                       return "none";
     }
@@ -58,6 +59,7 @@ const char* ChainTopology::getNodeShortLabel(ChainNodeType node) noexcept
         case ChainNodeType::Mod2:      return "MOD 2";
         case ChainNodeType::Delay2:    return "DELAY 2";
         case ChainNodeType::Reverb2:   return "REVERB 2";
+        case ChainNodeType::Swell:     return "SWELL";
         case ChainNodeType::Eq:        return "EQ";
         default:                       return "---";
     }
@@ -85,6 +87,7 @@ const char* ChainTopology::getNodeFullName(ChainNodeType node) noexcept
         case ChainNodeType::Mod2:      return "Modulation 2 (Phaser/Chorus/Trem)";
         case ChainNodeType::Delay2:    return "Stereo Delay 2";
         case ChainNodeType::Reverb2:   return "Stereo Reverb 2";
+        case ChainNodeType::Swell:     return "Auto Swell";
         case ChainNodeType::Eq:        return "Studio EQ";
         default:                       return "None";
     }
@@ -106,6 +109,7 @@ ChainNodeType ChainTopology::nodeFromKey(const juce::String& key) noexcept
 bool ChainTopology::isStereoCapable(ChainNodeType node) noexcept
 {
     return node == ChainNodeType::CabA
+        || node == ChainNodeType::Swell
         || node == ChainNodeType::SoloBoost
         || node == ChainNodeType::Mod
         || node == ChainNodeType::Mod2
@@ -180,8 +184,9 @@ bool ChainTopology::contains(ChainNodeType node) const noexcept
 ChainNodeType ChainTopology::available(ChainNodeType requested) const noexcept
 {
     using N = ChainNodeType;
-    if (totalNodeCount() >= kMaxStages || requested == N::None || requested >= N::Extra) return N::None;
-    if (!contains(requested)) return requested;
+    if (totalNodeCount() >= kMaxStages || requested == N::None) return N::None;
+    if (requested >= N::Extra && requested != N::Swell) return N::None;
+    if (requested != N::Swell && !contains(requested)) return requested;
     for (auto pair : {std::pair{N::Delay,N::Delay2}, {N::Reverb,N::Reverb2}, {N::Mod,N::Mod2},
                       {N::AmpA,N::AmpB}, {N::CabA,N::CabB}, {N::Bb,N::Ts8}})
         if (requested == pair.first && !contains(pair.second)) return pair.second;
@@ -197,6 +202,7 @@ juce::String ChainTopology::label(ChainNodeType n) const
     const auto type=kind(n);
     int ordinal=(type==N::Delay || type==N::Reverb || type==N::Mod || type==N::CabA
                  || type==N::AmpA || type==N::Bb) ? 3 : 2;
+    if (type == N::Swell) ordinal = 1;
     for (int i=0;i<extraIndex(n);++i)
         if (kinds[i]==type && contains(N(int(N::Extra)+i))) ++ordinal;
     juce::String name = getNodeShortLabel(type);
@@ -590,8 +596,10 @@ bool ChainTopology::fromJsonVar(const juce::var& v, ChainTopology& out)
     for (int i=0; i<16; ++i)
     {
         const auto n = ChainNodeType(int(ChainNodeType::Extra)+i);
-        const auto type = nodeFromKey(obj->getProperty(getNodeKey(n)).toString());
-        if (type < ChainNodeType::Extra) parsed.kinds[i] = type;
+        const auto key = obj->getProperty(getNodeKey(n)).toString();
+        const auto type = nodeFromKey(key);
+        if (key.equalsIgnoreCase(getNodeKey(ChainNodeType::Swell))) parsed.kinds[i] = ChainNodeType::Swell;
+        else if (type < ChainNodeType::Extra) parsed.kinds[i] = type;
     }
 
     // Modern Multi-Split v2 format ("stages")

@@ -699,6 +699,7 @@ struct RigState
     std::array<std::shared_ptr<RigState>,16> instances {};
     juce::String instanceAsset;
     std::atomic<bool> instanceOn {true};
+    std::atomic<float> swellAttack {350}, swellRelease {120}, swellSensitivity {60}, swellCurve {50};
 
     void enableInstance(ChainNodeType n, bool on)
     {

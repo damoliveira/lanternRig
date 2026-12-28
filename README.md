@@ -49,6 +49,19 @@ O painel aprende CC, Program Change e notas. Configure CC 0 e 32 manualmente, po
 
 Por padrão, comandos sem vínculo seguem o mapa global. Marque **Somente perfil** para ignorá-los. Você pode reutilizar destinos do mapa global e exportar ou importar perfis do LanternRig. O aprendizado usa as mensagens transmitidas pela pedaleira e não lê os Assigns internos do fabricante.
 
+## Auto Swell
+
+Em **Adicionar bloco → Dynamics**, procure **Auto Swell**. Coloque antes de delay e reverb para suavizar a palhetada sem cortar as caudas. Para preservar a resposta do drive, coloque depois do amplificador e do gabinete.
+
+| Controle | Efeito |
+| --- | --- |
+| Attack | Tempo até o volume pleno. Comece com 350 ms. |
+| Release | Tempo para voltar ao silêncio quando a nota cai abaixo do limiar. Reduza para separar notas próximas. |
+| Sensitivity | Aumente para captar notas fracas. Reduza se o ruído mantiver o efeito aberto. |
+| Curve | Em 50% a subida é linear. Abaixo disso o som aparece mais cedo. Acima disso, cresce mais perto do fim. |
+
+Notas ligadas mantêm o volume aberto. Para reiniciar a subida, abafe as cordas entre os acordes.
+
 ## Níveis por bloco
 
 Abra **CPU → Signal levels** e toque o mesmo trecho com o efeito ligado e desligado. **IN** mostra o pico de entrada e **OUT** o de saída no último segundo, em dBFS. A barra superior indica entrada e a inferior indica saída. Os blocos aparecem na ordem de processamento. Dois drives processados juntos aparecem como **OD 1 + 2**.

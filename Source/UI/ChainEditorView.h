@@ -1228,7 +1228,7 @@ private:
         m.addSectionHeader(juce::String(used)+" / 16 blocks");
         if (used>=16) { m.addItem(900,"Chain full",false); return m; }
         for (auto n : {N::Gate,N::Comp,N::Pog,N::Wah,N::Bb,N::AmpA,N::CabA,N::SoloBoost,
-                       N::Eq,N::Mod,N::Delay,N::Reverb})
+                       N::Eq,N::Swell,N::Mod,N::Delay,N::Reverb})
         {
             juce::String name = ChainTopology::getNodeFullName(n);
             if (n==N::Bb) name="Overdrive";
@@ -1796,6 +1796,7 @@ private:
             return {
                 { N::Gate,      "Noise Gate",    "Dynamics",   "Gate, Threshold, Hold, Release, 80 Hz HPF", canAdd(N::Gate) },
                 { N::Comp,      "Compressor",    "Dynamics",   "Dyna OTA, Optical, 1176 FET, VCA Studio",   canAdd(N::Comp) },
+                { N::Swell,     "Auto Swell",    "Dynamics",   "Volume, Attack, Release, Sensitivity, Curve", canAdd(N::Swell) },
                 { N::Pog,       "FX (Pitch)",    "Pitch / FX", "POG, PolyOctave, Whammy, Octave",           canAdd(N::Pog) },
                 { N::Wah,       "Wah",           "Filter",     "Auto-Wah, Manual Wah, Cry, Vox, Funk",      canAdd(N::Wah) },
                 { N::Bb,        "Overdrive",     "Drive",      "BB Preamp, TS8, Tube Screamer, NAM Drive",  canAdd(N::Bb) },
@@ -2820,6 +2821,18 @@ private:
     {
         using N = ChainNodeType;
         auto accent = getPedalBodyColour(type);
+        if (type == N::Swell)
+        {
+            addKnob("ATTACK",10,3000,slot.swellAttack.load(),350," ms",0,accent,
+                    [&slot](float v){ slot.swellAttack = v; },1);
+            addKnob("RELEASE",10,1500,slot.swellRelease.load(),120," ms",0,accent,
+                    [&slot](float v){ slot.swellRelease = v; },1);
+            addKnob("SENSITIVITY",0,100,slot.swellSensitivity.load(),60,"%",0,accent,
+                    [&slot](float v){ slot.swellSensitivity = v; },1);
+            addKnob("CURVE",0,100,slot.swellCurve.load(),50,"%",0,accent,
+                    [&slot](float v){ slot.swellCurve = v; },1);
+            return;
+        }
         if (type == N::Pog)
             addComboBox("FX", {"POG","Whammy","Octave"}, slot.fxMode.load(),
                 [&slot,type](int i){ slot.fxMode=i; slot.enableInstance(type,slot.instanceOn.load()); });

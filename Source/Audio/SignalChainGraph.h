@@ -38,7 +38,8 @@ enum class ChainNodeType : uint8_t
     Reverb2,   // Stereo Reverb Slot 2
     Eq,
     Extra,
-    Count = Extra + 16
+    Count = Extra + 16,
+    Swell // Effect kind only. Each placement uses a pooled Extra slot.
 };
 inline constexpr int extraIndex(ChainNodeType n) { return int(n)-int(ChainNodeType::Extra); }
 inline constexpr bool isExtra(ChainNodeType n) { return extraIndex(n)>=0 && n<ChainNodeType::Count; }
