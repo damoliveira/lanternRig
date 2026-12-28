@@ -135,7 +135,7 @@ void StereoReverb::prepare(double sampleRate, int maxBlockSize)
         }
     };
     prepareReturn(cloudReturn, 1.35f);
-    prepareReturn(shimmerReturn, .78f);
+    prepareReturn(shimmerReturn, .46f);
     const int maxDiffL[kNumDiffusers] = { 211, 353, 563, 887 };
     const int maxDiffR[kNumDiffusers] = { 229, 379, 599, 929 };
     for (int d = 0; d < kNumDiffusers; ++d)
@@ -173,17 +173,17 @@ void StereoReverb::prepare(double sampleRate, int maxBlockSize)
     springMeanSec = static_cast<float>((springLineA.baseDelaySamples + springLineB.baseDelaySamples) * 0.5 / fs);
 
     // Shimmer +1 Octave Signalsmith Stretch (pre-allocated, pitch-locked, zero LFO!)
-    const int shimBlock    = std::max(512, static_cast<int>(std::round(fs * (1536.0 / 48000.0))));
-    const int shimInterval = std::max(128, static_cast<int>(std::round(fs * (384.0  / 48000.0))));
+    const int shimBlock    = std::max(512, int(std::round(fs*.032)));
+    const int shimInterval = std::max(96, int(std::round(fs*.006)));
+    shimmerQuantum = std::max(16,int(std::round(fs*.001)));
     shimmerStretch.configure(1, shimBlock, shimInterval, false);
     shimmerStretchB.configure(1, shimBlock, shimInterval, false);
-    shimmerVoiceB.assign(static_cast<size_t>(maxBlock), 0.0f);
+    shimmerVoiceB.assign(size_t(shimmerQuantum), 0.f);
     voiceBalance.reset(fs, 0.035);
     shimmerRegen.reset(fs, 0.045);
 
-    shimmerFeedBuf.assign(static_cast<size_t>(maxBlock), 0.0f);
-    shimmerHistory.assign(static_cast<size_t>(maxBlock), 0.f);
-    shimmerOutBuf.assign(static_cast<size_t>(maxBlock), 0.0f);
+    shimmerFeedBuf.assign(size_t(shimmerQuantum), 0.f);
+    shimmerOutBuf.assign(size_t(shimmerQuantum), 0.f);
 
     shimmerHpf.setHighPass(fs, 165.0, 0.7071);
     cachedShimmerLpfHz = -1.0f;
@@ -405,12 +405,14 @@ void StereoReverb::reset() noexcept
     springLineB.clear();
 
     std::fill(shimmerFeedBuf.begin(), shimmerFeedBuf.end(), 0.0f);
-    std::fill(shimmerHistory.begin(), shimmerHistory.end(), 0.f);
+    std::fill(shimmerVoiceB.begin(), shimmerVoiceB.end(), 0.f);
     shimmerCursor = 0;
     for (auto& line : shimmerReturn) line.clear();
     for (auto& line : cloudReturn) line.clear();
     std::fill(shimmerOutBuf.begin(), shimmerOutBuf.end(), 0.0f);
     shimmerStretch.reset();
+    shimmerStretchB.reset();
+    shimmerInputLpf.reset();
     shimmerHpf.reset();
     shimmerLpf.reset();
     wetOutHpfL.reset();
@@ -720,45 +722,25 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             voiceBalance.setCurrentAndTargetValue(settings.balance);
             shimmerRegen.setCurrentAndTargetValue(settings.regen);
             shimmerCursor = 0;
-            std::fill(shimmerHistory.begin(), shimmerHistory.end(), 0.f);
+            shimmerInputLpf.reset();
             for (auto& line : shimmerReturn) line.clear();
             shimmerHpf.reset();
             shimmerLpf.reset();
-            juce::FloatVectorOperations::clear(shimmerFeedBuf.data(), n);
-            juce::FloatVectorOperations::clear(shimmerOutBuf.data(), n);
+            juce::FloatVectorOperations::clear(shimmerOutBuf.data(), shimmerQuantum);
+            juce::FloatVectorOperations::clear(shimmerVoiceB.data(), shimmerQuantum);
         }
 
         voiceBalance.setTargetValue(settings.balance);
         shimmerRegen.setTargetValue(settings.regen);
         const float shimCutHz = std::min(0.42f * static_cast<float>(fs),
-                                         2100.0f * std::pow(5.4f, settings.colour));
+                                         1900.0f * std::pow(4.6f, settings.colour));
         if (std::abs(shimCutHz - cachedShimmerLpfHz) > 15.0f)
         {
             shimmerLpf.setLowPass(fs, static_cast<double>(shimCutHz), 0.7071);
+            shimmerInputLpf.setLowPass(fs, .66*shimCutHz, .7071);
             cachedShimmerLpfHz = shimCutHz;
         }
 
-        // Fixed feedback delay even when the host alternates short and long blocks.
-        for (int i = 0; i < n; ++i)
-            shimmerFeedBuf[size_t(i)] = shimmerHistory[size_t((shimmerCursor + i) % maxBlock)];
-        float* inArr[1]  = { shimmerFeedBuf.data() };
-        float* outArr[1] = { shimmerOutBuf.data() };
-        float* outB[1] = { shimmerVoiceB.data() };
-        shimmerStretch.process(inArr, n, outArr, n);
-        shimmerStretchB.process(inArr, n, outB, n);
-
-        for (int i = 0; i < n; ++i)
-        {
-            const float blend = voiceBalance.getNextValue();
-            const float voices = outArr[0][i] * std::sqrt(1.f - blend) + outB[0][i] * std::sqrt(blend);
-            float sh = shimmerHpf.processSample(voices);
-            sh = shimmerLpf.processSample(sh);
-            shimmerOutBuf[static_cast<size_t>(i)] = fastTanh(sh * 1.08f);
-        }
-    }
-    else
-    {
-        juce::FloatVectorOperations::clear(shimmerOutBuf.data(), n);
     }
     shimmerWasActive = runShimmer;
 
@@ -909,11 +891,17 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             float haloL = 0.f, haloR = 0.f;
             if (runShimmer)
             {
-                const float pitchedSample = shimmerOutBuf[size_t(i)] * shimAmt;
-                const float leftTap = shimmerReturn[0].process(pitchedSample, .63f, modVal);
-                const float rightTap = shimmerReturn[1].process(pitchedSample, .63f, modVal);
-                haloL = .64f * pitchedSample + .78f * shimmerReturn[2].process(leftTap, .59f, modVal);
-                haloR = .64f * pitchedSample + .78f * shimmerReturn[3].process(rightTap, .59f, modVal);
+                const auto pos=size_t(shimmerCursor);
+                const float blend=voiceBalance.getNextValue();
+                const float voices=shimmerOutBuf[pos]*std::sqrt(1.f-blend)+shimmerVoiceB[pos]*std::sqrt(blend);
+                const float sh=shimmerLpf.processSample(shimmerHpf.processSample(voices))*1.08f;
+                // Leave quiet harmonies linear, soften only the loudest peaks.
+                const float excess=std::max(0.f,std::abs(sh)-.5f);
+                const float pitchedSample=(sh-std::copysign(excess*excess/(.5f+excess),sh))*shimAmt;
+                const float leftTap = shimmerReturn[0].process(pitchedSample, .47f, modVal);
+                const float rightTap = shimmerReturn[1].process(pitchedSample, .47f, modVal);
+                haloL = .88f * pitchedSample + .48f * shimmerReturn[2].process(leftTap, .41f, modVal);
+                haloR = .88f * pitchedSample + .48f * shimmerReturn[3].process(rightTap, .41f, modVal);
             }
             // Reserve loop headroom at long decays, including both voices at unison.
             // The audible pitch return stays independent of this feedback limit.
@@ -957,10 +945,20 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             {
                 const float regen = shimmerRegen.getNextValue();
                 // Regen adds the diffuse tail without starving the first pitched note.
-                const float input = .31f * (preL + preR) + .17f * (diffInL + diffInR);
+                const float input = .37f * (preL + preR) + .10f * (diffInL + diffInR);
                 const float tail = .56f * (fdnWetL + fdnWetR);
-                shimmerHistory[size_t(shimmerCursor)] = input + regen * tail;
-                if (++shimmerCursor == maxBlock) shimmerCursor = 0;
+                // Consume the previous quantum before replacing it. Keep partial
+                // frames across callbacks so small buffers never wait for maxBlock.
+                shimmerFeedBuf[size_t(shimmerCursor)] = shimmerInputLpf.processSample(input + regen * tail);
+                if (++shimmerCursor == shimmerQuantum)
+                {
+                    shimmerCursor=0;
+                    float* source[]{shimmerFeedBuf.data()};
+                    float* a[]{shimmerOutBuf.data()};
+                    float* b[]{shimmerVoiceB.data()};
+                    shimmerStretch.process(source,shimmerQuantum,a,shimmerQuantum);
+                    shimmerStretchB.process(source,shimmerQuantum,b,shimmerQuantum);
+                }
             }
 
             float driftL = 0.f, driftR = 0.f;

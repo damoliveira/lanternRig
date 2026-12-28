@@ -123,6 +123,10 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 
 ## Diário de continuidade
 
+### Shimmer • entrada das vozes
+
+O Shimmer dedicado processa as duas vozes em lotes internos de 1 ms, preservando a janela de análise de 32 ms. A fila anterior aguardava a capacidade máxima do bloco. O teste shimmerOnset usa uma senoide a 220 Hz, subtrai o retorno sem vozes e mede a primeira diferença acima de 0,003 a 48 kHz. Com capacidade de 4096 e blocos de 64, o início passou de 108,7 para 28,0 ms com pré-delay zero. No segundo slot, pré-delay de 25 ms levou a 53,0 ms. Esses valores não incluem latência da interface. Validar o timbre com acordes e comparar Colour, Balance e Regen com o mesmo preset.
+
 ### HEX • interação das vozes com Drive
 
 Drive agora satura apenas a cauda base. As vozes entram em paralelo antes da granulação. O teste hexVoiceResidual compara quatro renderizações com um acorde sintético em Horizon, Aurora, Tidal, Velvet e Bloom. Mede a diferença entre a soma linear das contribuições e a saída conjunta após soltar o acorde. A interação residual inclui a compressão estéreo. Conferir o resultado em guitarra com Tail Solo, principalmente em acordes sustentados.

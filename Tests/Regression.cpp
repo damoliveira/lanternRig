@@ -1435,8 +1435,50 @@ void supernovaDryPath()
     }
 }
 
+double shimmerOnset(int capacity,int chunk,int preMs,bool second)
+{
+    RigState s;
+    (second?s.reverb2Mode:s.reverbMode)=int(ReverbMode::Shimmer);
+    (second?s.reverb2Enabled:s.reverbEnabled)=true;
+    (second?s.reverb2Mix:s.reverbMix)=1;
+    (second?s.reverb2PreDelayMs:s.reverbPreDelayMs)=float(preMs);
+    (second?s.reverb2Mod:s.reverbMod)=0;
+    (second?s.shimmer2:s.shimmer).regen=0;
+    StereoReverb wet(second),reference(second);
+    wet.prepare(48000,capacity);
+    reference.prepare(48000,capacity);
+    auto& level=second?s.reverb2Shimmer:s.reverbShimmer;
+    double onset=-1,energy=0;
+    std::array<float,4096> l{},r{},dryL{},dryR{};
+    for(int pos=-12000;pos<16000;)
+    {
+        int n=std::min(chunk,16000-pos);
+        for(int i=0;i<n;++i)
+            l[i]=r[i]=dryL[i]=dryR[i]=pos+i<0 ? 0.f : .15f*std::sin(.028798f*(pos+i));
+        level=0;
+        reference.processStereo(dryL.data(),dryR.data(),n,s);
+        level=1;
+        wet.processStereo(l.data(),r.data(),n,s);
+        for(int i=0;i<n;++i)
+        {
+            float diff=l[i]-dryL[i];
+            if(pos+i>=0 && onset<0 && std::abs(diff)>.003f) onset=(pos+i)/48.;
+            energy+=diff*diff;
+        }
+        pos+=n;
+    }
+    std::cout<<"Shimmer onset "<<capacity<<"/"<<chunk<<" pre "<<preMs<<" ms: "<<onset<<" ms, energy "<<energy<<std::endl;
+    check(onset>0 && energy>1,"Shimmer present");
+    return onset;
+}
+
 void shimmerVoices()
 {
+    const double onset=shimmerOnset(4096,64,0,false);
+    const double small=shimmerOnset(240,240,0,false);
+    const double second=shimmerOnset(4096,1024,25,true);
+    check(onset<35 && std::abs(onset-small)<1,"Shimmer onset independent of block capacity");
+    check(std::abs(second-onset-25)<1,"Shimmer respects secondary pre-delay");
     RigState state;
     state.shimmer.set({ 12, 19, 0.32f, 0.65f, 0.75f });
     state.shimmer2.set({ -12, 7, 0.1f, 0.25f, 0.3f });
@@ -1917,9 +1959,9 @@ void reverb()
 {
     hexRegression();
     reverbTailLevels();
+    shimmerVoices();
     shimmerExtremes();
     basicReverbResponses();
-    shimmerVoices();
     supernovaDryPath();
     supernovaTail();
     juce::ScopedNoDenormals noDenormals;

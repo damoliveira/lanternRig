@@ -278,11 +278,13 @@ private:
     signalsmith::stretch::SignalsmithStretch<float> shimmerStretchB;
     juce::SmoothedValue<float> voiceBalance, shimmerRegen;
     std::vector<float> shimmerVoiceB;
-    std::vector<float> shimmerHistory;
+    // A small, fixed processing quantum independent of the host's maximum block.
+    int shimmerQuantum = 0;
     int shimmerCursor = 0;
     std::vector<float> shimmerFeedBuf;
     std::vector<float> shimmerOutBuf;
     BiquadFilter       shimmerHpf;
+    BiquadFilter       shimmerInputLpf;
     BiquadFilter       shimmerLpf;
     float              cachedShimmerLpfHz { -1.0f };
     bool               shimmerWasActive   { false };
