@@ -170,6 +170,14 @@ juce_add_binary_data(WorshipRigAssets
         Assets/Fonts/JetBrainsMono-Bold.ttf
         Assets/lantern_icon_64.png
         Assets/lantern_icon_256.png
+        Assets/Hardware/amp_head_boutique.png
+        Assets/Hardware/cab_4x12_marshall.png
+        Assets/Hardware/spectrum_drives.png
+        Assets/Hardware/spectrum_dynamics.png
+        Assets/Hardware/spectrum_pitch.png
+        Assets/Hardware/spectrum_mod.png
+        Assets/Hardware/spectrum_delay.png
+        Assets/Hardware/spectrum_space.png
 )
 
 # ------------------------------------------------------------------------------
@@ -322,11 +330,11 @@ if(WIN32)
     target_link_libraries(WorshipRig PRIVATE avrt ws2_32 iphlpapi psapi)
 endif()
 
-# Ensure Assets/Corps/ and Assets/Hardware/ artworks are always bundled alongside the executable
+# Hardware is embedded in the EXE. Keep the optional custom Corps icons alongside it.
 file(GENERATE
     OUTPUT "${CMAKE_BINARY_DIR}/copy_corps_assets_$<CONFIG>.cmake"
     CONTENT "
-foreach(_sub Corps Hardware)
+foreach(_sub Corps)
     get_filename_component(_src \"${CMAKE_CURRENT_SOURCE_DIR}/Assets/\${_sub}\" REALPATH)
     get_filename_component(_dst \"$<TARGET_FILE_DIR:WorshipRig>/Assets/\${_sub}\" REALPATH)
     if(NOT _src STREQUAL _dst AND EXISTS \"\${_src}\")
@@ -371,13 +379,14 @@ if(BUILD_TESTING)
         target_compile_options(LanternRigTests PRIVATE /utf-8 /fp:precise)
     endif()
     target_link_libraries(LanternRigTests PRIVATE
-        nam_core signalsmith-stretch juce::juce_dsp juce::juce_audio_formats juce::juce_gui_basics juce::juce_recommended_config_flags)
+        WorshipRigAssets nam_core signalsmith-stretch juce::juce_dsp juce::juce_audio_formats
+        juce::juce_gui_basics juce::juce_recommended_config_flags)
     add_test(NAME LanternRig.nam COMMAND LanternRigTests nam
         "${neuralampmodelercore_SOURCE_DIR}/example_models/slimmable_container.nam")
     add_test(NAME LanternRig.nam-profile COMMAND LanternRigTests nam-profile
         "${neuralampmodelercore_SOURCE_DIR}/example_models/slimmable_container.nam")
     set_tests_properties(LanternRig.nam LanternRig.nam-profile PROPERTIES TIMEOUT 30)
-    foreach(suite IN ITEMS presets topology dsp transitions reverb codex codex-controls pog cab)
+    foreach(suite IN ITEMS presets topology dsp transitions reverb codex codex-controls pog cab faceplates)
         add_test(NAME LanternRig.${suite} COMMAND LanternRigTests ${suite})
         set_tests_properties(LanternRig.${suite} PROPERTIES TIMEOUT 30)
     endforeach()

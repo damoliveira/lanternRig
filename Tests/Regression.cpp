@@ -1,4 +1,5 @@
 #include "Audio/PresetManager.h"
+#include "UI/Faceplates.h"
 #include "Audio/BlockProfiler.h"
 #include "Audio/CaptureCatalog.h"
 #include "DSP/AutoSwell.h"
@@ -47,6 +48,88 @@ void check(bool ok, const char* message)
 {
     if (!ok)
         throw std::runtime_error(message);
+}
+
+void testFaceplates(const juce::File& gallery = {})
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    namespace fp = worship::faceplates;
+    using Node = ChainNodeType;
+    RigState s;
+    std::array<const fp::Plate*,54> catalog {};
+    auto add = [&](const fp::Plate& p)
+    {
+        auto& slot = catalog.at(size_t(p.tile));
+        check(!slot,"Repeated faceplate");
+        slot = &p;
+        check(fp::image(p).getWidth()>300 && fp::image(p).getHeight()>300,"Missing or clipped art");
+        check(fp::image(p,true).getWidth()==88,"Missing thumbnail");
+    };
+    auto models = [&](Node a, std::atomic<int>& mode, int count)
+    {
+        for (int i=0;i<count;++i) { mode=i; add(fp::resolve(a,s)); }
+    };
+    models(Node::Bb,s.od1Model,lastOdModel+1);
+    models(Node::Comp,s.compType,4);
+    models(Node::Pog,s.fxMode,3);
+    models(Node::Wah,s.wahVoice,3);
+    models(Node::Mod,s.modMode,5);
+    models(Node::AmpA,s.ampMode,5);
+    models(Node::Delay,s.delayMode,int(DelayMode::Count));
+    models(Node::Reverb,s.reverbMode,int(ReverbMode::Count));
+    for (auto n : {Node::Gate,Node::SoloBoost,Node::Swell,Node::CabA,Node::CabB,Node::Eq})
+        add(fp::resolve(n,s));
+    for (auto* plate : catalog) check(plate!=nullptr,"Unassigned faceplate");
+    s.od2Model=int(OdModel::Klon);
+    s.ampBMode=int(AmpMode::Marshall);
+    s.mod2Mode=int(ModMode::OpticalTrem);
+    s.delay2Mode=int(DelayMode::Reverse);
+    s.reverb2Mode=int(ReverbMode::Cloud);
+    check(fp::resolve(Node::Ts8,s).tile==3 && fp::resolve(Node::AmpB,s).tile==34 &&
+          fp::resolve(Node::Mod2,s).tile==29 && fp::resolve(Node::Delay2,s).tile==43 &&
+          fp::resolve(Node::Reverb2,s).tile==47 && fp::resolve(Node::Whammy,s).tile==19,
+          "Secondary slot art");
+    check(fp::printWidth(420,180,6,1,0)==0 && fp::printWidth(940,276,4,1,0)==260,
+          "Faceplate control clearance");
+    juce::Image panel(juce::Image::RGB,940,276,true,juce::SoftwareImageType());
+    {
+        juce::Graphics render(panel);
+        fp::paintEnamel(render,fp::mods[2],panel.getBounds().toFloat(),260);
+    }
+    int highlights=0;
+    for (int x=700;x<920;x+=4)
+        for (int y=15;y<260;y+=4)
+            if (panel.getPixelAt(x,y).getBrightness()>0.6f) ++highlights;
+    check(highlights>80,"Missing optical tremolo illustration");
+    if (gallery == juce::File()) return;
+    juce::Image preview(juce::Image::RGB,1254,2294,true,juce::SoftwareImageType());
+    {
+        juce::Graphics g(preview);
+        g.fillAll(juce::Colour(0xff090c11));
+        auto font = [&](float size) { g.setFont(juce::Font(juce::FontOptions(size,juce::Font::bold))); };
+        font(33);
+        g.setColour(juce::Colour(0xfff5f5ef));
+        g.drawText("LANTERN RIG",28,14,450,46,juce::Justification::centredLeft);
+        font(15);
+        g.setColour(juce::Colour(0xff7ce6c1));
+        g.drawText("SPECTRUM     /     54 FACEPLATES",650,16,574,44,juce::Justification::centredRight);
+        for (const auto* p : catalog)
+        {
+            const int x=27+(p->tile%6)*201, y=76+(p->tile/6)*245;
+            fp::inlay(g,*p,{float(x),float(y),193,193},9);
+            font(14);
+            g.setColour(p->accent());
+            g.drawText(juce::String(p->tile+1).paddedLeft('0',2),x+2,y+197,22,20,juce::Justification::centredLeft);
+            g.setColour(juce::Colour(0xfff6f6f6));
+            g.drawText(p->name,x+29,y+197,164,20,juce::Justification::centredLeft);
+            font(11);
+            g.setColour(juce::Colour(0xff98a4ac));
+            g.drawText(p->family,x+29,y+215,164,15,juce::Justification::centredLeft);
+        }
+    }
+    juce::FileOutputStream out(gallery);
+    check(out.openedOk() && out.setPosition(0) && out.truncate().wasOk()
+          && juce::PNGImageFormat().writeImageToStream(preview,out),"Write faceplate catalog");
 }
 
 // Null the loaded amp against an independent instance of the linked NAM core.
@@ -3023,6 +3106,11 @@ int main(int argc, char** argv)
             renderCodex(juce::File(argv[2]), juce::File(argv[3]));
             return 0;
         }
+        if (argc == 3 && juce::String(argv[1]) == "faceplates")
+        {
+            testFaceplates(juce::File(argv[2]));
+            return 0;
+        }
         const juce::String test = argc == 2 ? argv[1] : "";
         if (test == "presets") presets();
         else if (test == "pog") pog();
@@ -3030,6 +3118,7 @@ int main(int argc, char** argv)
         else if (test == "codex") codex();
         else if (test == "codex-controls") codexControls();
         else if (test == "topology") topology();
+        else if (test == "faceplates") testFaceplates();
         else if (test == "dsp") testDsp();
         else if (test == "reverb") reverb();
         else if (test == "transitions") transitions();

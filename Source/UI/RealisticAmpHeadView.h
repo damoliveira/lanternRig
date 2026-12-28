@@ -11,47 +11,11 @@
 #include "Audio/RigState.h"
 #include "UI/PixelArtAssets.h"
 #include "UI/NamSetup.h"
+#include "UI/Faceplates.h"
 
 namespace worship
 {
 
-/**
- * Shared Hardware Asset Locator (Assets/Hardware/) — strictly Message-Thread UI only.
- */
-namespace HardwareAssets
-{
-inline juce::File locateHardwareDir()
-{
-    auto dir = AssetLibrary::getRootDirectory().getChildFile("Assets").getChildFile("Hardware");
-    if (dir.isDirectory())
-        return dir;
-
-    auto probe = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
-    for (int depth = 0; depth < 4; ++depth)
-    {
-        auto candidate = probe.getChildFile("Assets").getChildFile("Hardware");
-        if (candidate.isDirectory())
-            return candidate;
-        probe = probe.getParentDirectory();
-    }
-    return dir;
-}
-
-inline const juce::Image& getCachedImage(const juce::String& fileName)
-{
-    static std::map<juce::String, juce::Image> cache;
-    auto it = cache.find(fileName);
-    if (it != cache.end())
-        return it->second;
-
-    juce::Image loaded;
-    const auto f = locateHardwareDir().getChildFile(fileName);
-    if (f.existsAsFile())
-        loaded = juce::ImageFileFormat::loadFrom(f);
-    auto [ins, _] = cache.emplace(fileName, std::move(loaded));
-    return ins->second;
-}
-} // namespace HardwareAssets
 
 /**
  * Realistic 3D-Shaded Chrome Mini-Toggle Switch + Jewel Indicator LED (Munizz / Boutique Hardware).
@@ -872,7 +836,8 @@ private:
         }
 
         // NAM capture selector centered cleanly inside the woven grille when NAM mode is active
-        auto namBar = grilleBounds.withSizeKeepingCentre(std::min(grilleBounds.getWidth() - 28, 660), 30);
+        const int reserve = grilleBounds.getWidth() > 540 ? grilleBounds.getHeight() + 12 : 14;
+        auto namBar = grilleBounds.withSizeKeepingCentre(std::min(grilleBounds.getWidth() - 2*reserve, 660), 30);
         namPrevBtn.setBounds(namBar.removeFromLeft(28));
         namBar.removeFromLeft(4);
         namSetup.setBounds(namBar.removeFromRight(96));
@@ -1266,7 +1231,13 @@ private:
             g.drawRoundedRectangle(grlR, 3.0f, 2.0f);
         }
 
-        // 4. Classic Boutique Script Nameplate + Sub-Plaque centered on Grille (non-NAM models)
+        // Enamel grille badge, clear of the NAM model selector.
+        if (grlR.getWidth() > 540.f || mode != AmpMode::NAM)
+        {
+            const float d = grlR.getHeight()-10.f;
+            const auto badge = juce::Rectangle<float>(grlR.getX()+12.f,grlR.getY()+5.f,d,d);
+            faceplates::inlay(g,faceplates::at(faceplates::amps,modeInt),badge,7.f);
+        }
         if (mode != AmpMode::NAM)
         {
             const float cx = grlR.getCentreX();
