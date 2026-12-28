@@ -246,7 +246,6 @@ target_sources(WorshipRig PRIVATE
     Source/UI/AmpFaceplateComponent.h
     Source/UI/AudioSettingsDialog.h
     Source/UI/AssignMatrixDialog.h
-    Source/UI/BoutiquePedalView.h
     Source/UI/CallModeDialog.h
     Source/UI/ChainEditorView.h
     Source/UI/CodexPanel.h

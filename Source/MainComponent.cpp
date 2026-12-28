@@ -2,7 +2,6 @@
 #include "DSP/WorshipPadSynth.h"
 #include "UI/AssignMatrixDialog.h"
 #include "UI/AudioSettingsDialog.h"
-#include "UI/BoutiquePedalView.h"
 #include "UI/CallModeDialog.h"
 #include "UI/CorpsSelectorDialog.h"
 #include "UI/GlobalEqDialog.h"
@@ -746,22 +745,6 @@ MainComponent::MainComponent()
     setupViewBtn(viewChainButton,    "Modular Chain Editor & Amp Faceplate View [Shortcut: V]", true);
     viewAllInOneButton.setToggleState(true, juce::dontSendNotification);
     viewChainButton.setToggleState(false, juce::dontSendNotification);
-
-    boutiquePedalsButton.setWantsKeyboardFocus(false);
-    boutiquePedalsButton.setColour(juce::TextButton::buttonColourId,   LanternUI::deepTint);
-    boutiquePedalsButton.setColour(juce::TextButton::textColourOffId,  LanternUI::hover);
-    boutiquePedalsButton.setTooltip("Abrir Pedais Boutique (Comp, POG, OD 2 e Mod ao vivo)");
-    boutiquePedalsButton.onClick = [this]
-    {
-        BoutiquePedalboardDialog::show(pixelAssets, rigState, this, [this]
-        {
-            markPatchDirty();
-            syncUiFromRigState();
-            if (chainEditorView != nullptr)
-                chainEditorView->repaint();
-        });
-    };
-    addAndMakeVisible(boutiquePedalsButton);
 
     driverBadgeLabel.setFont(juce::FontOptions(13.5f, juce::Font::bold));
     driverBadgeLabel.getProperties().set("mono", true);
@@ -5220,8 +5203,6 @@ void MainComponent::resized()
     viewChainButton.setBounds(bar.removeFromLeft(64));
     bar.removeFromLeft(4);
     viewAllInOneButton.setBounds(bar.removeFromLeft(66));
-    bar.removeFromLeft(4);
-    boutiquePedalsButton.setBounds(bar.removeFromLeft(64));
     bar.removeFromLeft(narrow ? 8 : 20);
     // Keep device status directly under the meters and audio controls.
     const int meterW = std::clamp((getWidth()-1040)/4,48,110);

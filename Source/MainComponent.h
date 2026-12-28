@@ -462,7 +462,6 @@ private:
     juce::Label        titleLabel;
     juce::TextButton   viewAllInOneButton   { "BOARD" };
     juce::TextButton   viewChainButton      { "CHAIN" };
-    juce::TextButton   boutiquePedalsButton { "PEDAIS" };
     juce::Label        driverBadgeLabel;
     juce::TextButton   globalTrimButton{"TRIM 0.0 dB"};
     juce::TextButton   tunerButton      { "TUNER" };
