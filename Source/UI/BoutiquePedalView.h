@@ -9,7 +9,8 @@
 #include "Audio/BlockSettings.h"
 #include "UI/CorpsThemeManager.h"
 #include "UI/PixelArtAssets.h"
-#include "UI/RealisticAmpHeadView.h"
+#include "UI/StudioHardwareControls.h"
+#include "UI/Faceplates.h"
 
 namespace worship
 {
@@ -87,7 +88,7 @@ public:
     }
 };
 
-/** Vertical version of the active faceplate with independent hardware controls. */
+/** The vertical pedal shares the inspector print and keeps its own hardware layout. */
 class BoutiqueStompboxPedal final : public juce::Component
 {
 public:
@@ -106,8 +107,9 @@ public:
     struct Spec
     {
         std::function<const faceplates::Plate&()> readPlate;
-        juce::Colour inkColour { 0xfff6f7fa };
-        juce::Colour ledColour { 0xff63efbc };
+        juce::String brandTitle, subTitle;
+        juce::Colour inkColour, ledColour;
+        bool lightChassis = false;
         std::vector<KnobSpec> knobs;
         bool         hasToggle { false };
         juce::String toggleLabel;
@@ -115,11 +117,13 @@ public:
         std::function<void(bool)> writeToggle;
         std::function<bool()>     readEnabled;
         std::function<void(bool)> writeEnabled;
+        std::function<juce::String()> readDynamicSub;
     };
 
     BoutiqueStompboxPedal(const PixelArtAssets& artAssets, Spec pedalSpec, std::function<void()> onEditedCb)
         : assets(artAssets), spec(std::move(pedalSpec)), onEdited(std::move(onEditedCb)), miniToggle(artAssets)
     {
+        syncFinish();
         const int count = static_cast<int>(spec.knobs.size());
         knobs.reserve(static_cast<size_t>(count));
         knobLabels.reserve(static_cast<size_t>(count));
@@ -155,7 +159,7 @@ public:
         if (spec.hasToggle)
         {
             miniToggle.setButtonText(spec.toggleLabel);
-            miniToggle.setDarkFaceplateText(false);
+            miniToggle.setDarkFaceplateText(spec.lightChassis);
             miniToggle.setLedColour(spec.ledColour);
             miniToggle.onClick = [this]
             {
@@ -167,7 +171,7 @@ public:
             addAndMakeVisible(miniToggle);
         }
 
-        footswitch.setTooltip(juce::String(spec.readPlate().name) + " ON / BYPASS");
+        footswitch.setTooltip("Click to toggle " + spec.brandTitle + " ON / BYPASS");
         footswitch.onClick = [this]
         {
             if (syncing) return;
@@ -183,13 +187,7 @@ public:
     void syncFromRig()
     {
         const juce::ScopedValueSetter<bool> guard(syncing, true);
-        const auto& plate = spec.readPlate();
-        if (spec.ledColour != plate.accent())
-        {
-            spec.ledColour = plate.accent();
-            miniToggle.setLedColour(spec.ledColour);
-            footswitch.setTooltip(juce::String(plate.name) + " ON / BYPASS");
-        }
+        syncFinish();
         for (size_t i = 0; i < knobs.size(); ++i)
         {
             if (spec.knobs[i].read && !knobs[i]->isMouseButtonDown())
@@ -205,7 +203,7 @@ public:
     void resized() override
     {
         auto r = getLocalBounds();
-        // Reserve space for the chrome jacks above the enclosure.
+        // Top ~9% of the PNG is the chrome 1/4" input/output jacks protruding above the enclosure
         const int jackTop = juce::roundToInt(static_cast<float>(r.getHeight()) * 0.088f);
         bodyBounds = r.withTrimmedTop(jackTop).reduced(8, 4);
 
@@ -216,7 +214,7 @@ public:
 
         const int count = static_cast<int>(knobs.size());
         const int knobAreaTop = bodyBounds.getY() + 22;
-        const int knobSide = std::clamp((bodyBounds.getHeight()-161)/2,36,58);
+        const int knobSide = std::clamp(bodyBounds.getWidth() / 3 - 2, 46, 58);
         const int labelH   = 15;
         const int rowGap   = 20;
 
@@ -264,11 +262,17 @@ public:
             controlsBottomY = miniToggle.getBottom();
         }
 
-        const int side = std::min(bodyBounds.getWidth()/2-8,bodyBounds.getBottom()-controlsBottomY-15);
-        printBounds = {bodyBounds.getRight()-side-9,bodyBounds.getBottom()-side-9,side,side};
-        brandSlotBounds = {bodyBounds.getX()+7,controlsBottomY+4,printBounds.getX()-bodyBounds.getX()-11,
-                           bodyBounds.getBottom()-controlsBottomY-57};
-        footswitch.setBounds(brandSlotBounds.getCentreX()-22,bodyBounds.getBottom()-53,44,44);
+        // Bottom 3PDT chrome footswitch cleanly anchored near the base
+        const int swSize = 44;
+        footswitch.setBounds(bodyBounds.getCentreX() - swSize / 2,
+                             bodyBounds.getBottom() - swSize - 10,
+                             swSize, swSize);
+
+        // Guaranteed zero-overlap branding slot strictly between lower controls and 3PDT footswitch!
+        const int bTop = controlsBottomY + 6;
+        const int bBot = footswitch.getY() - 6;
+        brandSlotBounds = juce::Rectangle<int>(bodyBounds.getX() + 12, bTop,
+                                               bodyBounds.getWidth() - 24, std::max(0, bBot - bTop));
     }
 
     void paint(juce::Graphics& g) override
@@ -311,9 +315,11 @@ public:
             clip.addRoundedRectangle(r, 12.0f);
             g.reduceClipRegion(clip);
 
-            const auto& plate = spec.readPlate();
-            faceplates::paintEnamel(g,plate,r,0);
-            faceplates::inlay(g,plate,printBounds.toFloat(),6);
+            finish.draw(g,spec.readPlate(),r,faceplates::Layout::vertical);
+            for (const auto& label : knobLabels)
+                faceplates::protectLabel(g,spec.readPlate(),label->getBounds().toFloat());
+            if (spec.hasToggle)
+                faceplates::protectLabel(g,spec.readPlate(),miniToggle.getBounds().toFloat());
 
             // Physical die-cast top specular bevel + lower chamfer edge shadow
             juce::ColourGradient topBevel(juce::Colours::white.withAlpha(0.26f), 0.0f, r.getY(),
@@ -348,9 +354,33 @@ public:
             g.drawRoundedRectangle(r.reduced(0.5f), 12.0f, 1.5f);
         }
 
-        g.setFont(assets.makeFont(13.f,true));
-        g.setColour(spec.inkColour);
-        g.drawFittedText(spec.readPlate().name,brandSlotBounds,juce::Justification::centred,2,0.74f);
+        // 3. Sleek Boutique Nameplate Ribbon (crisp typography cleanly framed above the 3PDT footswitch)
+        if (brandSlotBounds.getHeight() >= 22)
+        {
+            auto bArea = brandSlotBounds;
+            const bool showSub = bArea.getHeight() >= 36;
+            const int ribbonH = showSub ? 38 : 22;
+            auto ribbon = bArea.withSizeKeepingCentre(bArea.getWidth() - 10, ribbonH).toFloat();
+
+            g.setColour(spec.lightChassis ? juce::Colour(0xD6F7F4EC) : juce::Colour(0xBA090C11));
+            g.fillRoundedRectangle(ribbon, 6.0f);
+            g.setColour(spec.inkColour.withAlpha(0.45f));
+            g.drawRoundedRectangle(ribbon, 6.0f, 1.0f);
+
+            auto inner = ribbon.toNearestInt().reduced(6, 2);
+            auto titleRect = inner.removeFromTop(20);
+            g.setFont(juce::Font(juce::FontOptions("Georgia", 15.5f, juce::Font::bold)));
+            g.setColour(spec.inkColour.withAlpha(0.98f));
+            g.drawFittedText(spec.brandTitle, titleRect, juce::Justification::centred, 1, 0.72f);
+
+            if (showSub)
+            {
+                const juce::String sub = spec.readDynamicSub ? spec.readDynamicSub() : spec.subTitle;
+                g.setFont(assets.makeMonoFont(9.2f, true));
+                g.setColour(spec.inkColour.withAlpha(0.82f));
+                g.drawFittedText(sub, inner, juce::Justification::centred, 1, 0.72f);
+            }
+        }
 
         // Glowing Bezel Status LED
         const bool on = spec.readEnabled ? spec.readEnabled() : true;
@@ -384,11 +414,26 @@ public:
 private:
     const PixelArtAssets& assets;
     Spec                  spec;
+    faceplates::Finish finish;
+    int currentArt = -1;
+    void syncFinish()
+    {
+        const auto& p = spec.readPlate();
+        if (p.tile == currentArt) return;
+        currentArt = p.tile;
+        spec.lightChassis = p.light();
+        spec.inkColour = p.ink();
+        spec.ledColour = p.accent();
+        for (auto& k : knobs) k->setDialInkColour(spec.inkColour);
+        for (auto& lbl : knobLabels) lbl->setColour(juce::Label::textColourId,spec.inkColour);
+        miniToggle.setDarkFaceplateText(spec.lightChassis);
+        miniToggle.setLedColour(spec.ledColour);
+    }
     std::function<void()> onEdited;
     bool                  syncing { false };
 
     juce::Rectangle<int>   bodyBounds;
-    juce::Rectangle<int>   brandSlotBounds, printBounds;
+    juce::Rectangle<int>   brandSlotBounds;
     juce::Rectangle<float> ledBounds;
     std::vector<std::unique_ptr<StudioHardwareKnob>> knobs;
     std::vector<std::unique_ptr<juce::Label>>        knobLabels;
@@ -396,7 +441,7 @@ private:
     ChromeStompFootswitch  footswitch;
 };
 
-/** Live compressor, POG, OD 2 and modulation controls sharing the chain artwork. */
+/** Four independently controlled pedals with model-specific silkscreen artwork. */
 class BoutiquePedalboardDialog final : public juce::Component, private juce::Timer
 {
 public:
@@ -407,7 +452,13 @@ public:
     {
         {
             BoutiqueStompboxPedal::Spec s;
-            s.readPlate = [this]() -> const auto& { return faceplates::resolve(ChainNodeType::Comp,rigState); };
+            s.readPlate = [this]() -> const auto& { return faceplates::at(faceplates::compressors,rigState.compType); };
+            s.brandTitle = "COMPRESSOR";
+            s.readDynamicSub = [this]() -> juce::String
+            {
+                static const char* kComp[4] = { "DYNA / OTA", "OPTICAL", "1176 FET", "VCA STUDIO" };
+                return kComp[std::clamp(rigState.compType.load(std::memory_order_relaxed), 0, 3)];
+            };
             s.knobs = {
                 { "SUST",   0.0, 100.0, 42.0, "%", 0,
                   [this] { return rigState.compSustain.load(std::memory_order_relaxed) * 100.0f; },
@@ -435,6 +486,8 @@ public:
         {
             BoutiqueStompboxPedal::Spec s;
             s.readPlate = []() -> const auto& { return faceplates::pitch[0]; };
+            s.brandTitle = "POG OCTAVE";
+            s.subTitle = "POLYPHONIC OCTAVE";
             s.knobs = {
                 { "SUB",    0.0, 100.0, 35.0, "%", 0,
                   [this] { return rigState.pogSubOct.load(std::memory_order_relaxed) * 100.0f; },
@@ -460,7 +513,13 @@ public:
 
         {
             BoutiqueStompboxPedal::Spec s;
-            s.readPlate = [this]() -> const auto& { return faceplates::resolve(ChainNodeType::Mod,rigState); };
+            s.readPlate = [this]() -> const auto& { return faceplates::at(faceplates::mods,rigState.modMode); };
+            s.brandTitle = "STEREO MOD";
+            s.readDynamicSub = [this]() -> juce::String
+            {
+                static const char* kMod[5] = { "STEREO CHORUS", "HARMONIC TREM", "OPTICAL TREM", "MICROPITCH", "PHASER" };
+                return kMod[std::clamp(rigState.modMode.load(std::memory_order_relaxed), 0, 4)];
+            };
             s.knobs = {
                 { "RATE",  0.1, 10.0, 1.4, " Hz", 1,
                   [this] { return rigState.modRateHz.load(std::memory_order_relaxed); },
@@ -579,12 +638,16 @@ private:
 
         BoutiqueStompboxPedal::Spec s;
         s.readPlate = [this]() -> const auto& { return faceplates::at(faceplates::drives,displayedDrive); };
+        s.brandTitle = odName(displayedDrive).toUpperCase();
+        s.subTitle = "OD 2";
         s.hasToggle = true;
         s.toggleLabel = "OD 1 > 2";
         s.readToggle = [this] { return rigState.driveOrderBbFirst.load(); };
         s.writeToggle = [this](bool v) { rigState.driveOrderBbFirst.store(v); };
         if (model == OdModel::Ts8)
         {
+            s.brandTitle = "TS8 OVERDRIVE";
+            s.subTitle = "TUBE SCREAMER";
             s.knobs = { percent("DRIVE", rigState.ts8Drive, start.gain),
                         percent("TONE", rigState.ts8Tone, start.tone),
                         percent("LEVEL", rigState.ts8Level, start.output) };
@@ -592,6 +655,7 @@ private:
         else if (model == OdModel::Nam)
         {
             auto& od = rigState.odNam[1];
+            s.subTitle = "POST EQ";
             s.knobs = { percent("BASS", od.bass, 50), percent("MID", od.mid, 50),
                         percent("TREBLE", od.treble, 50) };
             s.toggleLabel = "POST EQ";
@@ -600,6 +664,10 @@ private:
         }
         else
         {
+            if (model == OdModel::Bb)
+            {
+                s.brandTitle = "BB PREAMP";
+            }
             s.knobs = { percent("GAIN", rigState.od2BbGain, start.gain),
                         percent("VOLUME", rigState.od2BbVolume, start.output),
                         db("BASS", rigState.od2BbBassDb, start.bass),

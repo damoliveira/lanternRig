@@ -1,5 +1,5 @@
 #include "Audio/PresetManager.h"
-#include "UI/Faceplates.h"
+#include "UI/BoutiquePedalView.h"
 #include "Audio/BlockProfiler.h"
 #include "Audio/CaptureCatalog.h"
 #include "DSP/AutoSwell.h"
@@ -56,80 +56,86 @@ void testFaceplates(const juce::File& gallery = {})
     namespace fp = worship::faceplates;
     using Node = ChainNodeType;
     RigState s;
-    std::array<const fp::Plate*,54> catalog {};
-    auto add = [&](const fp::Plate& p)
+    std::array<const fp::Plate*,fp::hexTile+1> catalog {};
+    const auto add = [&](Node n)
     {
-        auto& slot = catalog.at(size_t(p.tile));
-        check(!slot,"Repeated faceplate");
-        slot = &p;
-        check(fp::image(p).getWidth()>300 && fp::image(p).getHeight()>300,"Missing or clipped art");
-        check(fp::image(p,true).getWidth()==88,"Missing thumbnail");
+        const auto* p=fp::resolve(n,s);
+        check(p && !catalog.at(size_t(p->tile)),"Missing or repeated pedal print");
+        catalog[size_t(p->tile)]=p;
+        if (p->tile==fp::hexTile) return;
+        const auto& mask=fp::stencil(p->tile);
+        check(mask.isValid(),"Missing foil stencil");
+        juce::Image::BitmapData pixels(mask,juce::Image::BitmapData::readOnly);
+        int marks=0;
+        for(int y=0;y<pixels.height;++y)
+            for(int x=0;x<pixels.width;++x)
+                if(pixels.getLinePointer(y)[x]>96) ++marks;
+        check(marks>800 && marks<pixels.width*pixels.height/2,"Empty or opaque silkscreen");
     };
-    auto models = [&](Node a, std::atomic<int>& mode, int count)
+    auto models = [&](Node n,std::atomic<int>& mode,int count)
     {
-        for (int i=0;i<count;++i) { mode=i; add(fp::resolve(a,s)); }
+        for (int i=0;i<count;++i) { mode=i; add(n); }
     };
     models(Node::Bb,s.od1Model,lastOdModel+1);
     models(Node::Comp,s.compType,4);
     models(Node::Pog,s.fxMode,3);
     models(Node::Wah,s.wahVoice,3);
     models(Node::Mod,s.modMode,5);
-    models(Node::AmpA,s.ampMode,5);
     models(Node::Delay,s.delayMode,int(DelayMode::Count));
     models(Node::Reverb,s.reverbMode,int(ReverbMode::Count));
-    for (auto n : {Node::Gate,Node::SoloBoost,Node::Swell,Node::CabA,Node::CabB,Node::Eq})
-        add(fp::resolve(n,s));
-    for (auto* plate : catalog) check(plate!=nullptr,"Unassigned faceplate");
+    for (auto n : {Node::Gate,Node::SoloBoost,Node::Swell}) add(n);
+    for (auto* p : catalog) check(p!=nullptr,"Unassigned pedal artwork");
+    for (auto n : {Node::AmpA,Node::AmpB,Node::CabA,Node::CabB,Node::Eq})
+        check(fp::resolve(n,s)==nullptr,"Pedal print leaking outside a pedal");
     s.od2Model=int(OdModel::Klon);
-    s.ampBMode=int(AmpMode::Marshall);
     s.mod2Mode=int(ModMode::OpticalTrem);
     s.delay2Mode=int(DelayMode::Reverse);
     s.reverb2Mode=int(ReverbMode::Cloud);
-    check(fp::resolve(Node::Ts8,s).tile==3 && fp::resolve(Node::AmpB,s).tile==34 &&
-          fp::resolve(Node::Mod2,s).tile==29 && fp::resolve(Node::Delay2,s).tile==43 &&
-          fp::resolve(Node::Reverb2,s).tile==47 && fp::resolve(Node::Whammy,s).tile==19,
-          "Secondary slot art");
-    check(fp::printWidth(420,180,6,1,0)==0 && fp::printWidth(940,276,4,1,0)==260,
-          "Faceplate control clearance");
-    juce::Image panel(juce::Image::RGB,940,276,true,juce::SoftwareImageType());
+    check(fp::resolve(Node::Ts8,s)==catalog[3] && fp::resolve(Node::Mod2,s)==catalog[26] &&
+          fp::resolve(Node::Delay2,s)==catalog[36] && fp::resolve(Node::Reverb2,s)==catalog[39] &&
+          fp::resolve(Node::Whammy,s)==catalog[19],"Secondary slot artwork");
+
+    PixelArtAssets fonts;
+    BoutiquePedalboardDialog board(fonts,s,[]{});
+    board.setSize(1060,510);
+    const auto make=[](int w,int h) {return juce::Image(juce::Image::RGB,w,h,true,juce::SoftwareImageType());};
+    auto vertical=make(board.getWidth(),board.getHeight());
     {
-        juce::Graphics render(panel);
-        fp::paintEnamel(render,fp::mods[2],panel.getBounds().toFloat(),260);
+        juce::Graphics g(vertical);
+        board.paintEntireComponent(g,true);
     }
-    int highlights=0;
-    for (int x=700;x<920;x+=4)
-        for (int y=15;y<260;y+=4)
-            if (panel.getPixelAt(x,y).getBrightness()>0.6f) ++highlights;
-    check(highlights>80,"Missing optical tremolo illustration");
-    if (gallery == juce::File()) return;
-    juce::Image preview(juce::Image::RGB,1254,2294,true,juce::SoftwareImageType());
+    check(vertical.getPixelAt(120,120).getBrightness()>.06f,"Empty boutique panel");
+    if (gallery==juce::File()) return;
+    const auto save=[](const juce::File& path,const juce::Image& artwork)
     {
-        juce::Graphics g(preview);
-        g.fillAll(juce::Colour(0xff090c11));
-        auto font = [&](float size) { g.setFont(juce::Font(juce::FontOptions(size,juce::Font::bold))); };
-        font(33);
-        g.setColour(juce::Colour(0xfff5f5ef));
-        g.drawText("LANTERN RIG",28,14,450,46,juce::Justification::centredLeft);
-        font(15);
-        g.setColour(juce::Colour(0xff7ce6c1));
-        g.drawText("SPECTRUM     /     54 FACEPLATES",650,16,574,44,juce::Justification::centredRight);
-        for (const auto* p : catalog)
+        juce::FileOutputStream out(path);
+        check(out.openedOk() && out.setPosition(0) && out.truncate().wasOk()
+              && juce::PNGImageFormat().writeImageToStream(artwork,out),"Write pedal gallery");
+    };
+    save(gallery.getSiblingFile("boutique.png"),vertical);
+    auto poster=make(1140,23*244+60);
+    {
+        juce::Graphics g(poster);
+        g.fillAll(juce::Colour(0xff0b1016));
+        g.setFont(fonts.makeFont(23,true));
+        g.setColour(juce::Colours::white);
+        g.drawText("LANTERN RIG    /    PEDAL SERIES",23,6,700,46,juce::Justification::centredLeft);
+        for(const auto* p:catalog)
         {
-            const int x=27+(p->tile%6)*201, y=76+(p->tile/6)*245;
-            fp::inlay(g,*p,{float(x),float(y),193,193},9);
-            font(14);
-            g.setColour(p->accent());
-            g.drawText(juce::String(p->tile+1).paddedLeft('0',2),x+2,y+197,22,20,juce::Justification::centredLeft);
-            g.setColour(juce::Colour(0xfff6f6f6));
-            g.drawText(p->name,x+29,y+197,164,20,juce::Justification::centredLeft);
-            font(11);
-            g.setColour(juce::Colour(0xff98a4ac));
-            g.drawText(p->family,x+29,y+215,164,15,juce::Justification::centredLeft);
+            const float x=22.f+(p->tile%2)*558, y=60.f+(p->tile/2)*244;
+            juce::Graphics::ScopedSaveState ss(g);
+            g.setFont(fonts.makeMonoFont(13,true));
+            g.setColour(juce::Colour(0xffe5ebe8));
+            g.drawText(juce::String(p->name)+"    /    "+p->family,juce::Rectangle<float>(x+3,y+202,530,24),
+                       juce::Justification::centredLeft);
+            juce::Path clip;
+            clip.addRoundedRectangle(x,y,538,200,10);
+            g.reduceClipRegion(clip);
+            fp::Finish finish;
+            finish.draw(g,*p,{x,y,538,200},fp::Layout::horizontal);
         }
     }
-    juce::FileOutputStream out(gallery);
-    check(out.openedOk() && out.setPosition(0) && out.truncate().wasOk()
-          && juce::PNGImageFormat().writeImageToStream(preview,out),"Write faceplate catalog");
+    save(gallery,poster);
 }
 
 // Null the loaded amp against an independent instance of the linked NAM core.

@@ -1,7 +1,6 @@
 #pragma once
 #include "DSP/ChainEq.h"
 #include "UI/PixelArtAssets.h"
-#include "UI/Faceplates.h"
 
 namespace worship
 {
@@ -77,19 +76,12 @@ public:
         place(freq,bottom.removeFromLeft(bottom.getWidth()/3),42);
         place(gain,bottom.removeFromLeft(bottom.getWidth()/2),42);
         place(q,bottom,22);
-        artwork = {};
-        if (area.getWidth() >= 800 && area.getHeight() >= 108)
-        {
-            const int side = std::min(198,area.getHeight()-8);
-            artwork = area.removeFromRight(side).withSizeKeepingCentre(side,side).toFloat();
-        }
         plot = area.reduced(40,3).withTrimmedBottom(18).toFloat();
     }
     void paint(juce::Graphics& g) override
     {
         g.fillAll(PixelPalette::bgCanvas);
         if (plot.isEmpty()) return;
-        faceplates::inlay(g,faceplates::eq,artwork,8.f);
         g.setFont(12.f);
         g.setColour(PixelPalette::textPrimary);
         auto label = [&](juce::Slider& s, juce::String text, int w)
@@ -189,7 +181,6 @@ public:
         commit();
     }
 private:
-    juce::Rectangle<float> artwork;
     void commit() { control.store(settings); sync(); changed(); }
     int number() const { return settings.mode==0 ? 6 : settings.mode==1 ? 10 : 0; }
     float& level() { return settings.mode==1 ? settings.graphic[selected] : settings.gain[selected]; }

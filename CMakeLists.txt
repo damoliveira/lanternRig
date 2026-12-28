@@ -172,12 +172,11 @@ juce_add_binary_data(WorshipRigAssets
         Assets/lantern_icon_256.png
         Assets/Hardware/amp_head_boutique.png
         Assets/Hardware/cab_4x12_marshall.png
-        Assets/Hardware/spectrum_drives.png
-        Assets/Hardware/spectrum_dynamics.png
-        Assets/Hardware/spectrum_pitch.png
-        Assets/Hardware/spectrum_mod.png
-        Assets/Hardware/spectrum_delay.png
-        Assets/Hardware/spectrum_space.png
+        Assets/Hardware/foil_drives.png
+        Assets/Hardware/foil_dynamics.png
+        Assets/Hardware/foil_pitch.png
+        Assets/Hardware/foil_echo.png
+        Assets/Hardware/foil_space.png
 )
 
 # ------------------------------------------------------------------------------
@@ -353,6 +352,7 @@ if(BUILD_TESTING)
     juce_generate_juce_header(LanternRigTests)
     target_sources(LanternRigTests PRIVATE
         Tests/Regression.cpp
+        Source/UI/PixelArtAssets.cpp
         Source/Audio/MidiControllerManager.cpp
         Source/DSP/ParallelCompressor.cpp
         Source/DSP/WahSection.cpp

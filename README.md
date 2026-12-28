@@ -6,8 +6,6 @@ Monte sua pedaleira no Windows, carregue capturas NAM e prepare até **oito cena
 
 **[Abrir o guia em PDF](LanternRig_Manual_Oficial.pdf)** · [Ler o manual online](MANUAL_LANTERNRIG.md) · [Atalhos](#atalhos) · [Compilar](#compilar-no-windows)
 
-**[Veja os 54 faceplates Spectrum](Assets/spectrum.png)** · Em **CHAIN**, a miniatura e o painel de edição acompanham o modelo selecionado. O tremolo óptico é o farol dourado. As ilustrações já vêm no EXE.
-
 ## Comece por aqui
 
 1. **Baixe o [LanternRig.exe](https://github.com/damoliveira/lanternRig/raw/refs/heads/main/LanternRig.exe)** e coloque-o em uma pasta com permissão de escrita. A versão Release é para Windows x64 com AVX2. Para atualizar, feche o app e guarde uma cópia da pasta inteira.

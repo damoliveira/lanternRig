@@ -2277,31 +2277,7 @@ private:
         g.drawRoundedRectangle(r, 9, selected ? 2.2f : 1.0f);
         const float cx=r.getCentreX(), cy=r.getY()+r.getHeight()*(nb.hasFootswitch?0.33f:0.5f);
         g.setColour(tone.withAlpha(alphaOverride));
-        const auto& plate = nodePlate(nb.node);
-        if (r.getWidth() >= 34 && faceplates::image(plate,true).isValid())
-        {
-            auto print = r.reduced(3);
-            if (nb.hasFootswitch)
-                print.setBottom(float(nb.footswitchBounds.getY())-2);
-            // Broad enclosures get a centre crop. The switch remains a separate hit target.
-            if (!print.isEmpty())
-            {
-                juce::Graphics::ScopedSaveState guard(g);
-                juce::Path window;
-                window.addRoundedRectangle(print,6);
-                g.reduceClipRegion(window);
-                g.setOpacity((engaged ? 1.0f : 0.39f)*alphaOverride);
-                g.drawImage(faceplates::image(plate,true),print,juce::RectanglePlacement::fillDestination);
-            }
-            if (nb.hasFootswitch)
-            {
-                const auto fs=nb.footswitchBounds.toFloat().reduced(1);
-                g.setColour((engaged ? plate.accent() : tone).withAlpha(alphaOverride));
-                g.drawEllipse(fs,1.3f);
-                if (engaged) g.fillEllipse(fs.reduced(3));
-            }
-        }
-        else if (isCabNode(nb.node))
+        if (isCabNode(nb.node))
         {
             for(float radius : {6.0f,12.0f}) g.drawEllipse(cx-radius,cy-radius,2*radius,2*radius,1.6f);
         }
@@ -3173,8 +3149,6 @@ private:
                 break;
 
             case ChainNodeType::Wah:
-                addComboBox("VOICE", { "Cry Classic", "Vox Vocal", "Funk Env" }, rigState.wahVoice.load(),
-                           [this](int i) { rigState.wahVoice.store(i, std::memory_order_relaxed); });
                 addComboBox("MODE", { "Auto-Wah", "Manual Wah" }, rigState.wahMode.load(),
                            [this](int i) { rigState.wahMode.store(i, std::memory_order_relaxed); });
                 addKnob("POSITION", 0.0, 100.0, rigState.wahPosition.load() * 100.0, 50.0, "%", 0, acc,
@@ -3503,7 +3477,7 @@ private:
                                             numK * 140 + 56 + pedalLeftCol + cabArtCol,
                                             selectorWidth + pedalLeftCol + cabArtCol,
                                             buttonWidth + pedalLeftCol + cabArtCol });
-        const int boxW = std::min(available.getWidth(), std::min(desiredWidth + (isPedal ? 256 : 0), isPedal ? 1336 : 1080));
+        const int boxW = std::min(available.getWidth(), std::min(desiredWidth, 1080));
         const int boxH = std::min(available.getHeight(), isCab ? 306 : 276);
         heroEnclosureBounds = available.withSizeKeepingCentre(boxW, boxH);
         repaint(inspectorContentBounds);
@@ -3526,12 +3500,8 @@ private:
             cl->setColour(juce::Label::textColourId, inkCol.withAlpha(0.88f));
 
         auto area = heroEnclosureBounds.reduced(std::min(20, boxW / 10), std::min(14, boxH / 12));
-        heroPrintWidth = isPedal ? faceplates::printWidth(boxW,boxH,numK,int(genericCombos.size()),int(genericButtons.size())) : 0;
         if (isPedal)
-        {
             area.removeFromBottom(18);
-            if (heroPrintWidth > 0) area.removeFromRight(heroPrintWidth + 8);
-        }
         else if (isCab)
             area.removeFromBottom(10);
 
@@ -3624,33 +3594,41 @@ private:
         }
     }
 
-    const faceplates::Plate& nodePlate(ChainNodeType node) const
-    {
-        const auto kind = cachedTopology.kind(node);
-        if (isExtra(node))
-            if (const auto& instance = rigState.instances[extraIndex(node)])
-                return faceplates::resolve(kind,*instance);
-        return faceplates::resolve(kind,rigState,node==ChainNodeType::Pog ? fxSelection() : -1);
-    }
-
     struct HeroPedalVisual
     {
-        juce::Colour inkColour { 0xfff6f7fa }, ledColour { 0xff63efbc };
-        juce::String subTitle;
-        bool isCab = false, isPedal = false;
+        const faceplates::Plate* plate = nullptr;
+        juce::String brandTitle, subTitle;
+        juce::Colour inkColour { 0xfff2f6fa }, ledColour { 0xff22c55e };
+        bool isCab = false, isPedal = false, lightSurface = false;
     };
 
     HeroPedalVisual getHeroPedalVisual() const
     {
         HeroPedalVisual v;
         if (selectionKind != SelectionKind::Node) return v;
-        v.ledColour = nodePlate(selectedNode).accent();
-        v.isCab = isCabNode(selectedNode);
-        v.isPedal = !v.isCab;
-        if (v.isCab)
-            v.subTitle = selectedNode == ChainNodeType::CabB ? "CAB B  •  4x12 IMPULSE" : "CAB A  •  4x12 IMPULSE";
+        const auto kind = cachedTopology.kind(selectedNode);
+        if (isCabNode(selectedNode))
+        {
+            v.isCab = true;
+            v.inkColour = juce::Colour(0xfff3e8d0);
+            v.subTitle = kind == ChainNodeType::CabB ? "CAB B  •  4x12 IMPULSE" : "CAB A  •  4x12 IMPULSE";
+            return v;
+        }
+        const auto& eff = editingInstance ? *editingInstance->params : rigState;
+        v.plate = faceplates::resolve(kind,eff,selectedNode==ChainNodeType::Pog ? fxSelection() : -1);
+        if (v.plate == nullptr) return v;
+        v.isPedal = true;
+        v.ledColour = v.plate->accent();
+        v.inkColour = v.plate->ink();
+        v.lightSurface = v.plate->light();
+        v.brandTitle = v.plate->name;
+        v.subTitle = v.plate->family;
+        if (kind==ChainNodeType::Wah)
+            v.subTitle = eff.wahMode.load() == 1 ? "MANUAL WAH" : "AUTO WAH";
         return v;
     }
+
+    mutable faceplates::Finish pedalFinish;
 
     void drawHeroPedalOrCabEnclosure(juce::Graphics& g) const
     {
@@ -3740,10 +3718,8 @@ private:
                         g.fillRoundedRectangle(cabR, 8.0f);
                     }
 
-                    const auto& cabPlate = nodePlate(selectedNode);
-                    const float size = cabR.getWidth()*0.53f;
-                    faceplates::inlay(g,cabPlate,cabR.withSizeKeepingCentre(size,size),size*0.5f,0.91f);
-                    const auto crestR = juce::Rectangle<float>(cabR.getCentreX()-62.0f,cabR.getBottom()-cabR.getHeight()*0.21f,124.0f,24.0f);
+                    // Classic Marshall-style centered ivory/gold script emblem crest at upper-center of the 4x12 grille!
+                    const auto crestR = juce::Rectangle<float>(cabR.getCentreX() - 62.0f, cabR.getY() + cabR.getHeight() * 0.435f, 124.0f, 24.0f);
                     g.setColour(juce::Colours::black.withAlpha(0.72f));
                     g.fillRoundedRectangle(crestR.translated(0.0f, 1.5f), 5.0f);
                     juce::ColourGradient crestBg(juce::Colour(0xFF1D1A15), crestR.getX(), crestR.getY(),
@@ -3754,7 +3730,7 @@ private:
                     g.drawRoundedRectangle(crestR, 5.0f, 1.2f);
 
                     // Tiny gold Lantern Corps emblem inside crest left
-                    const auto& cabCrestIcon = CorpsThemeManager::instance().getIcon36(cabPlate.corps,CorpsIconShape::Lantern);
+                    const auto& cabCrestIcon = CorpsThemeManager::instance().getActiveIcon256();
                     if (cabCrestIcon.isValid())
                     {
                         g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
@@ -3821,13 +3797,17 @@ private:
         drawTopJack(r.getX() + r.getWidth() * 0.24f);
         drawTopJack(r.getX() + r.getWidth() * 0.76f);
 
-        const auto& plate = nodePlate(selectedNode);
+        // 2. Bespoke Museum-Grade Silkscreen Pedal Faceplate (100% Unique Art Per Effect — ZERO flat tint wash!)
         {
             juce::Graphics::ScopedSaveState ss(g);
             juce::Path clip;
-            clip.addRoundedRectangle(r,13.0f);
+            clip.addRoundedRectangle(r, 13.0f);
             g.reduceClipRegion(clip);
-            faceplates::paintEnamel(g,plate,r,heroPrintWidth);
+
+            pedalFinish.draw(g,*v.plate,r,faceplates::Layout::horizontal);
+            for (const auto& label : genericLabels)
+                if (label->getRight()>r.getRight()-r.getHeight()*.62f)
+                    faceplates::protectLabel(g,*v.plate,label->getBounds().toFloat());
 
             // Overhead die-cast studio bevel highlight + lower chamfer edge shadow
             juce::ColourGradient topSheen(juce::Colours::white.withAlpha(0.24f), 0.0f, r.getY(),
@@ -3940,37 +3920,19 @@ private:
             g.setColour(juce::Colours::white.withAlpha(0.75f));
             g.drawEllipse(fcx - btnR * 0.7f, fcy - btnR * 0.7f, btnR * 1.4f, btnR * 1.4f, 1.0f);
 
-            const float gap = fr.getY() - ledR.getBottom() - 15;
-            if (gap >= 26)
-            {
-                const float d = std::min(gap,58.f);
-                const juce::Rectangle<float> medallion(deckCx-d/2,(fr.getY()+ledR.getBottom()-d)/2,d,d);
-                if (heroPrintWidth == 0 && faceplates::image(plate,true).isValid())
-                    faceplates::inlay(g,plate,medallion,8);
-                else
-                {
-                    const auto& icon = CorpsThemeManager::instance().getIcon64(plate.corps,CorpsIconShape::Lantern);
-                    g.setColour(plate.accent().withAlpha(0.36f));
-                    g.drawEllipse(medallion,1.0f);
-                    if (icon.isValid()) g.drawImage(icon,medallion.reduced(5),juce::RectanglePlacement::centred);
-                }
-            }
-            const float start = fr.getRight()+14;
-            const float end = r.getRight()-float(heroPrintWidth)-26;
-            auto badge = juce::Rectangle<float>(start,r.getBottom()-31,end-start,22);
-            g.setColour(plate.accent());
-            g.setFont(assets.makeMonoFont(12.0f,true));
-            g.drawText(juce::String(plate.tile+1).paddedLeft('0',2),badge.removeFromLeft(26),juce::Justification::centredLeft);
-            g.setFont(assets.makeFont(16.f,true));
-            g.setColour(v.inkColour);
-            const auto nameWidth = std::min(badge.getWidth(),juce::GlyphArrangement::getStringWidth(g.getCurrentFont(),plate.name)+12.f);
-            g.drawText(plate.name,badge.removeFromLeft(nameWidth),juce::Justification::centredLeft);
-            if (badge.getWidth() >= 105)
-            {
-                g.setColour(plate.accent());
-                g.setFont(assets.makeMonoFont(11.5f,true));
-                g.drawText(plate.family,badge,juce::Justification::centredLeft);
-            }
+            // Sleek Boutique Engraved Nameplate at bottom-left beside footswitch (never covers the right-side artwork!)
+            const juce::String plaqueText = v.subTitle.isNotEmpty()
+                ? (v.brandTitle + "  •  " + v.subTitle)
+                : v.brandTitle;
+            const auto plaqueR = juce::Rectangle<float>(fr.getRight() + 14.0f, r.getBottom() - 28.0f, 238.0f, 20.0f);
+            g.setColour(v.lightSurface ? juce::Colour(0xCCF7F3EA) : juce::Colour(0xB4090C11));
+            g.fillRoundedRectangle(plaqueR, 5.0f);
+            g.setColour(v.inkColour.withAlpha(0.35f));
+            g.drawRoundedRectangle(plaqueR, 5.0f, 0.9f);
+
+            g.setFont(juce::Font(juce::FontOptions("Georgia", 11.0f, juce::Font::bold)));
+            g.setColour(v.inkColour.withAlpha(0.96f));
+            g.drawText(plaqueText, plaqueR.reduced(8.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft, true);
         }
     }
 
@@ -4158,7 +4120,6 @@ private:
     juce::Rectangle<int>  inspectorBounds;
     juce::Rectangle<int>  inspectorContentBounds;
     juce::Rectangle<int>  heroEnclosureBounds;
-    int heroPrintWidth = 0;
     juce::Rectangle<int>  heroFootswitchBounds;
     juce::Rectangle<int>  heroCabArtBounds;
     juce::Rectangle<int>  inspectorHeaderContent;
