@@ -17,7 +17,6 @@
 #include "UI/CorpsThemeManager.h"
 #include "UI/RealisticAmpHeadView.h"
 #include "UI/ChainEqView.h"
-#include "UI/Faceplates.h"
 
 namespace worship
 {
@@ -3596,39 +3595,200 @@ private:
 
     struct HeroPedalVisual
     {
-        const faceplates::Plate* plate = nullptr;
-        juce::String brandTitle, subTitle;
-        juce::Colour inkColour { 0xfff2f6fa }, ledColour { 0xff22c55e };
-        bool isCab = false, isPedal = false, lightSurface = false;
+        juce::String   pngFile;
+        juce::String   brandTitle;
+        juce::String   subTitle;
+        juce::Colour   tintColour   { juce::Colours::transparentBlack };
+        float          tintAlpha    { 0.0f };
+        juce::Colour   inkColour    { 0xFFF2F6FA };
+        juce::Colour   ledColour    { 0xFF22C55E };
+        CorpsId        artCorps     { CorpsId::Green };
+        CorpsIconShape artShape     { CorpsIconShape::Lantern };
+        float          artOpacity   { 0.16f };
+        bool           lightSurface { false };
+        bool           isCab        { false };
+        bool           isPedal      { false };
     };
 
     HeroPedalVisual getHeroPedalVisual() const
     {
         HeroPedalVisual v;
-        if (selectionKind != SelectionKind::Node) return v;
+        if (selectionKind != SelectionKind::Node)
+            return v;
+
         const auto kind = cachedTopology.kind(selectedNode);
+        const auto& eff = editingInstance ? *editingInstance->params : rigState;
         if (isCabNode(selectedNode))
         {
-            v.isCab = true;
-            v.inkColour = juce::Colour(0xfff3e8d0);
-            v.subTitle = kind == ChainNodeType::CabB ? "CAB B  •  4x12 IMPULSE" : "CAB A  •  4x12 IMPULSE";
+            v.isCab      = true;
+            v.pngFile    = "cab_4x12_marshall.png";
+            v.brandTitle = "LANTERN 4x12";
+            v.subTitle   = (kind == ChainNodeType::CabB) ? "CAB B  •  4x12 IMPULSE" : "CAB A  •  4x12 IMPULSE";
+            v.inkColour  = juce::Colour(0xFFF3E8D0);
+            v.ledColour  = juce::Colour(0xFFF59E0B);
             return v;
         }
-        const auto& eff = editingInstance ? *editingInstance->params : rigState;
-        v.plate = faceplates::resolve(kind,eff,selectedNode==ChainNodeType::Pog ? fxSelection() : -1);
-        if (v.plate == nullptr) return v;
+
         v.isPedal = true;
-        v.ledColour = v.plate->accent();
-        v.inkColour = v.plate->ink();
-        v.lightSurface = v.plate->light();
-        v.brandTitle = v.plate->name;
-        v.subTitle = v.plate->family;
-        if (kind==ChainNodeType::Wah)
-            v.subTitle = eff.wahMode.load() == 1 ? "MANUAL WAH" : "AUTO WAH";
+        switch (kind)
+        {
+            case ChainNodeType::Comp:
+            {
+                static constexpr const char* kCompNames[4] = { "DYNA / OTA", "OPTICAL", "1176 FET", "VCA STUDIO" };
+                const int ct = std::clamp(rigState.compType.load(std::memory_order_relaxed), 0, 3);
+                v.pngFile    = "pedal_art_comp.png";
+                v.brandTitle = "COMPRESSOR";
+                v.subTitle   = kCompNames[ct];
+                v.inkColour  = juce::Colour(0xFFFBF0E4);
+                v.ledColour  = juce::Colour(0xFFF59E0B);
+                break;
+            }
+
+            case ChainNodeType::Pog:
+            case ChainNodeType::Whammy:
+            {
+                const bool isWhammy = (kind == ChainNodeType::Whammy) || (selectedNode == ChainNodeType::Pog && fxSelection() == 1);
+                const bool isSubOct = (selectedNode == ChainNodeType::Pog && fxSelection() == 2);
+                v.pngFile    = "pedal_art_pog.png";
+                if (isWhammy)
+                {
+                    static constexpr const char* kW[5] = { "+1 OCT", "+2 OCT", "-1 OCT", "+5TH", "DIVE BOMB" };
+                    v.brandTitle = "WHAMMY PITCH";
+                    v.subTitle   = kW[std::clamp(rigState.whammyMode.load(std::memory_order_relaxed), 0, 4)];
+                }
+                else if (isSubOct)
+                {
+                    v.brandTitle = "SUB OCTAVE";
+                    v.subTitle   = "ANALOG OCTAVER";
+                }
+                else
+                {
+                    v.brandTitle = "POG OCTAVE";
+                    v.subTitle   = "POLYPHONIC OCTAVE";
+                }
+                v.inkColour  = juce::Colour(0xFFFBF2FF);
+                v.ledColour  = juce::Colour(0xFFE879F9);
+                break;
+            }
+
+            case ChainNodeType::Ts8:
+            case ChainNodeType::Bb:
+            {
+                const int m = (kind == ChainNodeType::Bb)
+                    ? eff.od1Model.load(std::memory_order_relaxed)
+                    : eff.od2Model.load(std::memory_order_relaxed);
+                if (m>=int(OdModel::Klon))
+                {
+                    v.pngFile="pedal_art_obsidian.png";
+                    v.brandTitle=odName(m).toUpperCase();
+                    v.subTitle="OD";
+                    v.inkColour=juce::Colour(0xFFF0F6FA);
+                    v.ledColour=PixelPalette::emeraldMint;
+                }
+                else if (m == 1) // BB Preamp -> Brushed Champagne Gold Solar Preamp Art
+                {
+                    v.pngFile      = "pedal_art_bb.png";
+                    v.brandTitle   = "BB PREAMP";
+                    v.subTitle     = "BOUTIQUE DRIVE";
+                    v.inkColour    = juce::Colour(0xFF1E1308);
+                    v.ledColour    = juce::Colour(0xFFF59E0B);
+                    v.lightSurface = true;
+                }
+                else if (m == 2) // NAM Drive -> Titanium Eclipse Shield Art
+                {
+                    v.pngFile      = "pedal_art_obsidian.png";
+                    v.brandTitle   = "NAM DRIVE";
+                    v.subTitle     = "NEURAL CAPTURE";
+                    v.inkColour    = juce::Colour(0xFFF0F6FA);
+                    v.ledColour    = juce::Colour(0xFF34D399);
+                }
+                else // TS8 Overdrive -> Emerald Art-Deco Willpower Lantern Art
+                {
+                    v.pngFile      = "pedal_art_ts8.png";
+                    v.brandTitle   = "TS8 OVERDRIVE";
+                    v.subTitle     = "TUBE SCREAMER";
+                    v.inkColour    = juce::Colour(0xFFF7F0DA);
+                    v.ledColour    = juce::Colour(0xFF22C55E);
+                    v.lightSurface = false;
+                }
+                break;
+            }
+
+            case ChainNodeType::SoloBoost:
+                v.pngFile    = "pedal_art_solar.png";
+                v.brandTitle = "SOLO BOOST";
+                v.subTitle   = "CLEAN LEAD STAGE";
+                v.inkColour  = juce::Colour(0xFFFFF4E6);
+                v.ledColour  = juce::Colour(0xFFFB923C);
+                break;
+
+            case ChainNodeType::Mod:
+            case ChainNodeType::Mod2:
+            {
+                static constexpr const char* kModNames[5] = {
+                    "STEREO CHORUS", "HARMONIC TREM", "OPTICAL TREM", "MICROPITCH", "PHASER"
+                };
+                const int mm = std::clamp((selectedNode == ChainNodeType::Mod2 ? eff.mod2Mode : eff.modMode).load(std::memory_order_relaxed), 0, 4);
+                v.pngFile      = "pedal_art_mod.png";
+                v.brandTitle   = (selectedNode == ChainNodeType::Mod2) ? "STEREO MOD 2" : "STEREO MOD";
+                v.subTitle     = kModNames[mm];
+                v.inkColour    = juce::Colour(0xFF10374F);
+                v.ledColour    = juce::Colour(0xFF0EA5E9);
+                v.lightSurface = true;
+                break;
+            }
+
+            case ChainNodeType::Delay:
+            case ChainNodeType::Delay2:
+            {
+                const int dm = std::clamp((selectedNode == ChainNodeType::Delay2 ? eff.delay2Mode : eff.delayMode).load(std::memory_order_relaxed), 0, 7);
+                v.pngFile    = "pedal_art_delay.png";
+                v.brandTitle = (selectedNode == ChainNodeType::Delay2) ? "STEREO DELAY 2" : "STEREO DELAY";
+                v.subTitle   = juce::String(getDelayModeName(dm)).toUpperCase();
+                v.inkColour  = juce::Colour(0xFFEAF6FF);
+                v.ledColour  = juce::Colour(0xFF38BDF8);
+                break;
+            }
+
+            case ChainNodeType::Reverb:
+            case ChainNodeType::Reverb2:
+            {
+                const int rm = std::clamp((selectedNode == ChainNodeType::Reverb2 ? eff.reverb2Mode : eff.reverbMode).load(std::memory_order_relaxed), 0, lastReverbMode);
+                v.pngFile    = "pedal_art_reverb.png";
+                v.brandTitle = (selectedNode == ChainNodeType::Reverb2) ? "WORSHIP REVERB 2" : "WORSHIP REVERB";
+                v.subTitle   = juce::String(getReverbModeName(rm)).toUpperCase();
+                v.inkColour  = juce::Colour(0xFFF5F0FF);
+                v.ledColour  = juce::Colour(0xFFC084FC);
+                break;
+            }
+
+            case ChainNodeType::Wah:
+                v.pngFile    = "pedal_art_solar.png";
+                v.brandTitle = "CRYO WAH";
+                v.subTitle   = rigState.wahMode.load(std::memory_order_relaxed) == 1 ? "MANUAL WAH" : "AUTO WAH";
+                v.inkColour  = juce::Colour(0xFFFFF4E6);
+                v.ledColour  = juce::Colour(0xFFFB923C);
+                break;
+
+            case ChainNodeType::Swell:
+                v.pngFile    = "pedal_art_swell.png";
+                v.brandTitle = "AUTO SWELL";
+                v.subTitle   = "AMBIENT VOLUME";
+                v.inkColour  = juce::Colour(0xFFEAFDFB);
+                v.ledColour  = juce::Colour(0xFF2DD4BF);
+                break;
+
+            case ChainNodeType::Gate:
+            default:
+                v.pngFile    = "pedal_art_obsidian.png";
+                v.brandTitle = "NOISE GATE";
+                v.subTitle   = "STUDIO THRESHOLD";
+                v.inkColour  = juce::Colour(0xFFECF4F8);
+                v.ledColour  = juce::Colour(0xFF34D399);
+                break;
+        }
         return v;
     }
-
-    mutable faceplates::Finish pedalFinish;
 
     void drawHeroPedalOrCabEnclosure(juce::Graphics& g) const
     {
@@ -3701,7 +3861,7 @@ private:
                 }
 
                 // Left-side 1:1 Photorealistic Marshall 4x12 Speaker Cabinet!
-                const auto& cabPhoto = HardwareAssets::getCachedImage("cab_4x12_marshall.png");
+                const auto& cabPhoto = HardwareAssets::getCachedImage(v.pngFile);
                 if (!heroCabArtBounds.isEmpty())
                 {
                     const auto cabR = heroCabArtBounds.toFloat();
@@ -3804,10 +3964,26 @@ private:
             clip.addRoundedRectangle(r, 13.0f);
             g.reduceClipRegion(clip);
 
-            pedalFinish.draw(g,*v.plate,r,faceplates::Layout::horizontal);
-            for (const auto& label : genericLabels)
-                if (label->getRight()>r.getRight()-r.getHeight()*.62f)
-                    faceplates::protectLabel(g,*v.plate,label->getBounds().toFloat());
+            const auto& png = HardwareAssets::getCachedImage(v.pngFile);
+            if (png.isValid())
+            {
+                g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+                // Anchor to bottom-right so every focal artwork (Anvil, Prism, Lantern, Compass, Waves, Astrolabe, Cathedral, Eclipse) shines cleanly!
+                g.drawImage(png, r, juce::RectanglePlacement::fillDestination | juce::RectanglePlacement::xRight | juce::RectanglePlacement::yBottom);
+            }
+            else
+            {
+                g.setColour(PixelPalette::panelBody);
+                g.fillRect(r);
+            }
+
+            // Ultra-subtle upper-left contrast gradient so 0-10 knob dials remain effortless to read without muting the focal artwork
+            juce::ColourGradient legScrim(v.lightSurface ? juce::Colour(0x28FAF6EE) : juce::Colour(0x4205070B),
+                                          r.getX(), r.getY(),
+                                          juce::Colours::transparentBlack,
+                                          r.getRight(), r.getBottom(), false);
+            g.setGradientFill(legScrim);
+            g.fillRect(r);
 
             // Overhead die-cast studio bevel highlight + lower chamfer edge shadow
             juce::ColourGradient topSheen(juce::Colours::white.withAlpha(0.24f), 0.0f, r.getY(),

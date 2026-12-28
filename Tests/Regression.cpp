@@ -1,5 +1,4 @@
 #include "Audio/PresetManager.h"
-#include "UI/BoutiquePedalView.h"
 #include "Audio/BlockProfiler.h"
 #include "Audio/CaptureCatalog.h"
 #include "DSP/AutoSwell.h"
@@ -48,94 +47,6 @@ void check(bool ok, const char* message)
 {
     if (!ok)
         throw std::runtime_error(message);
-}
-
-void testFaceplates(const juce::File& gallery = {})
-{
-    juce::ScopedJuceInitialiser_GUI gui;
-    namespace fp = worship::faceplates;
-    using Node = ChainNodeType;
-    RigState s;
-    std::array<const fp::Plate*,fp::hexTile+1> catalog {};
-    const auto add = [&](Node n)
-    {
-        const auto* p=fp::resolve(n,s);
-        check(p && !catalog.at(size_t(p->tile)),"Missing or repeated pedal print");
-        catalog[size_t(p->tile)]=p;
-        if (p->tile==fp::hexTile) return;
-        const auto& mask=fp::stencil(p->tile);
-        check(mask.isValid(),"Missing foil stencil");
-        juce::Image::BitmapData pixels(mask,juce::Image::BitmapData::readOnly);
-        int marks=0;
-        for(int y=0;y<pixels.height;++y)
-            for(int x=0;x<pixels.width;++x)
-                if(pixels.getLinePointer(y)[x]>96) ++marks;
-        check(marks>800 && marks<pixels.width*pixels.height/2,"Empty or opaque silkscreen");
-    };
-    auto models = [&](Node n,std::atomic<int>& mode,int count)
-    {
-        for (int i=0;i<count;++i) { mode=i; add(n); }
-    };
-    models(Node::Bb,s.od1Model,lastOdModel+1);
-    models(Node::Comp,s.compType,4);
-    models(Node::Pog,s.fxMode,3);
-    models(Node::Wah,s.wahVoice,3);
-    models(Node::Mod,s.modMode,5);
-    models(Node::Delay,s.delayMode,int(DelayMode::Count));
-    models(Node::Reverb,s.reverbMode,int(ReverbMode::Count));
-    for (auto n : {Node::Gate,Node::SoloBoost,Node::Swell}) add(n);
-    for (auto* p : catalog) check(p!=nullptr,"Unassigned pedal artwork");
-    for (auto n : {Node::AmpA,Node::AmpB,Node::CabA,Node::CabB,Node::Eq})
-        check(fp::resolve(n,s)==nullptr,"Pedal print leaking outside a pedal");
-    s.od2Model=int(OdModel::Klon);
-    s.mod2Mode=int(ModMode::OpticalTrem);
-    s.delay2Mode=int(DelayMode::Reverse);
-    s.reverb2Mode=int(ReverbMode::Cloud);
-    check(fp::resolve(Node::Ts8,s)==catalog[3] && fp::resolve(Node::Mod2,s)==catalog[26] &&
-          fp::resolve(Node::Delay2,s)==catalog[36] && fp::resolve(Node::Reverb2,s)==catalog[39] &&
-          fp::resolve(Node::Whammy,s)==catalog[19],"Secondary slot artwork");
-
-    PixelArtAssets fonts;
-    BoutiquePedalboardDialog board(fonts,s,[]{});
-    board.setSize(1060,510);
-    const auto make=[](int w,int h) {return juce::Image(juce::Image::RGB,w,h,true,juce::SoftwareImageType());};
-    auto vertical=make(board.getWidth(),board.getHeight());
-    {
-        juce::Graphics g(vertical);
-        board.paintEntireComponent(g,true);
-    }
-    check(vertical.getPixelAt(120,120).getBrightness()>.06f,"Empty boutique panel");
-    if (gallery==juce::File()) return;
-    const auto save=[](const juce::File& path,const juce::Image& artwork)
-    {
-        juce::FileOutputStream out(path);
-        check(out.openedOk() && out.setPosition(0) && out.truncate().wasOk()
-              && juce::PNGImageFormat().writeImageToStream(artwork,out),"Write pedal gallery");
-    };
-    save(gallery.getSiblingFile("boutique.png"),vertical);
-    auto poster=make(1140,23*244+60);
-    {
-        juce::Graphics g(poster);
-        g.fillAll(juce::Colour(0xff0b1016));
-        g.setFont(fonts.makeFont(23,true));
-        g.setColour(juce::Colours::white);
-        g.drawText("LANTERN RIG    /    PEDAL SERIES",23,6,700,46,juce::Justification::centredLeft);
-        for(const auto* p:catalog)
-        {
-            const float x=22.f+(p->tile%2)*558, y=60.f+(p->tile/2)*244;
-            juce::Graphics::ScopedSaveState ss(g);
-            g.setFont(fonts.makeMonoFont(13,true));
-            g.setColour(juce::Colour(0xffe5ebe8));
-            g.drawText(juce::String(p->name)+"    /    "+p->family,juce::Rectangle<float>(x+3,y+202,530,24),
-                       juce::Justification::centredLeft);
-            juce::Path clip;
-            clip.addRoundedRectangle(x,y,538,200,10);
-            g.reduceClipRegion(clip);
-            fp::Finish finish;
-            finish.draw(g,*p,{x,y,538,200},fp::Layout::horizontal);
-        }
-    }
-    save(gallery,poster);
 }
 
 // Null the loaded amp against an independent instance of the linked NAM core.
@@ -3112,11 +3023,6 @@ int main(int argc, char** argv)
             renderCodex(juce::File(argv[2]), juce::File(argv[3]));
             return 0;
         }
-        if (argc == 3 && juce::String(argv[1]) == "faceplates")
-        {
-            testFaceplates(juce::File(argv[2]));
-            return 0;
-        }
         const juce::String test = argc == 2 ? argv[1] : "";
         if (test == "presets") presets();
         else if (test == "pog") pog();
@@ -3124,7 +3030,6 @@ int main(int argc, char** argv)
         else if (test == "codex") codex();
         else if (test == "codex-controls") codexControls();
         else if (test == "topology") topology();
-        else if (test == "faceplates") testFaceplates();
         else if (test == "dsp") testDsp();
         else if (test == "reverb") reverb();
         else if (test == "transitions") transitions();

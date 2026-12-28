@@ -170,13 +170,6 @@ juce_add_binary_data(WorshipRigAssets
         Assets/Fonts/JetBrainsMono-Bold.ttf
         Assets/lantern_icon_64.png
         Assets/lantern_icon_256.png
-        Assets/Hardware/amp_head_boutique.png
-        Assets/Hardware/cab_4x12_marshall.png
-        Assets/Hardware/foil_drives.png
-        Assets/Hardware/foil_dynamics.png
-        Assets/Hardware/foil_pitch.png
-        Assets/Hardware/foil_echo.png
-        Assets/Hardware/foil_space.png
 )
 
 # ------------------------------------------------------------------------------
@@ -253,7 +246,6 @@ target_sources(WorshipRig PRIVATE
     Source/UI/AmpFaceplateComponent.h
     Source/UI/AudioSettingsDialog.h
     Source/UI/AssignMatrixDialog.h
-    Source/UI/BoutiquePedalView.h
     Source/UI/CallModeDialog.h
     Source/UI/ChainEditorView.h
     Source/UI/CodexPanel.h
@@ -329,11 +321,11 @@ if(WIN32)
     target_link_libraries(WorshipRig PRIVATE avrt ws2_32 iphlpapi psapi)
 endif()
 
-# Hardware is embedded in the EXE. Keep the optional custom Corps icons alongside it.
+# Ensure Assets/Corps/ and Assets/Hardware/ artworks are always bundled alongside the executable
 file(GENERATE
     OUTPUT "${CMAKE_BINARY_DIR}/copy_corps_assets_$<CONFIG>.cmake"
     CONTENT "
-foreach(_sub Corps)
+foreach(_sub Corps Hardware)
     get_filename_component(_src \"${CMAKE_CURRENT_SOURCE_DIR}/Assets/\${_sub}\" REALPATH)
     get_filename_component(_dst \"$<TARGET_FILE_DIR:WorshipRig>/Assets/\${_sub}\" REALPATH)
     if(NOT _src STREQUAL _dst AND EXISTS \"\${_src}\")
@@ -352,7 +344,6 @@ if(BUILD_TESTING)
     juce_generate_juce_header(LanternRigTests)
     target_sources(LanternRigTests PRIVATE
         Tests/Regression.cpp
-        Source/UI/PixelArtAssets.cpp
         Source/Audio/MidiControllerManager.cpp
         Source/DSP/ParallelCompressor.cpp
         Source/DSP/WahSection.cpp
@@ -379,14 +370,13 @@ if(BUILD_TESTING)
         target_compile_options(LanternRigTests PRIVATE /utf-8 /fp:precise)
     endif()
     target_link_libraries(LanternRigTests PRIVATE
-        WorshipRigAssets nam_core signalsmith-stretch juce::juce_dsp juce::juce_audio_formats
-        juce::juce_gui_basics juce::juce_recommended_config_flags)
+        nam_core signalsmith-stretch juce::juce_dsp juce::juce_audio_formats juce::juce_gui_basics juce::juce_recommended_config_flags)
     add_test(NAME LanternRig.nam COMMAND LanternRigTests nam
         "${neuralampmodelercore_SOURCE_DIR}/example_models/slimmable_container.nam")
     add_test(NAME LanternRig.nam-profile COMMAND LanternRigTests nam-profile
         "${neuralampmodelercore_SOURCE_DIR}/example_models/slimmable_container.nam")
     set_tests_properties(LanternRig.nam LanternRig.nam-profile PROPERTIES TIMEOUT 30)
-    foreach(suite IN ITEMS presets topology dsp transitions reverb codex codex-controls pog cab faceplates)
+    foreach(suite IN ITEMS presets topology dsp transitions reverb codex codex-controls pog cab)
         add_test(NAME LanternRig.${suite} COMMAND LanternRigTests ${suite})
         set_tests_properties(LanternRig.${suite} PROPERTIES TIMEOUT 30)
     endforeach()
