@@ -15,8 +15,18 @@ enum class OdModel : int
 {
     Ts8 = 0, // Ibanez TS808 / TS9 Tube Screamer
     Bb  = 1, // Xotic BB Preamp
-    Nam = 2
+    Nam = 2,
+    Klon, Timmy, MorningGlory, Ocd, Rat, Muff, FuzzFace, EpBoost
 };
+
+inline constexpr int lastOdModel = int(OdModel::EpBoost);
+inline constexpr const char* odNames[] = {
+    "TS8", "BB", "NAM", "Klon", "Timmy", "Morning Glory", "OCD", "RAT", "Big Muff", "Fuzz Face", "EP Booster"
+};
+static_assert(std::size(odNames)==lastOdModel+1);
+inline juce::StringArray odMenu() { return juce::StringArray(odNames,lastOdModel+1); }
+inline juce::String odName(int id) { return odNames[std::clamp(id,0,lastOdModel)]; }
+inline bool usesDriveEq(int model) { return model==int(OdModel::Bb) || model>=int(OdModel::Klon); }
 
 struct OdNamControls
 {

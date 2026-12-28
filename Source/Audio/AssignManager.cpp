@@ -56,15 +56,15 @@ static constexpr ParamMeta kParamTable[] = {
     { RigParamId::WahMix,         "WahMix",         "Wah",    "Wah Mix",          ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
 
     { RigParamId::DriveOrderSwap, "DriveOrderSwap", "Drives", "Drive Order Swap", ParamValueKind::Discrete,     0.0f,   1.0f,  "",    0 },
-    { RigParamId::Ts8Enabled,     "Ts8Enabled",     "Drives", "TS8 Bypass",       ParamValueKind::Bool,         0.0f,   1.0f,  "",    0 },
+    { RigParamId::Ts8Enabled,     "Ts8Enabled",     "Drives", "OD 2 Bypass",      ParamValueKind::Bool,         0.0f,   1.0f,  "",    0 },
     { RigParamId::Ts8Drive,       "Ts8Drive",       "Drives", "TS8 Drive",        ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
     { RigParamId::Ts8Tone,        "Ts8Tone",        "Drives", "TS8 Tone",         ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
     { RigParamId::Ts8Level,       "Ts8Level",       "Drives", "TS8 Level",        ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
-    { RigParamId::BbEnabled,      "BbEnabled",      "Drives", "BB Preamp Bypass", ParamValueKind::Bool,         0.0f,   1.0f,  "",    0 },
-    { RigParamId::BbGain,         "BbGain",         "Drives", "BB Gain",          ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
-    { RigParamId::BbVolume,       "BbVolume",       "Drives", "BB Volume",        ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
-    { RigParamId::BbBassDb,       "BbBassDb",       "Drives", "BB Bass",          ParamValueKind::Continuous, -15.0f,  15.0f,  " dB", 1 },
-    { RigParamId::BbTrebleDb,     "BbTrebleDb",     "Drives", "BB Treble",        ParamValueKind::Continuous, -15.0f,  15.0f,  " dB", 1 },
+    { RigParamId::BbEnabled,      "BbEnabled",      "Drives", "OD 1 Bypass",      ParamValueKind::Bool,         0.0f,   1.0f,  "",    0 },
+    { RigParamId::BbGain,         "BbGain",         "Drives", "OD 1 Gain",          ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
+    { RigParamId::BbVolume,       "BbVolume",       "Drives", "OD 1 Volume",        ParamValueKind::Continuous,   0.0f, 100.0f,  "%",   0 },
+    { RigParamId::BbBassDb,       "BbBassDb",       "Drives", "OD 1 Bass",          ParamValueKind::Continuous, -15.0f,  15.0f,  " dB", 1 },
+    { RigParamId::BbTrebleDb,     "BbTrebleDb",     "Drives", "OD 1 Treble",        ParamValueKind::Continuous, -15.0f,  15.0f,  " dB", 1 },
 
     { RigParamId::AmpEnabled,       "AmpEnabled",       "Amp",    "Amp Bypass",       ParamValueKind::Bool,         0.0f,   1.0f,  "",    0 },
     { RigParamId::AmpMode,          "AmpMode",          "Amp",    "Amp Mode",         ParamValueKind::Discrete,     0.0f,   4.0f,  "",    0 },
@@ -124,6 +124,14 @@ static constexpr ParamMeta kParamTable[] = {
 static_assert(std::size(kParamTable) == static_cast<size_t>(RigParamId::Hex1),
               "kParamTable must match RigParamId enum 1-to-1");
 
+static constexpr ParamMeta od2Params[] = {
+    {RigParamId::Od2Gain, "Od2Gain", "OD 2", "Gain", ParamValueKind::Continuous,0,100,"%",0},
+    {RigParamId::Od2Volume, "Od2Volume", "OD 2", "Volume", ParamValueKind::Continuous,0,100,"%",0},
+    {RigParamId::Od2BassDb, "Od2BassDb", "OD 2", "Bass", ParamValueKind::Continuous,-15,15," dB",1},
+    {RigParamId::Od2TrebleDb, "Od2TrebleDb", "OD 2", "Treble", ParamValueKind::Continuous,-15,15," dB",1}
+};
+static_assert(std::size(od2Params)==int(RigParamId::Count)-int(RigParamId::Od2Gain));
+
 inline const ParamMeta& getMeta(RigParamId id) noexcept
 {
     static constexpr ParamMeta hex[] = {
@@ -131,12 +139,13 @@ inline const ParamMeta& getMeta(RigParamId id) noexcept
         {RigParamId::Hex2, "", "HEX 2", "", ParamValueKind::Continuous,0,100,"%",1}
     };
     const int idx = std::clamp(static_cast<int>(id), 0, static_cast<int>(RigParamId::Count) - 1);
+    if (idx >= int(RigParamId::Od2Gain)) return od2Params[idx-int(RigParamId::Od2Gain)];
     if (idx >= int(RigParamId::Hex1)) return hex[idx >= int(RigParamId::Hex2)];
     return kParamTable[idx];
 }
 int hexIndex(RigParamId id) noexcept
 {
-    if (id < RigParamId::Hex1 || id >= RigParamId::Count) return -1;
+    if (id < RigParamId::Hex1 || id >= RigParamId::Od2Gain) return -1;
     return int(id) - int(id >= RigParamId::Hex2 ? RigParamId::Hex2 : RigParamId::Hex1);
 }
 } // namespace
@@ -461,6 +470,8 @@ RigParamId AssignManager::paramFromKey(const juce::String& key)
     for (const auto& m : kParamTable)
         if (key == m.key)
             return m.id;
+    for (const auto& m : od2Params)
+        if (key == m.key) return m.id;
     return RigParamId::SoloBoostDb;
 }
 
@@ -566,6 +577,10 @@ float AssignManager::readParamFromState(RigParamId id, const RigState& s) noexce
         case RigParamId::Ts8Level:       return s.ts8Level.load(std::memory_order_relaxed);
         case RigParamId::BbEnabled:      return s.bbEnabled.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
         case RigParamId::BbGain:         return s.bbGain.load(std::memory_order_relaxed);
+        case RigParamId::Od2Gain:        return s.od2BbGain.load(std::memory_order_relaxed);
+        case RigParamId::Od2Volume:      return s.od2BbVolume.load(std::memory_order_relaxed);
+        case RigParamId::Od2BassDb:      return toNorm(s.od2BbBassDb.load(std::memory_order_relaxed));
+        case RigParamId::Od2TrebleDb:    return toNorm(s.od2BbTrebleDb.load(std::memory_order_relaxed));
         case RigParamId::BbVolume:       return s.bbVolume.load(std::memory_order_relaxed);
         case RigParamId::BbBassDb:       return toNorm(s.bbBassDb.load(std::memory_order_relaxed));
         case RigParamId::BbTrebleDb:     return toNorm(s.bbTrebleDb.load(std::memory_order_relaxed));
@@ -680,6 +695,10 @@ void AssignManager::writeParamToState(RigParamId id, float v, RigState& s) noexc
         case RigParamId::Ts8Level:       s.ts8Level.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
         case RigParamId::BbEnabled:      s.bbEnabled.store(v >= 0.5f, std::memory_order_relaxed); break;
         case RigParamId::BbGain:         s.bbGain.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
+        case RigParamId::Od2Gain:        s.od2BbGain.store(std::clamp(v,0.f,1.f),std::memory_order_relaxed); break;
+        case RigParamId::Od2Volume:      s.od2BbVolume.store(std::clamp(v,0.f,1.f),std::memory_order_relaxed); break;
+        case RigParamId::Od2BassDb:      s.od2BbBassDb.store(fromNorm(v),std::memory_order_relaxed); break;
+        case RigParamId::Od2TrebleDb:    s.od2BbTrebleDb.store(fromNorm(v),std::memory_order_relaxed); break;
         case RigParamId::BbVolume:       s.bbVolume.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
         case RigParamId::BbBassDb:       s.bbBassDb.store(fromNorm(v), std::memory_order_relaxed); break;
         case RigParamId::BbTrebleDb:     s.bbTrebleDb.store(fromNorm(v), std::memory_order_relaxed); break;

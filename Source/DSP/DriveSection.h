@@ -19,7 +19,8 @@ namespace worship
  *     * BB  (Xotic BB Preamp): open 65 Hz sub-bass HPF, touch-sensitive dynamic soft-clipping,
  *       post-clipping Active Baxandall 2-Band EQ (+/- 15 dB Bass @ 110 Hz, Treble @ 2.8 kHz),
  *       and up to +22 dB Volume boost.
- * - Zero inter-pedal aliasing when OD 1 and OD 2 sit adjacent on the same rail (single OS pass).
+ * - Eight additional drive voices share the gain, volume and two-band EQ controls.
+ * - Adjacent native drives share one oversampling pass.
  * - Unused or bypassed OD slots sleep at 0% CPU with zero latency contribution.
  * - Strictly zero-allocation and lock-free inside process().
  */
@@ -106,6 +107,27 @@ private:
         float        bbDynEnv       { 0.0f };
         float        cachedBbBass   { -99.0f };
         float        cachedBbTreble { -99.0f };
+
+        // Per-slot state, running at the active oversampled rate.
+        OnePoleLpf split, interstage, contour, air;
+        BiquadFilter body;
+        struct AveragedClip
+        {
+            float previous = 0, root = 1;
+            float process(float v) noexcept
+            {
+                // First-order antiderivative antialiasing of v/sqrt(1+v^2).
+                // Rationalised difference quotient stays stable at v == previous.
+                const float next = std::sqrt(1.f+v*v);
+                const float result = (v+previous)/(next+root);
+                previous = v;
+                root = next;
+                return result;
+            }
+        } firstClip, secondClip;
+        float lastWet = 0, switchFrom = 0, switchMix = 0;
+        void configureVoice(OdModel model, double rate) noexcept;
+        float voice(OdModel model, float x, float gain, float attack, float release) noexcept;
 
         void init(double baseFs, int maxBlk);
         void reconfigureOs(double newOsFs) noexcept;

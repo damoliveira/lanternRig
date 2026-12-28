@@ -22,7 +22,7 @@ O Codex revisa os resultados, resolve conflitos, atualiza este índice, gera o P
 1. Central NAM/IR, entregue para validação com guitarra.
 2. Assign e MIDI já têm curvas, captura dos limites, Learn CC por regra e destinos HEX. Próxima etapa é oferecer atribuição direta nos knobs compatíveis e indicadores de vínculo. Manter as macros independentes para uma revisão futura.
 3. Setlist para apresentações.
-4. Novos drives.
+4. Oito novos drives implementados a pedido do usuário. Validar a resposta com guitarra.
 5. Novas modulações.
 6. Novos delays e reverbs.
 7. Otimização geral orientada por medições.
@@ -114,7 +114,8 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 
 ### 5 • Expansão de efeitos
 
-- [ ] OD 3 com slot independente e roteamento livre. Auditar limites da cadeia, máscaras, serialização, MIDI e Assign. Depois adicionar drives nas famílias Klon, Timmy, Morning Glory, OCD, RAT, Big Muff, Fuzz Face e EP Booster. Testar dinâmica, aliasing e ganho unitário.
+- [x] Oito modelos nativos adicionais em OD 1, OD 2 e instâncias extras, inclusive OD 3. Testes de ganho, resíduos espectrais, silêncio, bypass, empilhamento e persistência.
+- [ ] Avaliar com guitarra a dinâmica e o volume percebido. Os destinos individuais de MIDI, Assign e cenas das instâncias extras continuam pendentes.
 - [ ] Modulações em ordem crescente de complexidade sugerida: Auto Pan, Vibrato, Flanger, Dimension Chorus, Tri-Chorus, Uni-Vibe, Pattern Tremolo e Rotary com aceleração/desaceleração.
 - [ ] Delays: Dotted Worship como regulagem inicial, Filter, Lo-Fi, Swell, Dual Series e Ice com transposição. Dual Series deve ser uma variante do Dual se expuser duas figuras.
 - [ ] Reverbs: Dynamic Hall, Bloom, Nonlinear, Reverse, Magneto, Chorale, Convolution com IR de ambiente e Granular. Diferenciar por resposta ao impulso, densidade, envelope e cauda. Testar os dois slots.
@@ -140,6 +141,10 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 - [ ] Antigravity — após definição dos controles, revisar nomes, unidades, dicas e tamanhos do editor. Escrever guia com exemplos de ajustes e conferir a navegação.
 
 ## Diário de continuidade
+
+### Drives
+
+MODE mantém os IDs 0 a 2 e acrescenta os modelos 3 a 10. As regulagens usam os campos de EQ do BB do respectivo slot. OD 2 tem destinos de Assign e campos opcionais nas cenas para os novos modelos. A busca por nome cria o OD com o modelo selecionado. Repetir o teste em série e em split com as interfaces reais, incluindo limpeza pelo volume da guitarra. A atribuição nos knobs e a Setlist seguem pendentes.
 
 ### Assign e MIDI
 

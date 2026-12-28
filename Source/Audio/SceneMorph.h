@@ -133,6 +133,13 @@ public:
         move(s.bbVolume, a.bbVolume, b.bbVolume, last.bbVolume);
         move(s.bbBassDb, a.bbBassDb, b.bbBassDb, last.bbBassDb);
         move(s.bbTrebleDb, a.bbTrebleDb, b.bbTrebleDb, last.bbTrebleDb);
+        if (a.hasOd2Eq && b.hasOd2Eq)
+        {
+            move(s.od2BbGain,a.od2BbGain,b.od2BbGain,last.od2BbGain);
+            move(s.od2BbVolume,a.od2BbVolume,b.od2BbVolume,last.od2BbVolume);
+            move(s.od2BbBassDb,a.od2BbBassDb,b.od2BbBassDb,last.od2BbBassDb);
+            move(s.od2BbTrebleDb,a.od2BbTrebleDb,b.od2BbTrebleDb,last.od2BbTrebleDb);
+        }
         move(s.soloBoostDb, a.soloBoostDb, b.soloBoostDb, last.soloBoostDb);
         move(s.ampMode, a.ampMode, b.ampMode, last.ampMode);
         move(s.namInputDb, a.namInputDb, b.namInputDb, last.namInputDb);

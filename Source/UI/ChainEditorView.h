@@ -1028,7 +1028,14 @@ private:
 
     juce::String getDynamicLabelForNode(ChainNodeType node) const
     {
-        if (isExtra(node)) return cachedTopology.label(node);
+        if (isExtra(node))
+        {
+            auto label=cachedTopology.label(node);
+            const auto& slot=rigState.instances[extraIndex(node)];
+            if (cachedTopology.kind(node)==ChainNodeType::Bb && slot)
+                label+=": "+odName(slot->od1Model.load()).toUpperCase();
+            return label;
+        }
         auto modLabel = [](int modeInt) -> juce::String
         {
             switch (static_cast<ModMode>(std::clamp(modeInt, 0, 4)))
@@ -1050,8 +1057,7 @@ private:
 
         auto odLabel = [](int modelInt) -> juce::String
         {
-            if (modelInt == int(OdModel::Nam)) return "OD: NAM";
-            return (modelInt == static_cast<int>(OdModel::Ts8)) ? "OD: TS8" : "OD: BB";
+            return "OD: "+odName(modelInt).toUpperCase();
         };
 
         switch (node)
@@ -1151,7 +1157,7 @@ private:
                 outVals[3] = norm(rigState.od2BbTrebleDb.load(), -15.0f, 15.0f);
                 return 4;
             case ChainNodeType::Bb:
-                if (rigState.od1Model.load() == static_cast<int>(OdModel::Bb))
+                if (usesDriveEq(rigState.od1Model.load()))
                 {
                     outVals[0] = rigState.bbGain.load();
                     outVals[1] = rigState.bbVolume.load();
@@ -1578,6 +1584,8 @@ private:
         switch (n)
         {
             case ChainNodeType::Pog:    selectFx(fxSelection(), true); break;
+            case ChainNodeType::Bb:     rigState.bbEnabled=true; break;
+            case ChainNodeType::Ts8:    rigState.ts8Enabled=true; break;
             case ChainNodeType::Comp:   rigState.compEnabled.store(true, std::memory_order_relaxed); break;
             case ChainNodeType::AmpA:   rigState.ampEnabled.store(true, std::memory_order_relaxed); break;
             case ChainNodeType::CabA:   rigState.cabEnabled.store(true, std::memory_order_relaxed); break;
@@ -1601,6 +1609,7 @@ private:
             juce::String  category;
             juce::String  models;
             bool          enabled { true };
+            int           driveModel { -1 };
         };
 
         class SearchableBlockPicker final : public juce::Component,
@@ -1611,7 +1620,7 @@ private:
             SearchableBlockPicker(const PixelArtAssets& artAssets,
                                   int usedBlocks,
                                   std::vector<InsertEntry> allEntries,
-                                  std::function<void(ChainNodeType)> onSelectCb)
+                                  std::function<void(ChainNodeType,int)> onSelectCb)
                 : assets(artAssets), entries(std::move(allEntries)), onSelect(std::move(onSelectCb))
             {
                 const bool full = (usedBlocks >= 16);
@@ -1701,6 +1710,7 @@ private:
                 for (size_t i = 0; i < entries.size(); ++i)
                 {
                     const auto& e = entries[i];
+                    if (e.driveModel>=0 && q.isEmpty()) continue;
                     if (q.isEmpty()
                         || e.name.toLowerCase().contains(q)
                         || e.category.toLowerCase().contains(q)
@@ -1769,8 +1779,9 @@ private:
                     return;
                 auto cb = onSelect;
                 const auto chosen = e.type;
+                const int driveModel = e.driveModel;
                 closeParentCallOut();
-                if (cb) cb(chosen);
+                if (cb) cb(chosen,driveModel);
             }
 
             void closeParentCallOut()
@@ -1782,7 +1793,7 @@ private:
             const PixelArtAssets& assets;
             std::vector<InsertEntry> entries;
             std::vector<size_t>      filtered;
-            std::function<void(ChainNodeType)> onSelect;
+            std::function<void(ChainNodeType,int)> onSelect;
             juce::Label      headerLabel;
             juce::TextEditor searchBox;
             juce::ListBox    listBox;
@@ -1793,13 +1804,13 @@ private:
             using N = ChainNodeType;
             const bool chainFull = (cachedTopology.totalNodeCount() >= 16);
             auto canAdd = [&](N t) { return !chainFull && cachedTopology.available(t) != N::None; };
-            return {
+            std::vector<InsertEntry> result {
                 { N::Gate,      "Noise Gate",    "Dynamics",   "Gate, Threshold, Hold, Release, 80 Hz HPF", canAdd(N::Gate) },
                 { N::Comp,      "Compressor",    "Dynamics",   "Dyna OTA, Optical, 1176 FET, VCA Studio",   canAdd(N::Comp) },
                 { N::Swell,     "Auto Swell",    "Dynamics",   "Volume, Attack, Release, Sensitivity, Curve", canAdd(N::Swell) },
                 { N::Pog,       "FX (Pitch)",    "Pitch / FX", "POG, PolyOctave, Whammy, Octave",           canAdd(N::Pog) },
                 { N::Wah,       "Wah",           "Filter",     "Auto-Wah, Manual Wah, Cry, Vox, Funk",      canAdd(N::Wah) },
-                { N::Bb,        "Overdrive",     "Drive",      "BB Preamp, TS8, Tube Screamer, NAM Drive",  canAdd(N::Bb) },
+                { N::Bb,        "Overdrive",     "Drive",      "BB Preamp, TS8, Tube Screamer, NAM + 8", canAdd(N::Bb) },
                 { N::AmpA,      "Amp",           "Amp & Cab",  "NAM, AC30, Fender, Marshall, Fusion ODS",   canAdd(N::AmpA) },
                 { N::CabA,      "Cab IR",        "Amp & Cab",  "Cabinet, IR WAV, 2x12 Alnico, IR Align",    canAdd(N::CabA) },
                 { N::SoloBoost, "Solo Boost",    "Utility",    "Clean Boost, Level, Solo +dB",              canAdd(N::SoloBoost) },
@@ -1808,9 +1819,12 @@ private:
                 { N::Delay,     "Stereo Delay",  "Ambience",   "Dual Stereo, Digital, Analog BBD, Tape Echo, Multi-Head, Ping-Pong, Ducking, Reverse", canAdd(N::Delay) },
                 { N::Reverb,    "Stereo Reverb", "Ambience",   "Hall, Plate, Cloud, Shimmer, Room, Spring, Supernova, Codex, HEX", canAdd(N::Reverb) }
             };
+            for(int i=int(OdModel::Klon);i<=lastOdModel;++i)
+                result.push_back({N::Bb, odName(i), "Drive", "Overdrive / "+odName(i), canAdd(N::Bb), i});
+            return result;
         }
 
-        void showSearchableInsertPicker(juce::Rectangle<int> anchorInSelf, std::function<void(ChainNodeType)> onPick)
+        void showSearchableInsertPicker(juce::Rectangle<int> anchorInSelf, std::function<void(ChainNodeType,int)> onPick)
         {
             auto picker = std::make_unique<SearchableBlockPicker>(
                 assets, cachedTopology.totalNodeCount(), buildInsertCatalog(), std::move(onPick));
@@ -1822,10 +1836,29 @@ private:
             juce::CallOutBox::launchAsynchronously(std::move(picker), anchorInSelf, this);
         }
 
+    void initInsertedNode(ChainNodeType node, ChainNodeType type, int driveModel)
+    {
+        if (isExtra(node))
+        {
+            auto& slot = rigState.instances[extraIndex(node)];
+            slot = std::make_shared<RigState>();
+            slot->soloBoostDb = 2.5f;
+            slot->enableInstance(type,true);
+            rigState.blockTrimDb[int(node)] = 0.f;
+        }
+        else enableAddedNodeDefault(node);
+        if (type==ChainNodeType::Bb && driveModel>=0)
+        {
+            if (isExtra(node)) rigState.instances[extraIndex(node)]->od1Model=driveModel;
+            else if (node==ChainNodeType::Ts8) rigState.od2Model=driveModel;
+            else rigState.od1Model=driveModel;
+        }
+    }
+
     void showInsertMenuForSeries(int stageIdx)
     {
         juce::Component::SafePointer<ChainEditorView> safe(this);
-        showSearchableInsertPicker(addBlockBtn.getBounds(), [safe, stageIdx](ChainNodeType type)
+        showSearchableInsertPicker(addBlockBtn.getBounds(), [safe, stageIdx](ChainNodeType type, int driveModel)
         {
             if (safe == nullptr) return;
             auto topo = safe->cachedTopology;
@@ -1834,15 +1867,7 @@ private:
             if (isExtra(node)) topo.kinds[extraIndex(node)] = type;
             if (topo.insertSeriesAt(node, stageIdx))
             {
-                if (isExtra(node))
-                {
-                    auto& slot = safe->rigState.instances[extraIndex(node)];
-                    slot = std::make_shared<RigState>();
-                    slot->soloBoostDb = 2.5f;
-                    slot->enableInstance(type, true);
-                    safe->rigState.blockTrimDb[int(node)] = 0.f;
-                }
-                else safe->enableAddedNodeDefault(node);
+                safe->initInsertedNode(node,type,driveModel);
                 safe->selectedNode  = node;
                 safe->selectionKind = SelectionKind::Node;
                 safe->publishAndRefresh(topo);
@@ -1854,7 +1879,7 @@ private:
     {
         juce::Component::SafePointer<ChainEditorView> safe(this);
         const auto anchor = inspSplitBtn.isVisible() ? inspSplitBtn.getBounds() : addBlockBtn.getBounds();
-        showSearchableInsertPicker(anchor, [safe, stageIdx, onBottom](ChainNodeType type)
+        showSearchableInsertPicker(anchor, [safe, stageIdx, onBottom](ChainNodeType type, int driveModel)
         {
             if (safe == nullptr) return;
             auto topo = safe->cachedTopology;
@@ -1863,15 +1888,7 @@ private:
             if (isExtra(node)) topo.kinds[extraIndex(node)] = type;
             if (topo.splitStageWithParallel(stageIdx, node, onBottom))
             {
-                if (isExtra(node))
-                {
-                    auto& slot = safe->rigState.instances[extraIndex(node)];
-                    slot = std::make_shared<RigState>();
-                    slot->soloBoostDb = 2.5f;
-                    slot->enableInstance(type, true);
-                    safe->rigState.blockTrimDb[int(node)] = 0.f;
-                }
-                else safe->enableAddedNodeDefault(node);
+                safe->initInsertedNode(node,type,driveModel);
                 safe->selectedNode  = node;
                 safe->selectionKind = SelectionKind::Node;
                 safe->publishAndRefresh(topo);
@@ -1882,7 +1899,7 @@ private:
     void showInsertMenuForParallelLane(int stageIdx, bool bottomLane, int laneIdx)
     {
         juce::Component::SafePointer<ChainEditorView> safe(this);
-        showSearchableInsertPicker(addBlockBtn.getBounds(), [safe, stageIdx, bottomLane, laneIdx](ChainNodeType type)
+        showSearchableInsertPicker(addBlockBtn.getBounds(), [safe, stageIdx, bottomLane, laneIdx](ChainNodeType type, int driveModel)
         {
             if (safe == nullptr) return;
             auto topo = safe->cachedTopology;
@@ -1891,15 +1908,7 @@ private:
             if (isExtra(node)) topo.kinds[extraIndex(node)] = type;
             if (topo.insertIntoParallelLane(node, stageIdx, bottomLane, laneIdx))
             {
-                if (isExtra(node))
-                {
-                    auto& slot = safe->rigState.instances[extraIndex(node)];
-                    slot = std::make_shared<RigState>();
-                    slot->soloBoostDb = 2.5f;
-                    slot->enableInstance(type, true);
-                    safe->rigState.blockTrimDb[int(node)] = 0.f;
-                }
-                else safe->enableAddedNodeDefault(node);
+                safe->initInsertedNode(node,type,driveModel);
                 safe->selectedNode  = node;
                 safe->selectionKind = SelectionKind::Node;
                 safe->publishAndRefresh(topo);
@@ -2504,11 +2513,11 @@ private:
         else if (selectedNode == ChainNodeType::Bb || selectedNode == ChainNodeType::Ts8)
         {
             const bool isOd1 = (selectedNode == ChainNodeType::Bb);
-            const int m = std::clamp((isOd1 ? rigState.od1Model : rigState.od2Model).load(std::memory_order_relaxed), 0, 2);
+            const int m = (isOd1 ? rigState.od1Model : rigState.od2Model).load(std::memory_order_relaxed);
             inspCatLabel.setText("OD (OVERDRIVE)", juce::dontSendNotification);
             inspTitleLabel.setText(juce::String(isOd1 ? "OD 1: " : "OD 2: ")
                                    + (m == int(OdModel::Nam) ? "NAM | " + audioEngine.getOdNam(isOd1 ? 0 : 1).getNamStatusText()
-                                     : juce::String(m == int(OdModel::Ts8) ? "TS8 Tube Drive" : "BB Preamp")),
+                                     : odName(m)),
                                    juce::dontSendNotification);
             inspTitleLabel.setColour(juce::Label::textColourId, getPedalBodyColour(selectedNode));
         }
@@ -2873,7 +2882,7 @@ private:
             if (name=="Mode")
             {
                 if (type==N::AmpA) choices=juce::StringArray{"NAM","AC30","Fender","Marshall","Fusion"};
-                if (type==N::Bb) choices=juce::StringArray{"TS8","BB","NAM"};
+                if (type==N::Bb) choices=odMenu();
                 if (type==N::Wah) choices=juce::StringArray{"Auto","Manual"};
             }
             if (name=="Type") choices=juce::StringArray{"Dyna OTA","Optical","1176 FET","VCA"};
@@ -3080,9 +3089,9 @@ private:
             case ChainNodeType::Ts8:
             {
                 const bool isOd1 = (selectedNode == ChainNodeType::Bb);
-                const int activeModel = std::clamp((isOd1 ? rigState.od1Model : rigState.od2Model).load(), 0, 2);
+                const int activeModel = std::clamp((isOd1 ? rigState.od1Model : rigState.od2Model).load(), 0, lastOdModel);
 
-                addComboBox("MODE", { "TS8", "BB", "NAM" }, activeModel, [this, isOd1](int m)
+                addComboBox("MODE", odMenu(), activeModel, [this, isOd1](int m)
                 {
                     (isOd1 ? rigState.od1Model : rigState.od2Model).store(m);
                 });

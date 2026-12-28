@@ -5,6 +5,7 @@
 #include "Audio/BlockSettings.h"
 #include "Audio/ChainTransition.h"
 #include "DSP/DspUtils.h"
+#include "DSP/DriveSection.h"
 #include "DSP/LevelMatch.h"
 #include "DSP/ChainEq.h"
 #include "Audio/ExtraProcessor.h"
@@ -1107,7 +1108,7 @@ void transitions()
         AssignManager mgr;
         RigState rig;
         MidiControllerManager router;
-        for(int i=int(RigParamId::Hex1); i<int(RigParamId::Count); ++i)
+        for(int i=int(RigParamId::Hex1); i<int(RigParamId::Od2Gain); ++i)
         {
             auto id=RigParamId(i);
             check(AssignManager::paramFromKey(AssignManager::getParamKey(id))==id,"HEX target key");
@@ -2426,8 +2427,136 @@ void modulationLevels()
     }
 }
 
+void testDriveVoices()
+{
+    using N=ChainNodeType;
+    RigState s;
+    AssignManager assigns;
+    ChainTopology graph;
+    for (int i=0;i<3;++i)
+    {
+        const auto n=graph.available(N::Bb);
+        check(graph.insertSeriesAt(n,i),"Insert third OD");
+        if(isExtra(n)) graph.kinds[extraIndex(n)]=N::Bb;
+    }
+    s.instances[0]=std::make_shared<RigState>();
+    s.instances[0]->bbVolume=.43f;
+    for (int model=int(OdModel::Klon);model<=lastOdModel;++model)
+    {
+        s.od1Model=model;
+        s.bbGain=.66f;
+        s.instances[0]->od1Model=model;
+        check(blockSettings::apply(s,N::Ts8,blockSettings::capture(s,N::Bb))
+              && s.od2Model==model && s.od2BbGain==.66f,"Drive favorite across slots");
+        auto p=PresetManager::captureFromState("Drives",s,assigns,{}, {}, {}, &graph);
+        PresetData saved;
+        check(PresetManager::fromJsonVar(juce::JSON::parse(juce::JSON::toString(PresetManager::toJsonVar(p))),saved),
+              "Read drive preset");
+        s.od1Model=0; s.od2Model=1;
+        s.instances[0].reset();
+        PresetManager::applyToState(saved,s,assigns);
+        check(s.od1Model==model && s.od2Model==model && s.instances[0] && s.instances[0]->od1Model==model
+              && s.instances[0]->bbVolume==.43f,"Restore three drive slots");
+        SceneSnapshot scene;
+        check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(s,"Lead",CtrlColor::Gold).toJsonVar(),scene),
+              "Drive scene round trip");
+        AssignManager::writeParamToState(AssignManager::paramFromKey("Od2Gain"),.24f,s);
+        check(s.od2BbGain==.24f && s.bbGain==.66f,"Independent OD2 assign");
+        SceneSnapshot::applyToStateGapless(scene,s);
+        check(s.od2BbGain==.66f,"Recall OD2 gain");
+    }
+    for(int rate:{44100,48000,96000})
+    for(int quality:{0,1})
+    {
+        DriveSection drive;
+        drive.prepare(rate,257);
+        s.audioQualityMode=quality;
+        s.autoProtectTripped=false;
+        s.bbGain=.5f; s.bbVolume=.5f; s.bbBassDb=0; s.bbTrebleDb=0;
+        float buf[257];
+        for(int model=int(OdModel::Klon);model<=lastOdModel;++model)
+        {
+            s.bbEnabled=true;
+            s.od1Model=model;
+            double dry=0,wet=0;
+            for(int pos=0;pos<rate/5;)
+            {
+                const int n=std::min(pos%2 ? 127 : 257,rate/5-pos);
+                for(int i=0;i<n;++i)
+                {
+                    buf[i]=.125f*std::sin(float(2*juce::MathConstants<double>::pi*330*(pos+i)/rate));
+                    if(pos+i>=rate/10) dry+=buf[i]*buf[i];
+                }
+                drive.processSingleBb(buf,n,s);
+                for(int i=0;i<n;++i)
+                {
+                    check(std::isfinite(buf[i]) && std::abs(buf[i])<1.f,"Drive overload");
+                    if(pos+i>=rate/10) wet+=buf[i]*buf[i];
+                }
+                pos+=n;
+            }
+            const double db=10*std::log10(wet/dry);
+            if(rate==48000 && quality==0) std::cout<<odNames[model]<<" RMS delta "<<db<<" dB\n";
+            check(std::abs(db)<1.0,"Drive reference level at 330 Hz");
+            if(rate==48000)
+            {
+                // Coherent tone. Exclude DC and the harmonics below Nyquist.
+                constexpr int size=1024, bin=137;
+                constexpr double step=juce::MathConstants<double>::twoPi*bin/size;
+                double energy=0,dc=0,cosine[4]{},sine[4]{};
+                s.bbGain=1.f;
+                for(int pos=0;pos<12*size;pos+=256)
+                {
+                    for(int j=0;j<256;++j) buf[j]=float(.25*std::sin(step*(pos+j)));
+                    drive.processSingleBb(buf,256,s);
+                    if(pos<11*size) continue;
+                    for(int j=0;j<256;++j)
+                    {
+                        double y=buf[j];
+                        energy+=y*y;
+                        dc+=y;
+                        for(int k=1;k<=3;++k)
+                        {
+                            cosine[k]+=y*std::cos(k*step*(pos+j));
+                            sine[k]+=y*std::sin(k*step*(pos+j));
+                        }
+                    }
+                }
+                double residual=energy-dc*dc/size;
+                for(int k=1;k<=3;++k) residual-=2*(cosine[k]*cosine[k]+sine[k]*sine[k])/size;
+                double ratio=10*std::log10(std::max(1.e-13,residual/energy));
+                std::cout<<odNames[model]<<" quality "<<quality<<" residual "<<ratio<<" dB\n";
+                check(energy>.0001 && ratio<-30,"Drive high frequency residual");
+                s.bbGain=.5f;
+            }
+            for(int block=0;block<rate/1000;++block)
+            {
+                std::fill_n(buf,257,0.f);
+                drive.processSingleBb(buf,257,s);
+            }
+            check(BlockProfiler::magnitude(buf,nullptr,257)<.0001f,"Drive silence");
+        }
+        s.ts8Enabled=true;
+        s.od1Model=int(OdModel::Klon); s.od2Model=int(OdModel::Muff);
+        for(int i=0;i<30;++i)
+        {
+            for(int j=0;j<257;++j) buf[j]=.2f*std::sin(float(i*257+j)*.045f);
+            drive.processStackedPair(buf,257,s,i<15);
+            for(float v:buf) check(std::isfinite(v) && std::abs(v)<2,"Drive stack");
+        }
+        s.bbEnabled=false; s.ts8Enabled=false;
+        for(int i=0;i<10;++i)
+        {
+            std::fill_n(buf,257,.123f);
+            drive.processStackedPair(buf,257,s,true);
+        }
+        check(!drive.isCurrentlyActive() && buf[0]==.123f && buf[256]==.123f,"Drive bypass");
+    }
+}
+
 void testDsp()
 {
+    testDriveVoices();
     {
         using N = ChainNodeType;
         RigState global;

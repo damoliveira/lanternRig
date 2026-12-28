@@ -3395,8 +3395,8 @@ void MainComponent::syncOdCards()
                             &ts8DriveLabel,&ts8ToneLabel,&ts8LevelLabel };
     for (auto* c : bb) c->setVisible(!chainEditorMode && first == int(OdModel::Bb));
     for (auto* c : ts) c->setVisible(!chainEditorMode && second == int(OdModel::Ts8));
-    odEdit[0].setButtonText(first == int(OdModel::Nam) ? "EDIT NAM" : "EDIT TS8");
-    odEdit[1].setButtonText(second == int(OdModel::Nam) ? "EDIT NAM" : "EDIT BB");
+    odEdit[0].setButtonText("EDIT " + odName(first));
+    odEdit[1].setButtonText("EDIT " + odName(second));
     odEdit[0].setVisible(!chainEditorMode && first != int(OdModel::Bb));
     odEdit[1].setVisible(!chainEditorMode && second != int(OdModel::Ts8));
 }
@@ -5488,8 +5488,8 @@ void MainComponent::resized()
     placeKnob(bk2.removeFromLeft(bk2.getWidth() / 2), bbBassLabel, bbBassSlider);
     placeKnob(bk2, bbTrebleLabel, bbTrebleSlider);
 
-    odEdit[0].setBounds(bbCardBounds.withSizeKeepingCentre(100,34));
-    odEdit[1].setBounds(ts8CardBounds.withSizeKeepingCentre(100,34));
+    odEdit[0].setBounds(bbCardBounds.withSizeKeepingCentre(std::min(170,bbCardBounds.getWidth()-8),34));
+    odEdit[1].setBounds(ts8CardBounds.withSizeKeepingCentre(std::min(170,ts8CardBounds.getWidth()-8),34));
 
     // 4. Amp A controls
     auto ampArea = ampCardBounds.reduced(8, 8);

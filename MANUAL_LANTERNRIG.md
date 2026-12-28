@@ -71,8 +71,8 @@ Manual Wah acompanha a posição do controle. Auto-Wah responde à intensidade d
 ## Drives e amplificadores
 Separe a quantidade de saturação do volume percebido. Aumentar o sinal antes do amp e elevar o volume depois dele têm efeitos diferentes.
 
-### OD • BB, TS8 e NAM
-Use BB para regular ganho, graves e agudos. Experimente TS8 com pouco drive e mais saída para empurrar o amplificador. Em NAM, carregue uma captura de pedal e confira INPUT, OUTPUT e POST EQ antes de avaliar o som.
+### OD • Escolha o drive
+Em Overdrive → MODE, experimente Klon, Timmy ou Morning Glory para bases. Para mais saturação, teste OCD, RAT, Big Muff ou Fuzz Face. Use EP Booster para empurrar o amp. BB, TS8 e NAM seguem disponíveis. Em NAM, carregue a captura de pedal.
 
 ### Amp • AC30, Fender, Marshall e Fusion
 Comece com o equalizador centralizado. Compare AC30 e Fender no limite do som limpo. Passe para Marshall ou Fusion ao procurar mais saturação. Ajuste Gain com a força da mão direita e iguale o volume de saída antes de escolher.

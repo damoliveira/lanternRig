@@ -130,6 +130,8 @@ public:
                 break;
             case N::Wah: wah->process(l,di,n,s); break;
             case N::Bb:
+                s.audioQualityMode=global.audioQualityMode.load(std::memory_order_relaxed);
+                s.autoProtectTripped=global.autoProtectTripped.load(std::memory_order_relaxed);
                 if (s.od1Model==int(OdModel::Nam)) amp->processOd(l,n,s,0,s.bbEnabled.load());
                 else drive->processSingleBb(l,n,s);
                 break;

@@ -170,7 +170,9 @@ enum class RigParamId : int
     PogDetune,
     Hex1,
     Hex2 = Hex1 + int(HexSettings::Count),
-    Count = Hex2 + int(HexSettings::Count)
+    Od2Gain = Hex2 + int(HexSettings::Count),
+    Od2Volume, Od2BassDb, Od2TrebleDb,
+    Count
 };
 
 struct CtrlMacroConfig

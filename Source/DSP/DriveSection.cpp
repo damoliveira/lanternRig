@@ -56,7 +56,7 @@ inline int getSlotModel(int slotIdx, const RigState& state) noexcept
     const int raw = (slotIdx == DriveSection::kOdSlot1)
         ? state.od1Model.load(std::memory_order_relaxed)
         : state.od2Model.load(std::memory_order_relaxed);
-    return std::clamp(raw, 0, 1);
+    return std::clamp(raw, 0, lastOdModel);
 }
 } // namespace
 
@@ -82,6 +82,7 @@ void DriveSection::OdSlotDsp::init(double baseFs, int maxBlk)
 
 void DriveSection::OdSlotDsp::reconfigureOs(double newOsFs) noexcept
 {
+    if (lastModel >= int(OdModel::Klon)) configureVoice(OdModel(lastModel), newOsFs);
     bypass.prepare(newOsFs, 0.008);
 
     ts8LowTight.setHighPass(newOsFs, 110.0, 0.7071);
@@ -105,6 +106,7 @@ void DriveSection::OdSlotDsp::resetFilters() noexcept
     os2x.reset();
     runningNow = false;
     lastModel  = -1;
+    lastWet = switchFrom = switchMix = 0;
 
     ts8LowTight.reset();
     ts8PreHpf.reset();
@@ -120,6 +122,104 @@ void DriveSection::OdSlotDsp::resetFilters() noexcept
     bbActiveTreble.reset();
     bbSmoothAir.reset();
     bbDynEnv = 0.0f;
+}
+
+void DriveSection::OdSlotDsp::configureVoice(OdModel model, double rate) noexcept
+{
+    struct Colour { float splitHz, stageHz, contourHz, airHz, midHz, q, db; };
+    static constexpr Colour profiles[] {
+        {360, 6000, 1800, 8600, 950, .76f,  2.7f}, // Klon
+        {210, 7500, 3200, 9800, 580, .65f,  -.6f}, // Timmy
+        {180, 4600, 2500, 7200, 1450,.78f,  1.6f}, // Morning Glory
+        {260, 5800, 1800, 6500, 520, .79f,  1.4f}, // OCD
+        {640, 4400, 2700, 5200, 1250,.88f,  3.0f}, // RAT
+        {125, 3100, 1300, 5100, 860, .70f, -6.5f}, // Big Muff
+        {100, 4100, 1900, 6000, 460, .80f,  2.2f}, // Fuzz Face
+        {175, 8800, 3400,12000, 290, .67f,  1.6f}  // EP Booster
+    };
+    static_assert(std::size(profiles)==lastOdModel-int(OdModel::Klon)+1);
+    const auto& c=profiles[int(model)-int(OdModel::Klon)];
+    split.setCutoff(rate,c.splitHz);
+    interstage.setCutoff(rate,c.stageHz);
+    contour.setCutoff(rate,c.contourHz);
+    air.setCutoff(rate,c.airHz);
+    body.setPeak(rate,c.midHz,c.q,c.db);
+    split.reset();
+    interstage.reset();
+    contour.reset();
+    air.reset();
+    body.reset();
+    firstClip={};
+    secondClip={};
+}
+
+float DriveSection::OdSlotDsp::voice(OdModel model, float x, float gain, float attack, float release) noexcept
+{
+    const float low=split.processSample(x);
+    const float high=x-low;
+    const float d=gain*gain;
+    switch (model)
+    {
+        case OdModel::Klon:
+        {
+            // Parallel full-range path and a gain-dependent mid-forward branch.
+            const float band=interstage.processSample(high+.21f*low);
+            const float wet=.16f*fastTanh(band*(5.f+28.f*gain));
+            return (x*(.97f-.73f*gain) + wet*(.19f+.82f*gain))/(1.f+.94f*gain);
+        }
+        case OdModel::Timmy:
+        {
+            const float tight=x-.56f*gain*low;
+            const float pre=1.f+11.f*d;
+            const float clipped=bbDynamicClip(pre*tight,.015f);
+            return interstage.processSample(clipped)*((1.f+.72f*d)/pre);
+        }
+        case OdModel::MorningGlory:
+        {
+            const float pre=1.2f+9.f*gain;
+            const float first=bbDynamicClip((x-.28f*low)*pre,.095f);
+            const float second=fastTanh(1.55f*interstage.processSample(first));
+            return .20f*x+second*((.39f+.60f*gain)/pre);
+        }
+        case OdModel::Ocd:
+        {
+            const float stage=interstage.processSample((x-.32f*low)*(1.6f+23.f*d));
+            const float knee=stage>0 ? .84f : 1.12f;
+            const float u=stage/knee;
+            const float u2=u*u;
+            return knee*u/std::sqrt(std::sqrt(1.f+u2*u2)) * (.118f+.48f/(1.f+28.f*gain));
+        }
+        case OdModel::Rat:
+        {
+            const float stage=interstage.processSample((high+.22f*low)*(3.5f+105.f*d));
+            const float clipped=firstClip.process(1.9f*stage);
+            return contour.processSample(clipped)*(.0924f+.07f/(1.f+16.f*gain));
+        }
+        case OdModel::Muff:
+        {
+            const float first=firstClip.process((x-.15f*low)*(2.f+35.f*d));
+            const float second=secondClip.process(interstage.processSample(first)*(1.8f+4.f*gain));
+            const float bass=contour.processSample(second);
+            return .1335f*(bass+.71f*(second-bass));
+        }
+        case OdModel::FuzzFace:
+        {
+            // Envelope-dependent bias and gain allow softer picking to clean up.
+            const float a=std::abs(x);
+            bbDynEnv=a+(a>bbDynEnv ? attack : release)*(bbDynEnv-a);
+            const float sag=std::min(1.f,bbDynEnv*5.f);
+            const float front=bbDynamicClip((x-.2f*low)*(1.5f+23.f*d),-.13f*sag);
+            const float v=interstage.processSample(front)*(1.f+gain*(1.f+4.f*sag));
+            return (.083f+.25f/(1.f+80.f*gain))*fastTanh(v*(v>0 ? 1.3f : .82f));
+        }
+        case OdModel::EpBoost:
+        {
+            const float thick=x+.2f*low;
+            const float pre=1.f+2.5f*gain;
+            return bbDynamicClip(thick*pre,.11f)*(.83f/pre);
+        }
+        default: return x;
+    }
 }
 
 void DriveSection::OdSlotDsp::updateTs8FiltersIfNeeded(double activeOsFs, float smoothTone) noexcept
@@ -216,6 +316,12 @@ void DriveSection::processSlotOversampled(OdSlotDsp& slot, int slotIdx, float* o
     const int model = getSlotModel(slotIdx, state);
     if (model != slot.lastModel)
     {
+        if (slot.lastModel>=0 && (model>=int(OdModel::Klon) || slot.lastModel>=int(OdModel::Klon)))
+        {
+            slot.switchFrom=slot.lastWet;
+            slot.switchMix=1.f;
+        }
+        if (model>=int(OdModel::Klon)) slot.configureVoice(OdModel(model),osFs);
         slot.lastModel = model;
         slot.ts8LowTight.reset();
         slot.ts8PreHpf.reset();
@@ -327,43 +433,72 @@ void DriveSection::processSlotOversampled(OdSlotDsp& slot, int slotIdx, float* o
 
         slot.updateBbFiltersIfNeeded(osFs, bassVal, trebVal);
 
-        // Authentic Xotic BB Preamp gain staging:
-        // - GAIN = 0%: transparent clean boost; GAIN = 50%: warm stage 1-2 breakup (cleans up on guitar vol);
-        // - Gain-compensated clipper trim so VOL = 50% stays true unity (0 dB) across the entire Gain sweep,
-        //   and VOL = 100% provides a clean, musical +12 dB boost without overloading the next stage.
-        const float preStart  = 1.0f + std::pow(gainStart, 1.85f) * 16.0f;
-        const float preEnd    = 1.0f + std::pow(gainEnd,   1.85f) * 16.0f;
-        const float trimStart = 1.0f / (1.0f + 1.35f * std::pow(gainStart, 1.15f));
-        const float trimEnd   = 1.0f / (1.0f + 1.35f * std::pow(gainEnd,   1.15f));
-        const float outStart  = mapPedalLevelToLinear(volStart, 12.0f);
-        const float outEnd    = mapPedalLevelToLinear(volEnd,   12.0f);
-
-        for (int i = 0; i < osSamples; ++i)
+        if (model>=int(OdModel::Klon))
         {
-            const float t       = static_cast<float>(i) * invN;
-            const float gain    = gainStart + t * (gainEnd - gainStart);
-            const float preGain = preStart  + t * (preEnd  - preStart);
-            const float trimG   = trimStart + t * (trimEnd - trimStart);
-            const float outGain = outStart  + t * (outEnd  - outStart);
-
-            float x = slot.bbInputHpf.processSample(os[i]);
-
-            const float absX = std::abs(x);
-            const float ec   = (absX > slot.bbDynEnv) ? bbEnvAtkCoeff : bbEnvRelCoeff;
-            slot.bbDynEnv = absX + ec * (slot.bbDynEnv - absX);
-            const float dynComp = 1.0f / (1.0f + 0.18f * gain * slot.bbDynEnv);
-            const float dynBias = 0.020f + std::min(slot.bbDynEnv * 0.06f, 0.05f);
-
-            x = bbDynamicClip(x * preGain * dynComp, dynBias) * trimG;
-            x = slot.bbPostDc.processSample(x);
-            x = slot.bbActiveBass.processSample(x);
-            x = slot.bbActiveTreble.processSample(x);
-            x = slot.bbSmoothAir.processSample(x);
-
-            os[i] = x * outGain;
+            const float start=mapPedalLevelToLinear(volStart,12.f);
+            const float end=mapPedalLevelToLinear(volEnd,12.f);
+            for (int i=0;i<osSamples;++i)
+            {
+                const float t=float(i)*invN;
+                const float x=slot.bbInputHpf.processSample(os[i]);
+                float y=slot.voice(OdModel(model),x,gainStart+t*(gainEnd-gainStart),bbEnvAtkCoeff,bbEnvRelCoeff);
+                y=slot.body.processSample(slot.bbPostDc.processSample(y));
+                y=slot.bbActiveTreble.processSample(slot.bbActiveBass.processSample(y));
+                os[i]=slot.air.processSample(y)*(start+t*(end-start));
+            }
+            slot.bbDynEnv=flushDenormal(slot.bbDynEnv);
         }
-        slot.bbDynEnv = flushDenormal(slot.bbDynEnv);
+        else
+        {
+            // Authentic Xotic BB Preamp gain staging:
+            // - GAIN = 0%: transparent clean boost; GAIN = 50%: warm stage 1-2 breakup (cleans up on guitar vol);
+            // - Gain-compensated clipper trim so VOL = 50% stays true unity (0 dB) across the entire Gain sweep,
+            //   and VOL = 100% provides a clean, musical +12 dB boost without overloading the next stage.
+            const float preStart  = 1.0f + std::pow(gainStart, 1.85f) * 16.0f;
+            const float preEnd    = 1.0f + std::pow(gainEnd,   1.85f) * 16.0f;
+            const float trimStart = 1.0f / (1.0f + 1.35f * std::pow(gainStart, 1.15f));
+            const float trimEnd   = 1.0f / (1.0f + 1.35f * std::pow(gainEnd,   1.15f));
+            const float outStart  = mapPedalLevelToLinear(volStart, 12.0f);
+            const float outEnd    = mapPedalLevelToLinear(volEnd,   12.0f);
+
+            for (int i = 0; i < osSamples; ++i)
+            {
+                const float t       = static_cast<float>(i) * invN;
+                const float gain    = gainStart + t * (gainEnd - gainStart);
+                const float preGain = preStart  + t * (preEnd  - preStart);
+                const float trimG   = trimStart + t * (trimEnd - trimStart);
+                const float outGain = outStart  + t * (outEnd  - outStart);
+
+                float x = slot.bbInputHpf.processSample(os[i]);
+
+                const float absX = std::abs(x);
+                const float ec   = (absX > slot.bbDynEnv) ? bbEnvAtkCoeff : bbEnvRelCoeff;
+                slot.bbDynEnv = absX + ec * (slot.bbDynEnv - absX);
+                const float dynComp = 1.0f / (1.0f + 0.18f * gain * slot.bbDynEnv);
+                const float dynBias = 0.020f + std::min(slot.bbDynEnv * 0.06f, 0.05f);
+
+                x = bbDynamicClip(x * preGain * dynComp, dynBias) * trimG;
+                x = slot.bbPostDc.processSample(x);
+                x = slot.bbActiveBass.processSample(x);
+                x = slot.bbActiveTreble.processSample(x);
+                x = slot.bbSmoothAir.processSample(x);
+
+                os[i] = x * outGain;
+            }
+            slot.bbDynEnv = flushDenormal(slot.bbDynEnv);
+        }
     }
+
+    if (slot.switchMix>0.f)
+    {
+        const float step=float(1./(.004*osFs));
+        for (int i=0;i<osSamples && slot.switchMix>0.f;++i)
+        {
+            os[i]+=slot.switchMix*(slot.switchFrom-os[i]);
+            slot.switchMix=std::max(0.f,slot.switchMix-step);
+        }
+    }
+    if (osSamples>0) slot.lastWet=os[osSamples-1];
 
     if (needMix)
     {

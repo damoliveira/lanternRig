@@ -157,6 +157,11 @@ SceneSnapshot SceneSnapshot::captureFromState(const RigState& s, const juce::Str
     sc.bbVolume           = s.bbVolume.load(std::memory_order_relaxed);
     sc.bbBassDb           = s.bbBassDb.load(std::memory_order_relaxed);
     sc.bbTrebleDb         = s.bbTrebleDb.load(std::memory_order_relaxed);
+    sc.hasOd2Eq = s.od2Model.load()>=int(OdModel::Klon);
+    sc.od2BbGain = s.od2BbGain.load();
+    sc.od2BbVolume = s.od2BbVolume.load();
+    sc.od2BbBassDb = s.od2BbBassDb.load();
+    sc.od2BbTrebleDb = s.od2BbTrebleDb.load();
     sc.soloBoostDb        = s.soloBoostDb.load(std::memory_order_relaxed);
 
     sc.ampMode            = s.ampMode.load(std::memory_order_relaxed);
@@ -308,6 +313,13 @@ void SceneSnapshot::applyToStateGapless(const SceneSnapshot& sc, RigState& s) no
     s.bbVolume.store(sc.bbVolume, std::memory_order_relaxed);
     s.bbBassDb.store(sc.bbBassDb, std::memory_order_relaxed);
     s.bbTrebleDb.store(sc.bbTrebleDb, std::memory_order_relaxed);
+    if (sc.hasOd2Eq && s.od2Model.load()>=int(OdModel::Klon))
+    {
+        s.od2BbGain=sc.od2BbGain;
+        s.od2BbVolume=sc.od2BbVolume;
+        s.od2BbBassDb=sc.od2BbBassDb;
+        s.od2BbTrebleDb=sc.od2BbTrebleDb;
+    }
     s.soloBoostDb.store(sc.soloBoostDb, std::memory_order_relaxed);
 
     s.ampMode.store(sc.ampMode, std::memory_order_relaxed);
@@ -458,6 +470,13 @@ juce::var SceneSnapshot::toJsonVar() const
     o->setProperty("bbVolume", bbVolume);
     o->setProperty("bbBassDb", bbBassDb);
     o->setProperty("bbTrebleDb", bbTrebleDb);
+    if (hasOd2Eq)
+    {
+        o->setProperty("od2BbGain",od2BbGain);
+        o->setProperty("od2BbVolume",od2BbVolume);
+        o->setProperty("od2BbBassDb",od2BbBassDb);
+        o->setProperty("od2BbTrebleDb",od2BbTrebleDb);
+    }
     o->setProperty("soloBoostDb", soloBoostDb);
 
     o->setProperty("ampMode", ampMode);
@@ -617,6 +636,11 @@ bool SceneSnapshot::fromJsonVar(const juce::var& v, SceneSnapshot& out)
     out.bbVolume           = gF("bbVolume", 0.58f);
     out.bbBassDb           = gF("bbBassDb", 1.5f);
     out.bbTrebleDb         = gF("bbTrebleDb", 2.0f);
+    out.hasOd2Eq = o->hasProperty("od2BbGain");
+    out.od2BbGain = std::clamp(gF("od2BbGain",.5f),0.f,1.f);
+    out.od2BbVolume = std::clamp(gF("od2BbVolume",.55f),0.f,1.f);
+    out.od2BbBassDb = std::clamp(gF("od2BbBassDb",.5f),-15.f,15.f);
+    out.od2BbTrebleDb = std::clamp(gF("od2BbTrebleDb",1.5f),-15.f,15.f);
     out.soloBoostDb        = gF("soloBoostDb", 0.0f);
 
     out.ampMode            = gI("ampMode", static_cast<int>(AmpMode::AC30));
@@ -747,6 +771,9 @@ void PresetData::ensureDefaultScenesPopulated()
         sc.wahMode = wahMode; sc.wahPosition = wahPosition; sc.wahMix = wahMix;
         sc.ts8Drive = ts8Drive; sc.ts8Tone = ts8Tone; sc.ts8Level = ts8Level;
         sc.bbGain = bbGain; sc.bbVolume = bbVolume; sc.bbBassDb = bbBassDb; sc.bbTrebleDb = bbTrebleDb;
+        sc.hasOd2Eq = od2Model>=int(OdModel::Klon);
+        sc.od2BbGain=od2BbGain; sc.od2BbVolume=od2BbVolume;
+        sc.od2BbBassDb=od2BbBassDb; sc.od2BbTrebleDb=od2BbTrebleDb;
         sc.soloBoostDb = soloBoostDb;
         sc.ampMode = ampMode; sc.namInputDb = namInputDb; sc.namOutputDb = namOutputDb;
         sc.ampGain = ampGain; sc.ampBass = ampBass; sc.ampMid = ampMid; sc.ampTreble = ampTreble;
@@ -2389,7 +2416,7 @@ void PresetManager::applyToState(const PresetData& p,
         if (type == ChainNodeType::Eq)
             slot.chainEq.store(ChainEqSettings::decode(data.getProperty("eq",{})));
         slot.fxMode = std::clamp(int(data.getProperty("FxModel",0)),0,2);
-        const int model = std::clamp(int(data.getProperty("Mode",0)),0,7);
+        const int model = std::clamp(int(data.getProperty("Mode",0)),0,type==ChainNodeType::Bb ? lastOdModel : 7);
         blockSettings::fields(slot,type,[&](const char* key, auto& value, double lo, double hi)
         {
             const auto v = data.getProperty(key,juce::var());
@@ -2459,8 +2486,8 @@ void PresetManager::applyToState(const PresetData& p,
         s.odNam[i].eq = p.odNam[i].eq;
         s.odNam[i].path = p.odNam[i].path.toStdString();
     }
-    s.od1Model.store(std::clamp(p.od1Model, 0, 2), std::memory_order_relaxed);
-    s.od2Model.store(std::clamp(p.od2Model, 0, 2), std::memory_order_relaxed);
+    s.od1Model.store(std::clamp(p.od1Model, 0, lastOdModel), std::memory_order_relaxed);
+    s.od2Model.store(std::clamp(p.od2Model, 0, lastOdModel), std::memory_order_relaxed);
     s.ts8Enabled.store(p.ts8Enabled, std::memory_order_relaxed);
     s.ts8Drive.store(p.ts8Drive, std::memory_order_relaxed);
     s.ts8Tone.store(p.ts8Tone, std::memory_order_relaxed);
@@ -2996,8 +3023,8 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
         out.odNam[i].eq = getB((key + "Eq").toRawUTF8(), true);
         out.odNam[i].path = getS((key + "Path").toRawUTF8());
     }
-    out.od1Model          = std::clamp(getI("od1Model", static_cast<int>(OdModel::Bb)), 0, 2);
-    out.od2Model          = std::clamp(getI("od2Model", static_cast<int>(OdModel::Ts8)), 0, 2);
+    out.od1Model          = std::clamp(getI("od1Model", static_cast<int>(OdModel::Bb)), 0, lastOdModel);
+    out.od2Model          = std::clamp(getI("od2Model", static_cast<int>(OdModel::Ts8)), 0, lastOdModel);
     out.ts8Enabled        = getB("ts8Enabled", false);
     out.ts8Drive          = getF("ts8Drive", 0.00f);
     out.ts8Tone           = getF("ts8Tone", 0.50f);

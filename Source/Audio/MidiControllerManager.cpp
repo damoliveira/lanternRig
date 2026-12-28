@@ -780,7 +780,9 @@ void MidiControllerManager::applyContinuousTarget(MidiTarget target, float norm0
         case MidiTarget::PogUp1:        state.pogOctUp.store(n, std::memory_order_relaxed); break;
         case MidiTarget::PogUp2:        state.pogOct2Up.store(n, std::memory_order_relaxed); break;
         case MidiTarget::PogAttack:     state.pogAttackMs.store(n * 800.0f, std::memory_order_relaxed); break;
-        case MidiTarget::Ts8Drive:      state.ts8Drive.store(n, std::memory_order_relaxed); break;
+        case MidiTarget::Ts8Drive:
+            (state.od2Model.load()>=int(OdModel::Klon) ? state.od2BbGain : state.ts8Drive).store(n,std::memory_order_relaxed);
+            break;
         case MidiTarget::BbGain:        state.bbGain.store(n, std::memory_order_relaxed); break;
         case MidiTarget::AmpGain:       state.ampGain.store(n, std::memory_order_relaxed); break;
         case MidiTarget::AmpBGain:      state.ampBGain.store(n, std::memory_order_relaxed); break;
@@ -998,8 +1000,8 @@ juce::String MidiControllerManager::getTargetDisplayName(MidiTarget target)
     {
         case MidiTarget::PogBypass:             return "POG Bypass";
         case MidiTarget::WhammyBypass:          return "Whammy Bypass";
-        case MidiTarget::Ts8Bypass:             return "TS8 Bypass";
-        case MidiTarget::BbBypass:              return "BB Preamp Bypass";
+        case MidiTarget::Ts8Bypass:             return "OD 2 Bypass";
+        case MidiTarget::BbBypass:              return "OD 1 Bypass";
         case MidiTarget::DriveSwap:             return "Drive Order Swap";
         case MidiTarget::AmpBypass:             return "Amp A Bypass";
         case MidiTarget::AmpBBypass:            return "Amp B Bypass";
@@ -1050,8 +1052,8 @@ juce::String MidiControllerManager::getTargetDisplayName(MidiTarget target)
         case MidiTarget::PogUp1:                return "POG +1 Oct";
         case MidiTarget::PogUp2:                return "POG +2 Oct";
         case MidiTarget::PogAttack:             return "POG Swell Attack";
-        case MidiTarget::Ts8Drive:              return "TS8 Drive";
-        case MidiTarget::BbGain:                return "BB Preamp Gain";
+        case MidiTarget::Ts8Drive:              return "OD 2 Drive";
+        case MidiTarget::BbGain:                return "OD 1 Gain";
         case MidiTarget::AmpGain:               return "Amp A Gain";
         case MidiTarget::AmpBGain:              return "Amp B Gain";
         case MidiTarget::MergeBalance:          return "Merge Balance A/B";

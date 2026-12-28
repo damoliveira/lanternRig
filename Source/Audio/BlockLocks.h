@@ -100,15 +100,16 @@ class BlockLocks
                 dst.ts8Drive = src.ts8Drive;
                 dst.ts8Tone = src.ts8Tone;
                 dst.ts8Level = src.ts8Level;
+                dst.od2BbGain = src.od2BbGain;
+                dst.od2BbVolume = src.od2BbVolume;
+                dst.od2BbBassDb = src.od2BbBassDb;
+                dst.od2BbTrebleDb = src.od2BbTrebleDb;
                 if constexpr (std::is_same_v<T, PresetData>)
                 {
                     dst.od2Model = src.od2Model;
-                    dst.od2BbGain = src.od2BbGain;
-                    dst.od2BbVolume = src.od2BbVolume;
-                    dst.od2BbBassDb = src.od2BbBassDb;
-                    dst.od2BbTrebleDb = src.od2BbTrebleDb;
                     dst.odNam[1] = src.odNam[1];
                 }
+                else dst.hasOd2Eq = src.hasOd2Eq;
                 break;
             case N::AmpA:
                 dst.ampEnabled = src.ampEnabled;

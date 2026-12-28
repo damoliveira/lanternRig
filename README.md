@@ -25,7 +25,7 @@ Cada cadeia nova tem **16 vagas no total**, contando os dois ramos de cada divis
 |---|---|---|
 | Controlar ruído, ataque e sustentação | Gate e compressores Dyna OTA, Optical, FET 1176 e VCA Studio | [Dinâmica](MANUAL_LANTERNRIG.md#dinâmica-fx-e-wah) |
 | Criar oitavas e movimentos com o pé | FX com POG, Whammy ou Octave, Wah manual e Auto-Wah | [FX e Wah](MANUAL_LANTERNRIG.md#dinâmica-fx-e-wah) |
-| Montar uma base ou solo | OD com BB, TS8 ou NAM, dois amps em paralelo e Solo Boost | [Drives e amps](MANUAL_LANTERNRIG.md#drives-e-amplificadores) |
+| Montar uma base ou solo | Dez drives nativos, capturas NAM, dois amps em paralelo e Solo Boost | [Drives e amps](MANUAL_LANTERNRIG.md#drives-e-amplificadores) |
 | Comparar uma captura | NAM SETUP, REFERENCE, pós-EQ, IRs e IR ALIGN | [NAM](MANUAL_LANTERNRIG.md#capturas-nam) · [Gabinetes](MANUAL_LANTERNRIG.md#gabinetes-e-ir-align) |
 | Ajustar o som da sala | Studio EQ móvel, espectro, perfis PHONES e PA/FOH, largura, correlação e Mono Check | [EQ e estéreo](MANUAL_LANTERNRIG.md#equalização-e-estéreo) |
 | Dar movimento ao timbre | Stereo Chorus, Harmonic Trem, Optical Trem, MicroPitch e Phaser | [Modulação](MANUAL_LANTERNRIG.md#bpm-e-modulação) |
@@ -64,6 +64,25 @@ Em **NAM/IR**, escolha NAM ou IR. A busca inclui subpastas de Models e IRs. Use 
 1. Escolha um arquivo, preencha o fabricante e marque seus favoritos. Para uma captura NAM, selecione a categoria, os ganhos, o modo de saída e o IR preferido. Clique em **Salvar ficha** antes de trocar de arquivo. Faça backup de `capture_catalog.json` junto com a biblioteca.
 2. Selecione o destino A ou B e clique em **Carregar** para aplicar a ficha ao Amp ou Cab correspondente. Os blocos precisam existir na cadeia. Salve o preset para guardar a escolha. A calibração da interface continua em **NAM Setup**.
 3. Para comparar, escolha uma captura e clique em **Fixar 1**. Selecione outra e clique em **Fixar 2**. Alterne entre **Ouvir 1** e **Ouvir 2**. Ambos usam o mesmo Amp, ganhos NAM em 0 dB e o gabinete atual, sujeito ao bypass automático de Full Rig. A normalização depende dos dados de loudness do modelo. O último som ouvido permanece ativo. Use **Carregar** para reaplicar os ajustes da ficha selecionada.
+
+## Drives
+
+Na **CHAIN**, selecione um bloco **Overdrive** e abra **MODE**. Para inserir um dos oito modelos abaixo já selecionado, procure pelo nome em **+ Add Block**. Também é possível repetir o mesmo modelo e misturar drives em série ou em paralelo, dentro do total de 16 blocos.
+
+São interpretações digitais inspiradas nos pedais de referência. Comece com Volume em 50% e Bass e Treble em 0 dB. Ajuste o volume ao alternar o bypass com a sua guitarra.
+
+| Modelo | Característica | Gain sugerido |
+| --- | --- | --- |
+| Klon | Mistura de sinal direto e saturação nos médios | 25% |
+| Timmy | Graves mais firmes conforme aumenta a saturação | 30% |
+| Morning Glory | Duas etapas suaves com ataque preservado | 35% |
+| OCD | Saturação assimétrica e médios graves presentes | 45% |
+| RAT | Distorção com médios destacados e agudos filtrados | 40% |
+| Big Muff | Duas etapas de fuzz, graves largos e médios recuados | 55% |
+| Fuzz Face | Saturação que responde à intensidade da palhetada | 60% |
+| EP Booster | Pré com reforço de graves e saturação leve. Use Volume para empurrar o amp | 20% |
+
+Esses modelos compartilham Gain, Volume, Bass e Treble com o BB do mesmo slot. Salve um favorito para guardar regulagens diferentes. OD 1 e OD 2 oferecem os quatro controles em ASSIGN e nas cenas. O modelo fica no preset. Os ODs adicionais guardam suas regulagens no preset.
 
 ## Auto Swell
 

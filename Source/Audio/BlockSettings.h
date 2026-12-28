@@ -35,7 +35,7 @@ void fields(RigState& s, Node node, Visitor visit, int fx = 0, int model = 0)
         case Node::Bb: case Node::Ts8:
         {
             const bool b = node == Node::Ts8;
-            visit("Mode", b ? s.od2Model : s.od1Model, 0, 2);
+            visit("Mode", b ? s.od2Model : s.od1Model, 0, lastOdModel);
             if (model == int(OdModel::Nam))
             {
                 auto& od = s.odNam[b ? 1 : 0];
@@ -46,7 +46,7 @@ void fields(RigState& s, Node node, Visitor visit, int fx = 0, int model = 0)
                 visit("Mid", od.mid, 0, 1);
                 visit("Treble", od.treble, 0, 1);
             }
-            else if (model == int(OdModel::Bb))
+            else if (usesDriveEq(model))
             {
                 visit("Gain", b ? s.od2BbGain : s.bbGain, 0, 1);
                 visit("Volume", b ? s.od2BbVolume : s.bbVolume, 0, 1);

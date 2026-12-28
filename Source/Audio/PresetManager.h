@@ -77,6 +77,8 @@ struct SceneSnapshot
     float bbVolume           { 0.58f };
     float bbBassDb           { 1.5f };
     float bbTrebleDb         { 2.0f };
+    bool hasOd2Eq {false};
+    float od2BbGain {.5f}, od2BbVolume {.55f}, od2BbBassDb {.5f}, od2BbTrebleDb {1.5f};
     float soloBoostDb        { 0.0f };
 
     // Amp A channel/gain/EQ/master
