@@ -92,7 +92,7 @@ protected:
     };
 
 
-    static void drawBackdrop(juce::Graphics& g,juce::Rectangle<int> box,float rise,float depth,float spread)
+    static void drawBackdrop(juce::Graphics& g,juce::Rectangle<int> box,float rise,float depth,float spread,float waveScale=1.f)
     {
         g.setGradientFill(juce::ColourGradient(Colour(0xff23395a), 0, 0, Colour(0xff0d1321), 0, 270, false));
         g.fillRoundedRectangle(box.toFloat(), 20);
@@ -114,7 +114,7 @@ protected:
                 const float u = static_cast<float>(i) / 210;
                 const float v = u - (0.31f + 0.24f * rise + t * 0.18f);
                 const float h = std::exp(-v * v * (22.0f - spread * 8.0f));
-                const float y = 119 + 12 * t - h * (53 - t * 28 + (5 + depth * 9) * std::sin(26 * u - 7 * t));
+                const float y = waveScale*(119 + 12 * t - h * (53 - t * 28 + (5 + depth * 9) * std::sin(26 * u - 7 * t)));
                 if (i == 0) wave.startNewSubPath(14, y);
                 else wave.lineTo(14 + u * 828, y);
             }

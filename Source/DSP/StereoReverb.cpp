@@ -813,6 +813,7 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
     double wetSumSq     = 0.0;
     float  blockWetPeak = 0.0f;
     float  worstDuckGrDb = 0.0f;
+    float minHexGain=1.f;
     const float maxPreSafe = static_cast<float>(preDelayMask - 2);
     const float srRatio    = static_cast<float>(fs / 48000.0);
     const float modeModSmp = srRatio * (mode == ReverbMode::Cloud ? 19.0f
@@ -1326,7 +1327,7 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
         if (needHex)
         {
             float hl=preL,hr=preR;
-            hexTank.process(hl,hr,modVal,frzBlend);
+            hexTank.process(hl,hr,modVal,frzBlend,std::max(std::abs(inL),std::abs(inR)));
             const float blend=hexBlend.getNextValue();
             wetL+=blend*(hl-wetL);
             wetR+=blend*(hr-wetR);
@@ -1350,6 +1351,12 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             }
         }
 
+        if(needHex)
+        {
+            const float hexDuck=1.f-hexBlend.getCurrentValue()*(1.f-hexTank.duckGain());
+            duckGain=std::min(duckGain,hexDuck);
+            minHexGain=std::min(minHexGain,hexDuck);
+        }
         if (smartGain) duckGain=std::min(duckGain,smartGain->duck()[i]);
         wetL = wetOutHpfL.processSample(wetL) * wetGateG * duckGain;
         wetR = wetOutHpfR.processSample(wetR) * wetGateG * duckGain;
@@ -1390,7 +1397,7 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
     const float blockRms = static_cast<float>(std::sqrt(wetSumSq / static_cast<double>(std::max(1, n))));
     tailEnergy = flushDenormal(0.85f * tailEnergy + 0.15f * blockRms);
     if (!secondarySlot)
-        state.reverbDuckGrDb.store(worstDuckGrDb, std::memory_order_relaxed);
+        state.reverbDuckGrDb.store(std::min(worstDuckGrDb,juce::Decibels::gainToDecibels(minHexGain)), std::memory_order_relaxed);
 
     // Trails ON Auto-Sleep: 500 ms below -90 dBFS -> 0% CPU sleep!
     constexpr float kMinus90Dbfs = 3.16227766e-5f;

@@ -48,6 +48,37 @@ class HexTank
     std::array<float,2> hpState{},lpState{},coeff{},goal{},enabled{};
     float solo=0,mono=0;
     float driftPhase=0, motionPhase=0;
+    float detector=0, duckEnvelope=0, compressionEnv=0, swellDepth=0;
+    float attack=0, release=0, threshold=0, trigger=0, swellReturn=0;
+    float quick=0, recovery=0, duckLevel=1;
+    int swellHold=0;
+    bool armed=true;
+
+    // Listen before pre-delay. A held note triggers a single swell, not a
+    // repeated gate. Both channels share the same gain and feedback stays live.
+    float dynamics(float inputPeak,float wetPeak,float freeze) noexcept
+    {
+        detector+= (inputPeak>detector ? quick : recovery)*(inputPeak-detector);
+        const float over=std::max(0.f,detector-threshold);
+        const float reduction=over/(over+threshold);
+        duckEnvelope+=(reduction>duckEnvelope ? attack : release)*(reduction-duckEnvelope);
+        duckLevel=1.f-.94f*p[H::Duck]*duckEnvelope*(1.f-freeze);
+        if(detector<trigger*.45f) armed=true;
+        if(armed && detector>trigger)
+        {
+            armed=false;
+            swellHold=int(sr*.018f);
+        }
+        if(swellHold>0)
+        {
+            --swellHold;
+            swellDepth+=quick*(1.f-swellDepth);
+        }
+        else swellDepth-=swellReturn*swellDepth;
+        compressionEnv+=(wetPeak>compressionEnv ? quick : recovery)*(wetPeak-compressionEnv);
+        const float compression=1.f/(1.f+4.f*p[H::Compression]*std::max(0.f,compressionEnv-.12f));
+        return compression*(1.f-p[H::Swell]*swellDepth*(1.f-freeze));
+    }
     std::array<Line,2> textureHistory;
     struct GrainHead { float offset=1, age=0; };
     std::array<GrainHead,2> heads{};
@@ -114,6 +145,8 @@ public:
     void prepare(double rate)
     {
         sr=float(rate);
+        quick=1.f-std::exp(-1.f/(.003f*sr));
+        recovery=1.f-std::exp(-1.f/(.065f*sr));
         for(auto& voice:voices) voice.prepare(sr);
         alpha=1.f-std::exp(-1.f/(sr*.025f));
         split=1.f-std::exp(-6.2831853f*900.f/sr);
@@ -135,6 +168,10 @@ public:
         lpState.fill(0);
         solo=mono=0;
         driftPhase=motionPhase=0;
+        detector=duckEnvelope=compressionEnv=swellDepth=0;
+        duckLevel=1;
+        armed=true;
+        swellHold=0;
         for(auto& line:textureHistory) line.valid=0;
         heads={};
         blendPhase=1;
@@ -144,9 +181,15 @@ public:
         fresh=true;
     }
     float soloGain() const noexcept { return solo; }
+    float duckGain() const noexcept { return duckLevel; }
     void setTargets(H s,float decay,float tone,int listen=0) noexcept
     {
         target=s;
+        attack=1.f-std::exp(-1000.f/(sr*H::attackMs(s.values[H::Attack])));
+        release=1.f-std::exp(-1000.f/(sr*H::releaseMs(s.values[H::Release])));
+        threshold=juce::Decibels::decibelsToGain(H::thresholdDb(s.values[H::Threshold]));
+        trigger=juce::Decibels::decibelsToGain(-12.f-48.f*s.values[H::Sensitivity]);
+        swellReturn=1.f-std::exp(-1.f/(sr*(.04f+.76f*s.values[H::Swell])));
         for(size_t j=0;j<2;++j)
         {
             size_t k=j ? H::PitchB:H::PitchA;
@@ -164,7 +207,7 @@ public:
         }
         toneTarget=1.f-std::exp(-6.2831853f*(1600.f+13400.f*tone*tone)/sr);
         const float size=.45f+s.values[H::Size];
-        const float rt=.4f+21.f*decay*decay;
+        const float rt=(.4f+21.f*decay*decay)*(1.f+2.f*s.values[H::Sustain]);
         const float bass=.4f+1.2f*s.values[H::Bass];
         const float treble=.18f+.92f*s.values[H::Treble];
         for(size_t i=0;i<8;++i)
@@ -183,7 +226,7 @@ public:
             fresh=false;
         }
     }
-    void process(float& l,float& r,float mod,float freeze) noexcept
+    void process(float& l,float& r,float mod,float freeze,float inputPeak=-1.f) noexcept
     {
         for(size_t i=0;i<p.size();++i) p[i]+=alpha*(target.values[i]-p[i]);
         toneCoeff+=alpha*(toneTarget-toneCoeff);
@@ -290,6 +333,10 @@ public:
         float left=tail*(a+pitched[0])*pulse*(1.f-pan);
         float right=tail*(b+pitched[1])*pulse*(1.f+pan);
         texture(left,right);
+        const float gainWet=dynamics(inputPeak>=0 ? inputPeak : std::max(std::abs(l),std::abs(r)),
+                                     std::max(std::abs(left),std::abs(right)),freeze);
+        left*=gainWet;
+        right*=gainWet;
         left=filter(left+reflections*early[0],0);
         right=filter(right+reflections*early[1],1);
         float mid=.5f*(left+right),side=.8f*p[H::Width]*(left-right)*(1.f-mono);

@@ -1689,8 +1689,43 @@ void hexRegression()
     stress.values[H::Drive]=1;
     const auto driveEnergy=measureHex(stress);
     check(std::abs(driveEnergy-motionEnergy)>.01,"HEX drive audible");
-    std::fill(stress.values.begin()+H::Grain,stress.values.end(),1.f);
+    std::fill(stress.values.begin()+H::Grain,stress.values.begin()+H::Duck,1.f);
     check(std::abs(measureHex(stress)-driveEnergy)>.01,"HEX reverse grain audible");
+    std::fill(stress.values.begin()+H::Duck,stress.values.end(),1.f);
+    measureHex(stress);
+    auto response=[](H cfg)
+    {
+        HexTank probe;
+        probe.prepare(48000);
+        cfg.values[H::Early]=0;
+        cfg.values[H::Tail]=1;
+        probe.setTargets(cfg,.3f,.82f);
+        std::array<double,4> result{};
+        for(int i=0;i<96000;++i)
+        {
+            float l=i<12000 ? .65f*std::sin(.041f*i) : 0.f,r=l;
+            probe.process(l,r,0,0,i<12000 ? .3f : 0.f);
+            if(i==11999) result[0]=probe.duckGain();
+            if(i<12000) result[1]+=l*l+r*r;
+            if(i>=48000) result[2]+=l*l+r*r;
+        }
+        result[3]=probe.duckGain();
+        return result;
+    };
+    H dynamicSettings;
+    const auto neutral=response(dynamicSettings);
+    dynamicSettings.values[H::Duck]=1;
+    const auto ducked=response(dynamicSettings);
+    check(ducked[0]<.2 && ducked[3]>.95,"HEX duck and release");
+    dynamicSettings=H{};
+    dynamicSettings.values[H::Swell]=1;
+    check(response(dynamicSettings)[1]<.2*neutral[1],"HEX swell softens attack");
+    dynamicSettings=H{};
+    dynamicSettings.values[H::Compression]=1;
+    check(response(dynamicSettings)[1]<neutral[1],"HEX linked compression");
+    dynamicSettings=H{};
+    dynamicSettings.values[H::Sustain]=1;
+    check(response(dynamicSettings)[2]>2*neutral[2],"HEX sustain extends tail");
     for (int semitones : {-12,0,7,12,19,24})
     {
         HexPitch voice;
@@ -1715,6 +1750,8 @@ void hexRegression()
     s.hex.values[H::Orbit]=.8f;
     s.hex.values[H::Grain]=.72f;
     s.hex.values[H::Reverse]=.64f;
+    s.hex.values[H::Duck]=.4f;
+    s.hex.values[H::Sustain]=.7f;
     auto fav=blockSettings::capture(s,ChainNodeType::Reverb);
     check(blockSettings::apply(s,ChainNodeType::Reverb2,fav)
           && s.reverb2Mode==int(ReverbMode::Hex) && s.hex2.values[H::Size]==.22f,"HEX favorite cross slot");
@@ -1723,6 +1760,12 @@ void hexRegression()
     check(s.hex2.values[H::LevelB]==.41f,"HEX voice copy");
     check(s.hex2.values[H::Orbit]==.8f,"HEX motion copy");
     check(s.hex2.values[H::Grain]==.72f && s.hex2.values[H::Reverse]==.64f,"HEX texture copy");
+    check(s.hex2.values[H::Duck]==.4f && s.hex2.values[H::Sustain]==.7f,"HEX dynamics copy");
+    for(size_t i=H::Duck;i<H::Count;++i)
+        fav.getDynamicObject()->removeProperty(H::keys[i]);
+    RigState v5;
+    check(blockSettings::apply(v5,ChainNodeType::Reverb,fav) && v5.hex.values[H::Grain]==.72f
+          && v5.hex.values[H::Duck]==0 && v5.hex.values[H::Sustain]==0,"HEX v5 favorite");
     for(size_t i=H::Drive;i<H::Count;++i)
         fav.getDynamicObject()->removeProperty(H::keys[i]);
     RigState v4;
@@ -1752,6 +1795,9 @@ void hexRegression()
     check(sc.hex.values[H::LowCut]==.4f && preset.hex2.values[H::HighCut]==.6f,"HEX filter persistence");
     check(sc.hex.values[H::LevelB]==.41f && preset.hex2.values[H::LevelB]==.41f,"HEX pitch persistence");
     auto legacy=sc.hex.encode();
+    check(sc.hex.values[H::Duck]==.4f && preset.hex2.values[H::Sustain]==.7f,"HEX dynamics persistence");
+    legacy.getDynamicObject()->setProperty("version",5);
+    check(H::decode(legacy).values==v5.hex.read().values,"HEX v5 dynamics neutral");
     check(sc.hex.values[H::Grain]==.72f && preset.hex2.values[H::Reverse]==.64f,"HEX texture persistence");
     legacy.getDynamicObject()->setProperty("version",4);
     check(H::decode(legacy).values==v4.hex.read().values,"HEX v4 texture neutral");
@@ -2383,7 +2429,7 @@ int main(int argc, char** argv)
                 compare(reopened,"A",0);
                 compare(reopened,"B",1);
             }
-            for(auto page:{"space","pitch","motion","texture"})
+            for(auto page:{"space","pitch","motion","texture","dynamics"})
             {
                 if(juce::String(page)=="pitch") { click("PITCH"); click("AURORA"); }
                 if(juce::String(page)=="motion")
@@ -2405,6 +2451,18 @@ int main(int argc, char** argv)
                     const auto textured=state.hex.read();
                     click("B"); click("VELVET"); click("A");
                     check(state.hex.read().values==textured.values,"HEX texture A/B");
+                }
+                if(juce::String(page)=="dynamics")
+                {
+                    const auto before=state.hex.read();
+                    click("DYNAMICS"); click("INFINITE");
+                    check(state.hex.read().values[worship::HexSettings::Sustain]==1,"HEX infinite");
+                    click("RESET DYNAMICS");
+                    check(state.hex.read().values==before.values,"HEX isolated dynamics reset");
+                    click("BLOOM");
+                    const auto bloom=state.hex.read();
+                    click("B"); click("BREATH"); click("A");
+                    check(state.hex.read().values==bloom.values,"HEX dynamics A/B");
                 }
                 const auto image=panel.createComponentSnapshot(panel.getLocalBounds());
                 auto file=juce::File(argv[2]).getChildFile(juce::String(page)+".png");

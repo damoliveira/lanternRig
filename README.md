@@ -43,7 +43,7 @@ RAW mede o canal selecionado sem correção. TRIM mostra o pico após o ajuste g
 
 ## HEX Reverb
 
-Clique em **B**, ajuste o timbre e volte a **A** para ouvir o original. **A = B** indica que os 36 controles estão iguais. **COPY > B** substitui B pelos ajustes de A e mantém A ativa. A comparação continua disponível ao reabrir o mesmo bloco sem outras mudanças. **SAVE** grava só a versão ativa. Trocar de preset encerra a comparação.
+Clique em **B**, ajuste o timbre e volte a **A** para ouvir o original. **A = B** indica que os 44 controles estão iguais. **COPY > B** substitui B pelos ajustes de A e mantém A ativa. A comparação continua disponível ao reabrir o mesmo bloco sem outras mudanças. **SAVE** grava só a versão ativa. Trocar de preset encerra a comparação.
 
 Em **Reverb → HEX → HEX +**, escolha o espaço e depois as vozes. Comece com **Horizon** em Space e **Aurora** em Pitch. Compare usando **Mute Voices**. O botão silencia as duas camadas adicionais e preserva a configuração do espaço.
 
@@ -58,6 +58,15 @@ Em **MOTION**, comece com **Breeze** para movimento discreto, **Tidal** para pul
 Em **TEXTURE**, Drive satura a cauda e as vozes. Grain mistura fragmentos estéreo, Length regula a duração de 20 a 120 ms, Scatter varia o ponto de leitura e Reverse mistura os fragmentos invertidos. Experimente **Velvet** para saturação suave, **Stardust** para fragmentos curtos ou **Backwash** para movimento invertido. Use **Tail Solo** para comparar. **Reset Texture** restaura apenas os cinco controles novos. Os filtros e a segunda fileira são compartilhados com as outras abas.
 
 ![Textura da cauda do HEX com Stardust](Assets/hex_texture.png)
+
+Em **DYNAMICS**, use **Breath** para destacar a palhetada, **Bloom** para fazer a cauda crescer depois do ataque ou **Infinite** para triplicar o tempo de Decay. Infinite ainda decai naturalmente. Use Freeze para segurar a ambiência.
+
+- **Ducking** reduz o reverb enquanto o sinal passa de **Threshold**. **Attack** controla a velocidade da redução e **Release** regula o retorno nas pausas. Se o ducking geral estiver ativo, prevalece a maior redução.
+- **Swell** suaviza a entrada da cauda. Aumente **Sensitivity** para disparar o efeito com notas mais suaves.
+- **Compress** controla picos da cauda nos dois canais. **Sustain** multiplica o Decay de 1 a 3 vezes.
+- **Reset Dynamics** restaura apenas esses oito controles. Pre-delay, Rise, Width, Tail, Decay e Mix são compartilhados com as outras abas.
+
+![Dinâmica do HEX com Bloom](Assets/hex_dynamics.png)
 
 ## Experimente uma transição de palco
 

@@ -111,7 +111,7 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 - [x] Spillover entre presets com ambiência no fim da cadeia. Validar em ensaio com interface de áudio e pedaleira.
 - [x] Ambient Engine com macro por cena, Scene Morph, Freeze e Ducking. Indicadores de LFO do delay, repetições, caudas e redução global.
 
-## HEX Reverb • versão 5
+## HEX Reverb • versão 6
 
 Objetivo: permitir que o guitarrista construa, compare e salve um reverb próprio. HEX é o nome de trabalho. A quantidade de motores e o formato do editor ainda estão em aberto. Preservar o Codex atual como referência sonora.
 
@@ -122,6 +122,10 @@ Objetivo: permitir que o guitarrista construa, compare e salve um reverb própri
 - [ ] Antigravity — após definição dos controles, revisar nomes, unidades, dicas e tamanhos do editor. Escrever guia com exemplos de ajustes e conferir a navegação.
 
 ## Diário de continuidade
+
+### HEX v6 • DYNAMICS
+
+Oito controles novos. Ducking usa a entrada estéreo antes do pré-delay e combina a maior redução com o ducking geral. Swell e compressão atuam na cauda após Texture. Sustain multiplica o tempo de decaimento até 3 vezes. Formatos antigos recebem dinâmica neutra. Conferir Breath, Bloom e Infinite com guitarra em legato, acordes e notas isoladas. A próxima proposta é a aba Matrix.
 
 ### HEX v5 • TEXTURE
 
