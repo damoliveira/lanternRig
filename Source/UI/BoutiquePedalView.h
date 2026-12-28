@@ -206,66 +206,76 @@ public:
     void resized() override
     {
         auto r = getLocalBounds();
-        // Top ~10% of the PNG is the chrome 1/4" input/output jacks protruding above the enclosure
-        const int jackTop = juce::roundToInt(static_cast<float>(r.getHeight()) * 0.085f);
+        // Top ~9% of the PNG is the chrome 1/4" input/output jacks protruding above the enclosure
+        const int jackTop = juce::roundToInt(static_cast<float>(r.getHeight()) * 0.088f);
         bodyBounds = r.withTrimmedTop(jackTop).reduced(8, 4);
 
-        const int count = static_cast<int>(knobs.size());
-        const int knobAreaTop = bodyBounds.getY() + 14;
-        const int knobSide = std::clamp(bodyBounds.getWidth() / 3 + 2, 54, 72);
+        // Glowing status LED centered neatly near the top bezel (frees lower face for zero-overlap branding!)
+        ledBounds = juce::Rectangle<float>(static_cast<float>(bodyBounds.getCentreX() - 6),
+                                           static_cast<float>(bodyBounds.getY() + 10),
+                                           12.0f, 12.0f);
 
+        const int count = static_cast<int>(knobs.size());
+        const int knobAreaTop = bodyBounds.getY() + 22;
+        const int knobSide = std::clamp(bodyBounds.getWidth() / 3 - 2, 46, 58);
+        const int labelH   = 15;
+        const int rowGap   = 20;
+
+        int controlsBottomY = knobAreaTop + knobSide + labelH;
         if (count == 4)
         {
-            // Classic 2x2 boutique pedal layout (Monkey Komp / OKTO / Freebird style!)
             const int leftX  = bodyBounds.getX() + bodyBounds.getWidth() / 4 - knobSide / 2;
             const int rightX = bodyBounds.getX() + (bodyBounds.getWidth() * 3) / 4 - knobSide / 2;
             const int row1Y  = knobAreaTop;
-            const int row2Y  = row1Y + knobSide + 22;
+            const int row2Y  = row1Y + knobSide + rowGap;
 
             auto placeKnob = [&](int idx, int x, int y)
             {
                 knobs[static_cast<size_t>(idx)]->setBounds(x, y, knobSide, knobSide);
-                knobLabels[static_cast<size_t>(idx)]->setBounds(x - 10, y + knobSide - 2, knobSide + 20, 16);
+                knobLabels[static_cast<size_t>(idx)]->setBounds(x - 10, y + knobSide, knobSide + 20, labelH);
             };
             placeKnob(0, leftX,  row1Y);
             placeKnob(1, rightX, row1Y);
             placeKnob(2, leftX,  row2Y);
             placeKnob(3, rightX, row2Y);
-
-            if (spec.hasToggle)
-                miniToggle.setBounds(bodyBounds.getCentreX() - 48, row2Y + knobSide + 16, 96, 24);
+            controlsBottomY = row2Y + knobSide + labelH;
         }
         else if (count == 3)
         {
-            // Classic 3-knob Overdrive pyramid (Aristocrat / TS8 style: TONE centered top, DRIVE + LEVEL below!)
             const int midX   = bodyBounds.getCentreX() - knobSide / 2;
             const int leftX  = bodyBounds.getX() + bodyBounds.getWidth() / 4 - knobSide / 2;
             const int rightX = bodyBounds.getX() + (bodyBounds.getWidth() * 3) / 4 - knobSide / 2;
-            const int row1Y  = knobAreaTop;
-            const int row2Y  = row1Y + knobSide + 22;
+            const int row1Y  = knobAreaTop + 4;
+            const int row2Y  = row1Y + knobSide + rowGap;
 
             auto placeKnob = [&](int idx, int x, int y)
             {
                 knobs[static_cast<size_t>(idx)]->setBounds(x, y, knobSide, knobSide);
-                knobLabels[static_cast<size_t>(idx)]->setBounds(x - 10, y + knobSide - 2, knobSide + 20, 16);
+                knobLabels[static_cast<size_t>(idx)]->setBounds(x - 10, y + knobSide, knobSide + 20, labelH);
             };
-            // knobs: [0]=DRIVE, [1]=TONE, [2]=LEVEL -> TONE top center, DRIVE left, LEVEL right
             placeKnob(1, midX,   row1Y);
             placeKnob(0, leftX,  row2Y);
             placeKnob(2, rightX, row2Y);
-
-            if (spec.hasToggle)
-                miniToggle.setBounds(bodyBounds.getCentreX() - 48, row2Y + knobSide + 16, 96, 24);
+            controlsBottomY = row2Y + knobSide + labelH;
         }
 
-        // Bottom 3PDT chrome footswitch + bezel LED directly above it
-        const int swSize = 48;
+        if (spec.hasToggle)
+        {
+            miniToggle.setBounds(bodyBounds.getCentreX() - 48, controlsBottomY + 6, 96, 22);
+            controlsBottomY = miniToggle.getBottom();
+        }
+
+        // Bottom 3PDT chrome footswitch cleanly anchored near the base
+        const int swSize = 44;
         footswitch.setBounds(bodyBounds.getCentreX() - swSize / 2,
-                             bodyBounds.getBottom() - swSize - 14,
+                             bodyBounds.getBottom() - swSize - 10,
                              swSize, swSize);
-        ledBounds = juce::Rectangle<float>(static_cast<float>(bodyBounds.getCentreX() - 6),
-                                           static_cast<float>(footswitch.getY() - 22),
-                                           12.0f, 12.0f);
+
+        // Guaranteed zero-overlap branding slot strictly between lower controls and 3PDT footswitch!
+        const int bTop = controlsBottomY + 6;
+        const int bBot = footswitch.getY() - 6;
+        brandSlotBounds = juce::Rectangle<int>(bodyBounds.getX() + 12, bTop,
+                                               bodyBounds.getWidth() - 24, std::max(0, bBot - bTop));
     }
 
     void paint(juce::Graphics& g) override
@@ -283,25 +293,28 @@ public:
             g.fillRoundedRectangle(bodyBounds.toFloat(), 10.0f);
         }
 
-        // Crisp Boutique Silkscreen Branding (between lower knobs/toggle and LED!)
-        const int brandTop = spec.hasToggle ? (miniToggle.getBottom() + 8)
-                                            : (bodyBounds.getY() + static_cast<int>(bodyBounds.getHeight() * 0.56f));
-        const int brandH   = std::max(34, static_cast<int>(ledBounds.getY()) - brandTop - 6);
-        auto brandArea = juce::Rectangle<int>(bodyBounds.getX() + 14, brandTop, bodyBounds.getWidth() - 28, brandH);
+        // Crisp Boutique Silkscreen Branding centered cleanly inside brandSlotBounds (ZERO overlap!)
+        if (brandSlotBounds.getHeight() >= 22)
+        {
+            auto bArea = brandSlotBounds;
+            g.setColour(spec.inkColour.withAlpha(0.30f));
+            g.fillRect(bArea.getX() + 14, bArea.getY(), bArea.getWidth() - 28, 1);
 
-        // Decorative thin hairline divider
-        g.setColour(spec.inkColour.withAlpha(0.32f));
-        g.fillRect(brandArea.getX() + 16, brandArea.getY(), brandArea.getWidth() - 32, 1);
+            const bool showSub = bArea.getHeight() >= 36;
+            const int totalTextH = showSub ? 36 : 22;
+            auto centered = bArea.withSizeKeepingCentre(bArea.getWidth(), totalTextH);
+            auto titleRect = centered.removeFromTop(22);
+            g.setFont(juce::Font(juce::FontOptions("Georgia", 19.0f, juce::Font::bold)));
+            g.setColour(spec.inkColour.withAlpha(0.95f));
+            g.drawFittedText(spec.brandTitle, titleRect, juce::Justification::centred, 1, 0.72f);
 
-        auto titleRect = brandArea.withTrimmedTop(4).removeFromTop(26);
-        g.setFont(juce::Font(juce::FontOptions("Georgia", 21.0f, juce::Font::bold)));
-        g.setColour(spec.inkColour.withAlpha(0.94f));
-        g.drawFittedText(spec.brandTitle, titleRect, juce::Justification::centred, 1, 0.78f);
-
-        auto subRect = brandArea.withTrimmedTop(28).removeFromTop(16);
-        g.setFont(assets.makeMonoFont(9.5f, true));
-        g.setColour(spec.inkColour.withAlpha(0.72f));
-        g.drawFittedText(spec.subTitle, subRect, juce::Justification::centred, 1, 0.78f);
+            if (showSub)
+            {
+                g.setFont(assets.makeMonoFont(9.2f, true));
+                g.setColour(spec.inkColour.withAlpha(0.75f));
+                g.drawFittedText(spec.subTitle, centered, juce::Justification::centred, 1, 0.72f);
+            }
+        }
 
         // Glowing Bezel Status LED
         const bool on = spec.readEnabled ? spec.readEnabled() : true;
@@ -339,6 +352,7 @@ private:
     bool                  syncing { false };
 
     juce::Rectangle<int>   bodyBounds;
+    juce::Rectangle<int>   brandSlotBounds;
     juce::Rectangle<float> ledBounds;
     std::vector<std::unique_ptr<StudioHardwareKnob>> knobs;
     std::vector<std::unique_ptr<juce::Label>>        knobLabels;

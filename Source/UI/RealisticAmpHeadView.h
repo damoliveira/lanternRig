@@ -501,7 +501,7 @@ private:
     const PixelArtAssets& assets;
     Style        style            { Style::SkirtedAmp };
     juce::Colour ringColour       { PixelPalette::emeraldMint };
-    juce::Colour dialInk          { 0xFF1B150D };
+    juce::Colour dialInk          { 0xFFD6E0EA };
     bool         showScaleNumbers { true };
     juce::String suffix;
     int          decimals         { 1 };
