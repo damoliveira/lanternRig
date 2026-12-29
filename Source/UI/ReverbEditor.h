@@ -1,5 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
+#include <map>
+#include <string>
 #include "Audio/RigState.h"
 #include "DSP/CodexTank.h"
 
@@ -92,16 +94,68 @@ protected:
     };
 
 
-    static void drawBackdrop(juce::Graphics& g,juce::Rectangle<int> box,float rise,float depth,float spread,float waveScale=1.f)
+    static const juce::Image& getCachedBackdropArt(const char* fileName)
     {
-        g.setGradientFill(juce::ColourGradient(Colour(0xff23395a), 0, 0, Colour(0xff0d1321), 0, 270, false));
-        g.fillRoundedRectangle(box.toFloat(), 20);
-        g.setColour(Colour(0xff496279));
+        static std::map<std::string, juce::Image> cache;
+        static const juce::Image empty;
+        if (fileName == nullptr || *fileName == '\0')
+            return empty;
+        const std::string key(fileName);
+        if (const auto it = cache.find(key); it != cache.end())
+            return it->second;
+
+        juce::Image loaded;
+        const auto exeDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+        const juce::File candidates[] = {
+            exeDir.getChildFile("Assets").getChildFile("Hardware").getChildFile(fileName),
+            exeDir.getParentDirectory().getChildFile("Assets").getChildFile("Hardware").getChildFile(fileName),
+            exeDir.getParentDirectory().getParentDirectory().getChildFile("Assets").getChildFile("Hardware").getChildFile(fileName),
+            juce::File::getCurrentWorkingDirectory().getChildFile("Assets").getChildFile("Hardware").getChildFile(fileName)
+        };
+        for (const auto& f : candidates)
+        {
+            if (f.existsAsFile())
+            {
+                loaded = juce::ImageFileFormat::loadFrom(f);
+                if (loaded.isValid())
+                    break;
+            }
+        }
+        return cache.emplace(key, std::move(loaded)).first->second;
+    }
+
+    static void drawBackdrop(juce::Graphics& g,juce::Rectangle<int> box,float rise,float depth,float spread,float waveScale=1.f,const char* artworkPng=nullptr)
+    {
+        {
+            juce::Graphics::ScopedSaveState ss(g);
+            juce::Path clip;
+            clip.addRoundedRectangle(box.toFloat(), 20.0f);
+            g.reduceClipRegion(clip);
+
+            g.setGradientFill(juce::ColourGradient(Colour(0xff23395a), 0, 0, Colour(0xff0d1321), 0, 270, false));
+            g.fillRect(box);
+
+            if (artworkPng != nullptr && *artworkPng != '\0')
+            {
+                const auto& art = getCachedBackdropArt(artworkPng);
+                if (art.isValid())
+                {
+                    g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+                    g.drawImage(art, box.toFloat(),
+                                juce::RectanglePlacement::fillDestination | juce::RectanglePlacement::xRight | juce::RectanglePlacement::yBottom);
+                    // Refined gradient veil keeps every dial & label razor-sharp while letting the lower-right artwork glow!
+                    g.setGradientFill(juce::ColourGradient(Colour(0xba070d19), 0.0f, 0.0f,
+                                                           Colour(0x46070d19), static_cast<float>(box.getWidth()), static_cast<float>(box.getHeight()), false));
+                    g.fillRect(box);
+                }
+            }
+        }
+        g.setColour(gold().withAlpha(0.45f));
         g.drawRoundedRectangle(box.toFloat().reduced(0.7f), 20, 1.4f);
         // A stylised ridge follows the shape controls; this is not a level meter.
         for (int k = 0; k < 115; ++k)
         {
-            g.setColour(text().withAlpha(0.16f + 0.09f * static_cast<float>(k % 5)));
+            g.setColour(text().withAlpha(0.14f + 0.08f * static_cast<float>(k % 5)));
             g.fillEllipse(12.0f + static_cast<float>((k * 137) % 830),
                           7.0f + static_cast<float>((k * k * 17 + 13) % 118), 1.2f, 1.2f);
         }
@@ -118,7 +172,7 @@ protected:
                 if (i == 0) wave.startNewSubPath(14, y);
                 else wave.lineTo(14 + u * 828, y);
             }
-            g.setColour(ice().interpolatedWith(gold(), t).withAlpha(0.42f - t * 0.19f));
+            g.setColour(ice().interpolatedWith(gold(), t).withAlpha(0.38f - t * 0.18f));
             g.strokePath(wave, juce::PathStrokeType(1.0f));
         }
     }

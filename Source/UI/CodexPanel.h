@@ -138,7 +138,7 @@ public:
         g.fillAll(Colour(0xd5040812));
         g.setOrigin(panel.getPosition());
         auto box = panel.withZeroOrigin();
-        drawBackdrop(g,box,float(dials[6].getValue()),float(dials[3].getValue()),float(dials[7].getValue()));
+        drawBackdrop(g,box,float(dials[6].getValue()),float(dials[3].getValue()),float(dials[7].getValue()),1.f,"pedal_art_rev_codex.png");
         g.setColour(text());
         g.setFont(font(39, true));
         g.drawText("C O D E X", 29, 18, 215, 45, juce::Justification::centredLeft);

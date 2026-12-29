@@ -335,7 +335,7 @@ public:
         g.fillAll(Colour(0xd5040812));
         g.setOrigin(panel.getPosition());
         drawBackdrop(g,panel.withZeroOrigin(),float(dials[H::Rise].getValue()),
-                     float(dials[H::Count+2].getValue()),float(dials[H::Width].getValue()),.73f);
+                     float(dials[H::Count+2].getValue()),float(dials[H::Width].getValue()),.73f,"pedal_art_rev_hex.png");
         g.setColour(text());
         g.setFont(font(39,true));
         g.drawText("H E X",29,18,210,45,juce::Justification::centredLeft);
