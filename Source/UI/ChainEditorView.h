@@ -3846,11 +3846,29 @@ private:
             case ChainNodeType::Reverb2:
             {
                 const int rm = std::clamp((selectedNode == ChainNodeType::Reverb2 ? eff.reverb2Mode : eff.reverbMode).load(std::memory_order_relaxed), 0, lastReverbMode);
-                v.pngFile    = "pedal_art_reverb.png";
                 v.brandTitle = (selectedNode == ChainNodeType::Reverb2) ? "WORSHIP REVERB 2" : "WORSHIP REVERB";
                 v.subTitle   = juce::String(getReverbModeName(rm)).toUpperCase();
-                v.inkColour  = juce::Colour(0xFFF5F0FF);
-                v.ledColour  = juce::Colour(0xFFC084FC);
+                if (rm == static_cast<int>(ReverbMode::Supernova))
+                {
+                    v.pngFile      = "pedal_art_rev_supernova.png";
+                    v.inkColour    = juce::Colour(0xFFF6EEFF);
+                    v.ledColour    = juce::Colour(0xFFE879F9);
+                    v.lightSurface = false;
+                }
+                else if (rm == static_cast<int>(ReverbMode::Cloud))
+                {
+                    v.pngFile      = "pedal_art_rev_cloud.png";
+                    v.inkColour    = juce::Colour(0xFFF4F9FF);
+                    v.ledColour    = juce::Colour(0xFF7DD3FC);
+                    v.lightSurface = false;
+                }
+                else
+                {
+                    v.pngFile      = "pedal_art_reverb.png";
+                    v.inkColour    = juce::Colour(0xFFF5F0FF);
+                    v.ledColour    = juce::Colour(0xFFC084FC);
+                    v.lightSurface = false;
+                }
                 break;
             }
 
