@@ -125,7 +125,10 @@ void StereoReverb::prepare(double sampleRate, int maxBlockSize)
     shimmerQuantum = std::max(16,int(std::round(fs*.001)));
     shimmerStretch.configure(1, shimBlock, shimInterval, false);
     shimmerStretchB.configure(1, shimBlock, shimInterval, false);
-    shimmerVoiceB.assign(size_t(shimmerQuantum), 0.f);
+    // Half a hop separates the two expensive FFTs without increasing
+    // analysis/synthesis latency or shortening the spectral window.
+    shimmerSilence.assign(size_t(shimInterval / 2), 0.f);
+    shimmerVoiceB.assign(std::max(shimmerSilence.size(), size_t(shimmerQuantum)), 0.f);
     voiceBalance.reset(fs, 0.035);
     shimmerRegen.reset(fs, 0.045);
 
@@ -467,6 +470,51 @@ void StereoReverb::configureModeGeometry(ReverbMode mode, bool crossfadeFromCurr
     }
 }
 
+void StereoReverb::processShimmerQuantum(bool unison) noexcept
+{
+    float energy = 0;
+    for (float x : shimmerFeedBuf) energy += x * x;
+    // Match Signalsmith's energy floor, measured over the input quantum.
+    const bool silent = energy < 1.e-15f;
+    float* b[] { shimmerVoiceB.data() };
+    if (shimmerSleeping)
+    {
+        // Prime B during the silent lead-in if available. Discard this
+        // output: both live voices consume exactly the same sample range.
+        if (!shimmerBPrimed && !unison)
+        {
+            float* silence[] { shimmerSilence.data() };
+            const auto offset = int(shimmerSilence.size());
+            shimmerStretchB.process(silence, offset, b, offset);
+            juce::FloatVectorOperations::clear(b[0], shimmerQuantum);
+            shimmerBPrimed = true;
+        }
+        if (silent) return;
+        // An edit during silence may have returned both voices to unison.
+        if (unison && shimmerBPrimed) shimmerStretchB.reset();
+        shimmerSleeping = false;
+    }
+
+    // Let both analysis windows drain before sleeping. Otherwise Stretch
+    // restarts its two frame clocks together after a long pause.
+    shimmerQuietSamples = silent ? shimmerQuietSamples + shimmerQuantum : 0;
+    if (shimmerQuietSamples >= 2 * shimmerStretch.blockSamples())
+    {
+        shimmerStretch.reset();
+        shimmerStretchB.reset();
+        juce::FloatVectorOperations::clear(shimmerOutBuf.data(), shimmerQuantum);
+        juce::FloatVectorOperations::clear(shimmerVoiceB.data(), shimmerQuantum);
+        shimmerSleeping = true;
+        shimmerBPrimed = false;
+        return;
+    }
+
+    float* source[] { shimmerFeedBuf.data() };
+    float* a[] { shimmerOutBuf.data() };
+    shimmerStretch.process(source, shimmerQuantum, a, shimmerQuantum);
+    shimmerStretchB.process(source, shimmerQuantum, b, shimmerQuantum);
+}
+
 void StereoReverb::processStereo(float* left, float* right, int numSamples, RigState& state,
                                  const float* cleanSidechainEnv, AmbientHold* smartGain) noexcept
 {
@@ -660,9 +708,11 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
     const bool runShimmer = !autoProtected && (mode == ReverbMode::Shimmer)
         && (shimN > 0.005f || shimmerSmooth.getCurrentValue() > 0.005f);
 
+    bool shimmerUnison = false;
     if (runShimmer)
     {
         const auto settings = (secondarySlot ? state.shimmer2 : state.shimmer).read();
+        shimmerUnison = settings.pitchA == settings.pitchB;
         shimmerStretch.setTransposeSemitones(static_cast<float>(settings.pitchA), 0.18f);
         shimmerStretchB.setTransposeSemitones(static_cast<float>(settings.pitchB), 0.18f);
         if (!shimmerWasActive)
@@ -672,6 +722,9 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             voiceBalance.setCurrentAndTargetValue(settings.balance);
             shimmerRegen.setCurrentAndTargetValue(settings.regen);
             shimmerCursor = 0;
+            shimmerQuietSamples = 0;
+            shimmerSleeping = true;
+            shimmerBPrimed = false;
             shimmerInputLpf.reset();
             for (auto& line : shimmerReturn) line.clear();
             for (auto& line : shimmerField) line.clear();
@@ -922,11 +975,7 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
                 if (++shimmerCursor == shimmerQuantum)
                 {
                     shimmerCursor=0;
-                    float* source[]{shimmerFeedBuf.data()};
-                    float* a[]{shimmerOutBuf.data()};
-                    float* b[]{shimmerVoiceB.data()};
-                    shimmerStretch.process(source,shimmerQuantum,a,shimmerQuantum);
-                    shimmerStretchB.process(source,shimmerQuantum,b,shimmerQuantum);
+                    processShimmerQuantum(shimmerUnison);
                 }
             }
 

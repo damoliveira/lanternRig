@@ -39,6 +39,7 @@
 #include <cstdint>
 #include <iostream>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <thread>
 
@@ -1914,6 +1915,58 @@ void basicReverbResponses()
     }
 }
 
+void shimmerWake()
+{
+    juce::ScopedNoDenormals noDenormals;
+    for (int rate : { 44100, 48000, 96000 })
+    {
+        RigState s;
+        s.reverbEnabled = true;
+        s.reverbMode = int(ReverbMode::Shimmer);
+        s.reverbDecay = s.reverbPreDelayMs = s.reverbMod = 0;
+        s.reverbMix = s.reverbShimmer = 1;
+        s.shimmer.set({12, 12, 1.f, 0.f, 0.6f});
+        StereoReverb fx;
+        fx.prepare(rate, 256);
+        std::array<float, 256> left {}, right {};
+        double peakInPause = 0;
+        constexpr int sizes[] { 64, 127, 17, 256, 93 };
+        int block = 0;
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            const double hz = 220.0 * std::exp2((pass == 0 ? 12.0 : 19.0) / 12.0);
+            double real = 0, imag = 0;
+            // A long silent interval separates identical input tones. Change
+            // voice B while asleep, then measure its pitch after wake-up.
+            if (pass == 1) s.shimmer.pitchB = 19;
+            const int end = (pass == 0 ? 4 : 1) * rate;
+            for (int pos = 0; pos < end;)
+            {
+                const int n = std::min(sizes[block++ % 5], end - pos);
+                for (int i = 0; i < n; ++i)
+                    left[i] = right[i] = pos + i < rate
+                        ? float(0.12 * std::sin(juce::MathConstants<double>::twoPi * 220 * (pos + i) / rate)) : 0.f;
+                fx.processStereo(left.data(), right.data(), n, s);
+                for (int i = 0; i < n; ++i)
+                {
+                    check(std::isfinite(left[i] + right[i]), "Shimmer wake produced invalid sample");
+                    if (pos + i >= rate / 2 && pos + i < rate)
+                    {
+                        const double phase = juce::MathConstants<double>::twoPi * hz * (pos + i) / rate;
+                        real += left[i] * std::cos(phase);
+                        imag += left[i] * std::sin(phase);
+                    }
+                    if (pos + i > rate * 7 / 2)
+                        peakInPause = std::max(peakInPause, double(std::max(std::abs(left[i]), std::abs(right[i]))));
+                }
+                pos += n;
+            }
+            check(std::hypot(real, imag) / rate > .0001, "Shimmer pitch missing on either side of pause");
+        }
+        check(peakInPause < 1.e-6, "Shimmer left audible samples during silence");
+    }
+}
+
 void shimmerExtremes()
 {
     for (bool unison : {false, true})
@@ -2271,6 +2324,110 @@ void hexRegression()
     }
 }
 
+// Offline DSP path, without a driver, GUI, disk access or model loading in
+// the timed interval. Keep host buffer sizes independent of the pitch hop.
+void benchmarkShimmerChain(const juce::File& model)
+{
+    juce::ScopedNoDenormals noDenormals;
+    constexpr int rate = 48000;
+    check(model.existsAsFile(), "Provide a mono 48 kHz NAM file");
+    for (int n : {64, 128, 256})
+    {
+        RigState state;
+        state.sampleRate = rate;
+        state.bufferSize = n;
+        state.gateEnabled = state.bbEnabled = state.ampEnabled = true;
+        state.ampMode = int(AmpMode::NAM);
+        state.namReference = true;
+        state.namNormalize = false;
+        state.modEnabled = state.delayEnabled = state.reverbEnabled = true;
+        state.modMode = int(ModMode::StereoChorus);
+        state.delayMode = int(DelayMode::DualStereo);
+        state.reverbMode = int(ReverbMode::Shimmer);
+        state.reverbShimmer = 0.65f;
+        state.reverbMix = 0.45f;
+        state.reverbDecay = 0.72f;
+        InputSection input;
+        DriveSection drive;
+        AmpSection amp;
+        CabSection cab;
+        StereoModulation chorus;
+        StereoDelay delay;
+        StereoReverb reverb;
+        GlobalOutputEq eq;
+        BrickwallSafetyLimiter limiter;
+        input.prepare(rate, n);
+        drive.prepare(rate, n);
+        amp.prepare(rate, n);
+        cab.prepare(rate, n);
+        chorus.prepare(rate, n);
+        delay.prepare(rate, n);
+        reverb.prepare(rate, n);
+        eq.prepare(rate, n);
+        limiter.prepare(rate);
+        amp.loadNamFileAsync(model);
+        for (int i = 0; i < 5000 && amp.getNamStatusText().startsWith("Loading:"); ++i)
+            juce::Thread::sleep(2);
+        if (amp.getNamStatusText().startsWith("NAM Error:"))
+            throw std::runtime_error(amp.getNamStatusText().toStdString());
+
+        const int blocks = rate * 6 / n;
+        std::array<float, 256> l {}, r {}, sidechain {};
+        std::vector<double> total(blocks), pitch(blocks), nam(blocks);
+        double energy = 0;
+        const auto us = [](juce::int64 ticks) { return 1.0e6 * juce::Time::highResolutionTicksToSeconds(ticks); };
+        constexpr int warmup = 48128; // Same input history for all buffer sizes.
+        for (int b = -(warmup / n); b < blocks; ++b)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = (b * n + i) * juce::MathConstants<double>::twoPi / rate;
+                l[i] = float(0.08 * std::sin(82.41*t) + 0.04 * std::sin(196*t) + 0.02 * std::sin(659*t));
+            }
+            const auto start = juce::Time::getHighResolutionTicks();
+            input.processInputConditioning(l.data(), n, state, nullptr, sidechain.data());
+            input.processNoiseGate(l.data(), sidechain.data(), n, state);
+            drive.processSingleBb(l.data(), n, state);
+            const auto ampStart = juce::Time::getHighResolutionTicks();
+            amp.process(l.data(), n, state);
+            const auto ampEnd = juce::Time::getHighResolutionTicks();
+            cab.beginBlock();
+            if (amp.isFullRigActive()) cab.skipSlot(false);
+            else cab.processSlot(false, l.data(), n, state);
+            std::copy_n(l.data(), n, r.data());
+            chorus.processStereo(l.data(), r.data(), n, state);
+            delay.processStereo(l.data(), r.data(), n, state, sidechain.data());
+            const auto reverbStart = juce::Time::getHighResolutionTicks();
+            reverb.processStereo(l.data(), r.data(), n, state, sidechain.data());
+            const auto reverbEnd = juce::Time::getHighResolutionTicks();
+            eq.processStereo(l.data(), r.data(), n, state);
+            limiter.processStereo(l.data(), r.data(), n);
+            const auto end = juce::Time::getHighResolutionTicks();
+            if (b < 0) continue;
+            check(amp.isNamCurrentlyActive() && !state.namRateMismatch && reverb.isShimmerCurrentlyActive(),
+                  "Benchmark requires active native NAM and Shimmer");
+            total[b] = us(end - start);
+            nam[b] = us(ampEnd - ampStart);
+            pitch[b] = us(reverbEnd - reverbStart);
+            for (int i = 0; i < n; ++i) energy += l[i]*l[i] + r[i]*r[i];
+        }
+        check(std::isfinite(energy) && energy > 0, "Invalid chain signal");
+        std::cout << "Model=" << model.getFileName() << " fullRig=" << amp.isFullRigActive()
+                  << " buffer=" << n << " deadline_us=" << 1.e6 * n / rate
+                  << " rms=" << std::sqrt(energy / (2 * n * blocks)) << std::endl;
+        const auto report = [blocks](const char* label, std::vector<double>& times)
+        {
+            std::sort(times.begin(), times.end());
+            std::cout << label << " mean_us=" << std::accumulate(times.begin(), times.end(), 0.0) / blocks
+                      << " median_us=" << times[blocks / 2] << " p95_us=" << times[blocks * 95 / 100]
+                      << " p99_us=" << times[blocks * 99 / 100] << " max_us=" << times.back() << std::endl;
+        };
+        report("NAM", nam);
+        report("Shimmer", pitch);
+        report("Chain", total);
+    }
+}
+
 // Manual comparison on a single machine. Wall-clock timings are not CI gates.
 void benchmarkReverbs()
 {
@@ -2400,6 +2557,7 @@ void reverb()
     hexRegression();
     reverbTailLevels();
     shimmerVoices();
+    shimmerWake();
     shimmerExtremes();
     basicReverbResponses();
     supernovaDryPath();
@@ -3021,6 +3179,11 @@ int main(int argc, char** argv)
     }
     try
     {
+        if (argc == 3 && juce::String(argv[1]) == "perf-shimmer")
+        {
+            benchmarkShimmerChain(juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]));
+            return 0;
+        }
         if (argc == 3 && juce::String(argv[1]) == "nam-profile")
         {
             namProfile(juce::File(argv[2]));

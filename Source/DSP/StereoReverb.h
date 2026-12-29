@@ -245,6 +245,7 @@ private:
     };
 
     void configureModeGeometry(ReverbMode mode, bool crossfadeFromCurrent) noexcept;
+    void processShimmerQuantum(bool unison) noexcept;
 
     double fs { 48000.0 };
     int    maxBlock { 4096 };
@@ -274,7 +275,7 @@ private:
     FdnLine springLineB; // ~42.8 ms mechanical spring B
     float   springMeanSec { 0.037f };
 
-    // Dedicated Shimmer +1 Octave Pitch Shifter (pre-allocated, pitch-locked, zero LFO!)
+    // Two pitch voices, fed by the same late field.
     signalsmith::stretch::SignalsmithStretch<float> shimmerStretch;
     signalsmith::stretch::SignalsmithStretch<float> shimmerStretchB;
     juce::SmoothedValue<float> voiceBalance, shimmerRegen;
@@ -282,6 +283,9 @@ private:
     // A small, fixed processing quantum independent of the host's maximum block.
     int shimmerQuantum = 0;
     int shimmerCursor = 0;
+    int shimmerQuietSamples = 0;
+    bool shimmerSleeping = true, shimmerBPrimed = false;
+    std::vector<float> shimmerSilence;
     std::vector<float> shimmerFeedBuf;
     std::vector<float> shimmerOutBuf;
     BiquadFilter       shimmerHpf;
