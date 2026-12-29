@@ -60,6 +60,10 @@ O recurso está disponível em parâmetros compatíveis de compressor, POG, Wham
 
 ## Pedal de expressão e curvas no ASSIGN
 
+Clique com o botão direito em um knob compatível e escolha **ASSIGN (preset)**. A janela mostra somente as regras daquele parâmetro. Abrir a janela não cria regras. Edite uma regra existente ou clique em **+ EXP PEDAL**, **+ MIDI CC** ou **+ CTRL**. Cada regra ocupa uma das 16 vagas do preset. **INVERTER** troca os valores mínimo e máximo. Salve o preset para conservar os ajustes.
+
+O indicador **ASG** marca uma regra habilitada no preset. **CC** identifica um vínculo MIDI global. Se os dois aparecerem, confira as fontes para evitar que comandem o mesmo parâmetro ao mesmo tempo.
+
 1. Em **ASSIGN**, use **+ ADD** e escolha **EXP PEDAL** para aproveitar a calibração da controladora. Para aprender um CC direto, selecione o destino, clique em **LEARN CC**, mova o pedal e escolha **CONT**. Clique em **CANCELAR** para interromper. A captura usa Omni e respeita o filtro global. Se o perfil já redireciona o CC para outra ação, confira o vínculo em MIDI.
 2. Ajuste o destino no editor do efeito. Em **ASSIGN**, clique em **SET MIN** para copiar o valor atual. Repita com outra regulagem e **SET MAX**. Os dois botões leem o parâmetro de destino, não a posição do pedal. Inverta os limites para reduzir o efeito ao avançar o pedal.
 3. Escolha uma curva por regra. **Linear** acompanha o curso do pedal, **Exponencial** concentra a mudança no final e **Logarítmica** no início. Salve o preset com **SAVE**.

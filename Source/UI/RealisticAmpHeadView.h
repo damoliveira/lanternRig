@@ -208,6 +208,37 @@ public:
 
     void mouseEnter(const juce::MouseEvent& e) override { hovering = true;  repaint(); juce::Slider::mouseEnter(e); }
     void mouseExit(const juce::MouseEvent& e)  override { hovering = false; repaint(); juce::Slider::mouseExit(e); }
+    std::function<void(RigParamId)> onOpenAssign;
+
+    static RigParamId assignFor(RigState& s, std::atomic<float>& value)
+    {
+        if (&value == &s.compSustain) return RigParamId::CompSustain;
+        if (&value == &s.pogDry) return RigParamId::PogDry;
+        if (&value == &s.pogSub2Oct) return RigParamId::PogSub2Oct;
+        if (&value == &s.pogSubOct) return RigParamId::PogSubOct;
+        if (&value == &s.pogOctUp) return RigParamId::PogOctUp;
+        if (&value == &s.pogOct2Up) return RigParamId::PogOct2Up;
+        if (&value == &s.pogDetune) return RigParamId::PogDetune;
+        if (&value == &s.pogAttackMs) return RigParamId::PogAttackMs;
+        if (&value == &s.whammyPosition) return RigParamId::WhammyPosition;
+        if (&value == &s.whammyMix) return RigParamId::WhammyMix;
+        if (&value == &s.wahPosition) return RigParamId::WahPosition;
+        if (&value == &s.bbGain) return RigParamId::BbGain;
+        if (&value == &s.ts8Drive) return RigParamId::Ts8Drive;
+        if (&value == &s.od1Ts8Drive) return RigParamId::Od1Ts8Drive;
+        if (&value == &s.od2BbGain) return RigParamId::Od2Gain;
+        if (&value == &s.ampGain) return RigParamId::AmpGain;
+        if (&value == &s.ampBGain) return RigParamId::AmpBGain;
+        if (&value == &s.modDepth) return RigParamId::ModDepth;
+        if (&value == &s.modMix) return RigParamId::ModMix;
+        if (&value == &s.delayFeedback) return RigParamId::DelayFeedback;
+        if (&value == &s.delayMix) return RigParamId::DelayMix;
+        if (&value == &s.reverbDecay) return RigParamId::ReverbDecay;
+        if (&value == &s.reverbShimmer) return RigParamId::ReverbShimmer;
+        if (&value == &s.reverbMix) return RigParamId::ReverbMix;
+        return RigParamId::Count;
+    }
+
     ~StudioHardwareKnob() override { stopLearn(); }
 
     void bindMidi(AudioEngine& engine, RigState& state, MidiTarget target,
@@ -216,6 +247,8 @@ public:
         if (target != midiTarget) stopLearn();
         midi = &engine.getMidiController();
         midiState = &state;
+        assigns = &engine.getAssignManager();
+        assignParam = target == MidiTarget::None ? RigParamId::Count : assignFor(state, parameter);
         midiTarget = target;
         midiParameter = &parameter;
         midiScale = scale;
@@ -235,12 +268,15 @@ public:
             menu.addItem(2, learning ? "Cancelar MIDI Learn" : "MIDI Learn (global)",
                          learning || (midi->previewKnobCc() == -2 && !midi->isRawCcCaptureArmed()
                          && !midi->isGlobalLearnMode() && midi->getArmedTarget() == MidiTarget::None));
+            if (assignParam != RigParamId::Count && onOpenAssign)
+                menu.addItem(5, "ASSIGN (preset)", midi->previewKnobCc() == -2);
             if (cc >= 0) menu.addItem(3, "Desvincular CC " + juce::String(cc));
             if (isDoubleClickReturnEnabled()) menu.addItem(4, "Restaurar valor inicial");
             menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),
                 [safe = juce::Component::SafePointer<StudioHardwareKnob>(this), target = midiTarget, cc](int choice)
                 {
                     if (!safe || safe->midiTarget != target) return;
+                    if (choice == 5 && safe->onOpenAssign) safe->onOpenAssign(safe->assignParam);
                     if (choice == 1) safe->editValue();
                     if (choice == 2)
                     {
@@ -301,14 +337,16 @@ public:
 
     void paintOverChildren(juce::Graphics& g) override
     {
-        if (midiTarget == MidiTarget::None || (!learning && linkedCc < 0)) return;
+        if (midiTarget == MidiTarget::None || (!learning && linkedCc < 0 && !assigned)) return;
         auto area = getLocalBounds().removeFromTop(15);
-        if (!learning) area = area.removeFromRight(43);
+        if (!learning) area = area.removeFromRight(assigned && linkedCc >= 0 ? 65 : 45);
         g.setColour(juce::Colour(0xff10191d));
         g.fillRoundedRectangle(area.toFloat(), 4.0f);
         g.setColour(learning ? juce::Colour(0xffffcb63) : juce::Colour(0xff70ebbe));
         g.setFont(11.0f);
-        g.drawFittedText(learning ? juce::String("Mova o pedal") : "CC " + juce::String(linkedCc),
+        juce::String badge = assigned ? "ASG" : "";
+        if (linkedCc >= 0) badge += (assigned ? " + CC " : "CC ") + juce::String(linkedCc);
+        g.drawFittedText(learning ? juce::String("Mova o pedal") : badge,
                          area, juce::Justification::centred, 1);
     }
 
@@ -580,6 +618,9 @@ private:
     RigState* midiState = nullptr;
     MidiTarget midiTarget = MidiTarget::None;
     std::atomic<float>* midiParameter = nullptr;
+    AssignManager* assigns = nullptr;
+    RigParamId assignParam = RigParamId::Count;
+    bool assigned = false;
     int linkedCc = -1;
     double midiScale = 1.0, deadline = 0;
     bool learning = false, confirming = false;
@@ -606,7 +647,13 @@ private:
         }
         const int current = midi->getCcForTarget(midiTarget);
         if (current != linkedCc) { linkedCc = current; repaint(); }
-        if (current >= 0 && !dragging && !isMouseButtonDown())
+        const auto& rules = assigns->getSlots();
+        const bool active = std::any_of(rules.begin(), rules.end(), [this](const auto& r)
+        {
+            return r.enabled && r.target == assignParam;
+        });
+        if (active != assigned) { assigned = active; repaint(); }
+        if ((current >= 0 || assigned) && !dragging && !isMouseButtonDown())
             setValue(midiParameter->load() * midiScale, juce::dontSendNotification);
         if (!learning || confirming) return;
         if (juce::Time::getMillisecondCounterHiRes() >= deadline) { stopLearn(); return; }
@@ -653,6 +700,7 @@ public:
     std::function<void(const juce::String&, bool)> onAssetStatus;
     std::function<void()> onAssetChanged;
 
+    std::function<void(RigParamId)> onOpenAssign;
     RealisticAmpHeadView(const PixelArtAssets& artAssets,
                          AudioEngine& engine,
                          RigState& state,
@@ -803,6 +851,7 @@ public:
         };
 
         const bool isB = (slotId == AmpSlotId::AmpB);
+        knobs[0]->onOpenAssign = [this](RigParamId id) { if (onOpenAssign) onOpenAssign(id); };
         knobs[0]->bindMidi(audioEngine, rigState, mode == AmpMode::NAM ? MidiTarget::None
             : (isB ? MidiTarget::AmpBGain : MidiTarget::AmpGain), isB ? rigState.ampBGain : rigState.ampGain, 10.0);
         if (mode == AmpMode::NAM)

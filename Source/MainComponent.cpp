@@ -2216,6 +2216,7 @@ MainComponent::MainComponent()
         showAssetStatusToast(current.chainTopology.label(n) + (blockLocks.matches(n,current.chainTopology)
             ? " locked across patches and scenes" : " unlocked"));
     };
+    chainEditorView->onOpenAssign = [this](RigParamId param) { openAssignMatrixDialog(param); };
     chainEditorView->onOpenCodex = [this](bool second, std::shared_ptr<RigState> slot) { openCodex(second,slot); };
     chainEditorView->onRigEdited = [this]
     {
@@ -2573,7 +2574,7 @@ void MainComponent::notifyInternalPedalChanged(AssignSourceType src, bool isNowA
         syncUiFromRigState();
 }
 
-void MainComponent::openAssignMatrixDialog()
+void MainComponent::openAssignMatrixDialog(RigParamId focus)
 {
     AssignMatrixDialog::show(
         pixelAssets,
@@ -2594,7 +2595,7 @@ void MainComponent::openAssignMatrixDialog()
             refreshPresetList();
             if (chainEditorView != nullptr)
                 chainEditorView->refreshFromGraph();
-        });
+        }, focus);
 }
 
 void MainComponent::pushPresetListToRemote()

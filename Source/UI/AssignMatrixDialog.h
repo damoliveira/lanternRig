@@ -28,12 +28,12 @@ public:
                        AssignManager& mgr,
                        RigState& state,
                        std::function<void()> onMatrixChangedCb,
-                       std::function<void()> onRestoreFactoryCb)
+                       std::function<void()> onRestoreFactoryCb, RigParamId targetFilter = RigParamId::Count)
         : assets(artAssets),
           assignMgr(mgr),
           rigState(state),
           onChanged(std::move(onMatrixChangedCb)),
-          onRestoreFactory(std::move(onRestoreFactoryCb))
+          onRestoreFactory(std::move(onRestoreFactoryCb)), filter(targetFilter)
     {
         titleLabel.setText("Assign Matrix", juce::dontSendNotification);
         titleLabel.setFont(juce::FontOptions(17.5f, juce::Font::bold));
@@ -139,9 +139,17 @@ public:
             s.minValue    = 0.0f;
             s.maxValue    = 2.5f / 6.0f;
             s.triggerMode = AssignTriggerMode::Toggle;
+            if (filtered())
+            {
+                s.target = filter;
+                s.maxValue = 1.0f;
+                if (source == AssignSourceType::MidiCc || source == AssignSourceType::ExpPedal)
+                    s.triggerMode = AssignTriggerMode::Continuous;
+            }
             if (assignMgr.addSlot(s))
             {
                 rebuildRows();
+                viewport.setViewPosition(0, listContainer.getHeight());
                 notifyChanged();
             }
         };
@@ -181,8 +189,17 @@ public:
         footerHintLabel.setJustificationType(juce::Justification::centredRight);
         addAndMakeVisible(footerHintLabel);
 
+        if (filtered())
+        {
+            titleLabel.setText("ASSIGN  /  " + AssignManager::getParamDisplayName(filter), juce::dontSendNotification);
+            subLabel.setText("Regras deste preset. Escolha uma fonte e salve o preset.", juce::dontSendNotification);
+            quickSoloButton.setButtonText("+ EXP PEDAL");
+            quickSoloButton.setTooltip("Adicionar pedal de expressao com curva continua");
+            quickSoloButton.onClick = [addRule] { addRule(AssignSourceType::ExpPedal); };
+            restoreFactoryButton.setVisible(false);
+        }
         rebuildRows();
-        setSize(1020, 620);
+        setSize(1020, filtered() ? 440 : 620);
     }
 
     ~AssignMatrixDialog() override { stopLearning(); }
@@ -192,14 +209,14 @@ public:
                      RigState& state,
                      juce::Component* parent,
                      std::function<void()> onMatrixChangedCb,
-                     std::function<void()> onRestoreFactoryCb)
+                     std::function<void()> onRestoreFactoryCb, RigParamId targetFilter = RigParamId::Count)
     {
         juce::DialogWindow::LaunchOptions opts;
         opts.dialogTitle = "Rig Dos Lanterna - Assign Matrix";
         opts.dialogBackgroundColour = PixelPalette::bgCanvas;
         opts.content.setOwned(new AssignMatrixDialog(artAssets, mgr, state,
                                                      std::move(onMatrixChangedCb),
-                                                     std::move(onRestoreFactoryCb)));
+                                                     std::move(onRestoreFactoryCb), targetFilter));
         opts.componentToCentreAround = parent;
         opts.useNativeTitleBar = false;
         opts.resizable = true;
@@ -476,6 +493,16 @@ private:
                 addAndMakeVisible(*button);
             }
 
+            invert.onClick = [this]
+            {
+                auto& rule = getSlot();
+                std::swap(rule.minValue, rule.maxValue);
+                refreshValueControls();
+                assignMgr.syncToRtTable();
+                onEdited();
+            };
+            addAndMakeVisible(invert);
+
             delButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF4A1A26));
             delButton.setColour(juce::TextButton::textColourOffId, juce::Colour(0xFFFCA5A5));
             delButton.onClick = [this] { onDel(index); };
@@ -486,6 +513,8 @@ private:
         }
 
         juce::TextButton learn {"LEARN CC"};
+        juce::TextButton invert { "INVERTER" };
+        void lockTarget() { targetBox.setEnabled(false); }
         void acceptCc(int cc)
         {
             auto& rule=getSlot();
@@ -547,6 +576,7 @@ private:
             curveBox.setBounds(targetBox.getX(),card.getY(),190,card.getHeight());
             setMin.setBounds(minArea.withY(card.getY()).withHeight(card.getHeight()));
             setMax.setBounds(maxArea.withY(card.getY()).withHeight(card.getHeight()));
+            invert.setBounds(modeBox.getX(), card.getY(), delButton.getRight()-modeBox.getX(), card.getHeight());
 
             minCombo.setBounds(minArea);
             maxCombo.setBounds(maxArea);
@@ -671,7 +701,7 @@ private:
         if (cc==-2 || learning<0) return;
         const int i=learning;
         stopLearning();
-        if (cc>=0 && i<int(assignMgr.getSlots().size())) rows[size_t(i)]->acceptCc(cc);
+        if (cc>=0 && i<int(rows.size())) rows[size_t(i)]->acceptCc(cc);
     }
     void rebuildRows()
     {
@@ -682,11 +712,16 @@ private:
         const int count = static_cast<int>(assignMgr.getSlots().size());
         addButton.setEnabled(count < AssignManager::kMaxAssignSlots);
         midiButton.setEnabled(addButton.isEnabled());
-        addButton.setButtonText("+ ADD (" + juce::String(count) + "/16)");
+        quickSoloButton.setEnabled(filtered() ? addButton.isEnabled() : count + 4 <= AssignManager::kMaxAssignSlots);
+        addButton.setButtonText(juce::String(filtered() ? "+ CTRL (" : "+ ADD (") + juce::String(count) + "/16)");
 
-        if (count == 0)
+        const auto& rules = assignMgr.getSlots();
+        if (count == 0 || (filtered() && std::none_of(rules.begin(), rules.end(),
+                [this](const AssignSlot& rule) { return rule.target == filter; })))
         {
-            emptyLabel.setText("Choose + ADD to create your first assignment.",
+            emptyLabel.setText(!addButton.isEnabled() ? "16/16 - Libere uma regra na matriz ASSIGN."
+                               : filtered() ? "Escolha + EXP PEDAL, + MIDI CC ou + CTRL."
+                                            : "Choose + ADD to create your first assignment.",
                                juce::dontSendNotification);
             emptyLabel.setFont(juce::FontOptions(10.0f, juce::Font::plain));
             emptyLabel.setColour(juce::Label::textColourId, PixelPalette::textMuted);
@@ -698,6 +733,7 @@ private:
         {
             for (int i = 0; i < count; ++i)
             {
+                if (filtered() && rules[size_t(i)].target != filter) continue;
                 auto row = std::make_unique<AssignRowWidget>(
                     i, assignMgr, rigState,
                     [this] { notifyChanged(); },
@@ -707,7 +743,8 @@ private:
                         rebuildRows();
                         notifyChanged();
                     });
-                row->learn.onClick=[this,i]
+                if (filtered()) row->lockTarget();
+                row->learn.onClick=[this,i = int(rows.size())]
                 {
                     const bool cancel=learning==i;
                     stopLearning();
@@ -749,6 +786,8 @@ private:
     RigState&             rigState;
     std::function<void()> onChanged;
     std::function<void()> onRestoreFactory;
+    const RigParamId filter;
+    bool filtered() const noexcept { return filter != RigParamId::Count; }
 
     juce::Label titleLabel;
     juce::Label subLabel;

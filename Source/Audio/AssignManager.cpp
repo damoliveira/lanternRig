@@ -124,13 +124,15 @@ static constexpr ParamMeta kParamTable[] = {
 static_assert(std::size(kParamTable) == static_cast<size_t>(RigParamId::Hex1),
               "kParamTable must match RigParamId enum 1-to-1");
 
-static constexpr ParamMeta od2Params[] = {
+static constexpr ParamMeta extendedParams[] = {
     {RigParamId::Od2Gain, "Od2Gain", "OD 2", "Gain", ParamValueKind::Continuous,0,100,"%",0},
     {RigParamId::Od2Volume, "Od2Volume", "OD 2", "Volume", ParamValueKind::Continuous,0,100,"%",0},
     {RigParamId::Od2BassDb, "Od2BassDb", "OD 2", "Bass", ParamValueKind::Continuous,-15,15," dB",1},
-    {RigParamId::Od2TrebleDb, "Od2TrebleDb", "OD 2", "Treble", ParamValueKind::Continuous,-15,15," dB",1}
+    {RigParamId::Od2TrebleDb, "Od2TrebleDb", "OD 2", "Treble", ParamValueKind::Continuous,-15,15," dB",1},
+    {RigParamId::AmpBGain, "AmpBGain", "Amp B", "Amp B Gain", ParamValueKind::Continuous,0,10,"",1},
+    {RigParamId::Od1Ts8Drive, "Od1Ts8Drive", "OD 1", "TS8 Drive", ParamValueKind::Continuous,0,100,"%",0}
 };
-static_assert(std::size(od2Params)==int(RigParamId::Count)-int(RigParamId::Od2Gain));
+static_assert(std::size(extendedParams)==int(RigParamId::Count)-int(RigParamId::Od2Gain));
 
 inline const ParamMeta& getMeta(RigParamId id) noexcept
 {
@@ -139,7 +141,7 @@ inline const ParamMeta& getMeta(RigParamId id) noexcept
         {RigParamId::Hex2, "", "HEX 2", "", ParamValueKind::Continuous,0,100,"%",1}
     };
     const int idx = std::clamp(static_cast<int>(id), 0, static_cast<int>(RigParamId::Count) - 1);
-    if (idx >= int(RigParamId::Od2Gain)) return od2Params[idx-int(RigParamId::Od2Gain)];
+    if (idx >= int(RigParamId::Od2Gain)) return extendedParams[idx-int(RigParamId::Od2Gain)];
     if (idx >= int(RigParamId::Hex1)) return hex[idx >= int(RigParamId::Hex2)];
     return kParamTable[idx];
 }
@@ -470,7 +472,7 @@ RigParamId AssignManager::paramFromKey(const juce::String& key)
     for (const auto& m : kParamTable)
         if (key == m.key)
             return m.id;
-    for (const auto& m : od2Params)
+    for (const auto& m : extendedParams)
         if (key == m.key) return m.id;
     return RigParamId::SoloBoostDb;
 }
@@ -577,6 +579,8 @@ float AssignManager::readParamFromState(RigParamId id, const RigState& s) noexce
         case RigParamId::Ts8Level:       return s.ts8Level.load(std::memory_order_relaxed);
         case RigParamId::BbEnabled:      return s.bbEnabled.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
         case RigParamId::BbGain:         return s.bbGain.load(std::memory_order_relaxed);
+        case RigParamId::AmpBGain:       return s.ampBGain.load(std::memory_order_relaxed);
+        case RigParamId::Od1Ts8Drive:    return s.od1Ts8Drive.load(std::memory_order_relaxed);
         case RigParamId::Od2Gain:        return s.od2BbGain.load(std::memory_order_relaxed);
         case RigParamId::Od2Volume:      return s.od2BbVolume.load(std::memory_order_relaxed);
         case RigParamId::Od2BassDb:      return toNorm(s.od2BbBassDb.load(std::memory_order_relaxed));
@@ -695,6 +699,8 @@ void AssignManager::writeParamToState(RigParamId id, float v, RigState& s) noexc
         case RigParamId::Ts8Level:       s.ts8Level.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
         case RigParamId::BbEnabled:      s.bbEnabled.store(v >= 0.5f, std::memory_order_relaxed); break;
         case RigParamId::BbGain:         s.bbGain.store(std::clamp(v, 0.0f, 1.0f), std::memory_order_relaxed); break;
+        case RigParamId::AmpBGain:       s.ampBGain.store(std::clamp(v,0.f,1.f),std::memory_order_relaxed); break;
+        case RigParamId::Od1Ts8Drive:    s.od1Ts8Drive.store(std::clamp(v,0.f,1.f),std::memory_order_relaxed); break;
         case RigParamId::Od2Gain:        s.od2BbGain.store(std::clamp(v,0.f,1.f),std::memory_order_relaxed); break;
         case RigParamId::Od2Volume:      s.od2BbVolume.store(std::clamp(v,0.f,1.f),std::memory_order_relaxed); break;
         case RigParamId::Od2BassDb:      s.od2BbBassDb.store(fromNorm(v),std::memory_order_relaxed); break;

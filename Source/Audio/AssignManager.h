@@ -172,6 +172,7 @@ enum class RigParamId : int
     Hex2 = Hex1 + int(HexSettings::Count),
     Od2Gain = Hex2 + int(HexSettings::Count),
     Od2Volume, Od2BassDb, Od2TrebleDb,
+    AmpBGain, Od1Ts8Drive,
     Count
 };
 

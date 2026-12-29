@@ -46,6 +46,7 @@ public:
     std::function<void()>               onRigEdited;
     std::function<bool(ChainNodeType)> isLocked;
     std::function<void(ChainNodeType)> onToggleLock;
+    std::function<void(RigParamId)> onOpenAssign;
     std::function<void(bool,std::shared_ptr<RigState>)> onOpenCodex;
     std::function<void()>               onAssetChanged;
     std::function<void(const juce::String&, bool)> onAssetStatus;
@@ -270,6 +271,7 @@ public:
 
         // Realistic Studio Hardware Amp Head Centerpiece (serves both Amp A & Amp B!)
         realisticAmpView = std::make_unique<RealisticAmpHeadView>(assets, audioEngine, rigState, AmpSlotId::AmpA);
+        realisticAmpView->onOpenAssign = [this](RigParamId id) { if (onOpenAssign) onOpenAssign(id); };
         realisticAmpView->onStateEdited  = [this] { notifyEdited(); syncInspectorHeader(); repaint(canvasBounds); };
         realisticAmpView->onAssetChanged = [this] { if (onAssetChanged) onAssetChanged(); };
         realisticAmpView->onAssetStatus  = [this](const juce::String& msg, bool isWarn) { if (onAssetStatus) onAssetStatus(msg, isWarn); };
@@ -2649,6 +2651,7 @@ private:
         genericLabels.push_back(std::move(lbl));
 
         auto sl = std::make_unique<StudioHardwareKnob>(assets, StudioHardwareKnob::Style::SkirtedAmp);
+        sl->onOpenAssign = [this](RigParamId id) { if (onOpenAssign) onOpenAssign(id); };
         sl->setRange(lo, hi, step > 0 ? step : (hi - lo) / 200.0);
         sl->setDoubleClickReturnValue(true, defVal);
         sl->setValueSuffix(suffix, decimals);

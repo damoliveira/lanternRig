@@ -333,7 +333,7 @@ private:
     void triggerCtrlMacro(int ctrlIdx);
     void setCtrlMacroState(int ctrlIdx, bool active);
     void notifyInternalPedalChanged(AssignSourceType src, bool isNowActive);
-    void openAssignMatrixDialog();
+    void openAssignMatrixDialog(RigParamId focus = RigParamId::Count);
     void handleRemoteCommand(const RemoteCommand& cmd);
     void registerMidiLearnTargets();
     void browseNamFile();

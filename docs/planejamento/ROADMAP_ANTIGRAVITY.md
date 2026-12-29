@@ -2,7 +2,7 @@
 
 ## Distribuição ativa
 
-Abra a fila correspondente na raiz e comece pelo primeiro item pendente. Esta divisão substitui as atribuições históricas do diário. O plano não inicia agentes automaticamente.
+Abra a ficha correspondente em `docs/planejamento/` e comece pelo primeiro item pendente. Esta divisão substitui as atribuições históricas do diário. O plano não inicia agentes automaticamente.
 
 | Responsável | Fila | Entrega |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ O Codex revisa os resultados, resolve conflitos, atualiza este índice, gera o P
 **Ordem aprovada para os próximos desenvolvimentos**
 
 1. Central NAM/IR, entregue para validação com guitarra.
-2. MIDI Learn global nos knobs compatíveis com indicador de CC, confirmação e remoção. Validar em pedaleira física. Próxima etapa é abrir o Assign por parâmetro com limites, inversão e curvas por preset. Prever destinos independentes para os segundos slots e as instâncias extras. Manter as macros independentes para uma revisão futura.
+2. MIDI Learn global nos knobs compatíveis com indicador de CC, confirmação e remoção. Validar em pedaleira física. ASSIGN por parâmetro implementado com limites, inversão, curvas por preset e indicador ASG. Validar os controles com pedaleira e conferir a troca de presets. Prever destinos independentes para os segundos slots e as instâncias extras. Manter as macros independentes para uma revisão futura.
 3. Setlist para apresentações.
 4. Oito novos drives implementados a pedido do usuário. Validar a resposta com guitarra.
 5. Novas modulações.

@@ -1134,6 +1134,25 @@ void transitions()
         AssignManager::assignSlotsFromJson(AssignManager::assignSlotsToJson({a,b,AssignSlot{}}),decoded);
         check(decoded.size()==3 && decoded[0].curve==a.curve && decoded[1].curve==b.curve &&
               decoded[2].curve==AssignCurve::Linear,"Assign curve persistence and legacy default");
+        {
+            auto pedal = a;
+            pedal.target = RigParamId::AmpBGain;
+            auto cc = b;
+            cc.target = RigParamId::Od1Ts8Drive;
+            cc.source = AssignSourceType::MidiCc;
+            cc.triggerMode = AssignTriggerMode::Continuous;
+            cc.midiCc = 71;
+            std::vector<AssignSlot> saved;
+            AssignManager::assignSlotsFromJson(AssignManager::assignSlotsToJson({pedal,cc}),saved);
+            AssignManager restored;
+            for (const auto& rule : saved) restored.addSlot(rule);
+            const auto ampA = rig.ampGain.load(), drive2 = rig.ts8Drive.load();
+            restored.evaluateExpPedalUi(.5f,rig);
+            restored.processMidiCcLockFree(71,127,1,false,rig);
+            check(std::abs(rig.ampBGain-(.9f-.8f*AssignManager::shape(.5f,pedal.curve)))<.0001f
+                  && std::abs(rig.od1Ts8Drive-.1f)<.0001f && rig.ampGain==ampA && rig.ts8Drive==drive2,
+                  "Restored knob assignments keep inverted curves and independent slots");
+        }
         mgr.beginLearn();
         router.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(1,32,1),rig,&mgr);
         check(mgr.learnedCc()==-2,"Ignore bank prefix");
@@ -2538,6 +2557,12 @@ void testDriveVoices()
         SceneSnapshot scene;
         check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(s,"Lead",CtrlColor::Gold).toJsonVar(),scene),
               "Drive scene round trip");
+        for (auto id : {RigParamId::AmpBGain, RigParamId::Od1Ts8Drive})
+        {
+            check(AssignManager::paramFromKey(AssignManager::getParamKey(id))==id, "assign target key round trip");
+            AssignManager::writeParamToState(id,.37f,s);
+            check(AssignManager::readParamFromState(id,s)==.37f, "independent amp B and TS8 targets");
+        }
         AssignManager::writeParamToState(AssignManager::paramFromKey("Od2Gain"),.24f,s);
         check(s.od2BbGain==.24f && s.bbGain==.66f,"Independent OD2 assign");
         SceneSnapshot::applyToStateGapless(scene,s);
