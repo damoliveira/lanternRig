@@ -124,7 +124,7 @@ protected:
         return cache.emplace(key, std::move(loaded)).first->second;
     }
 
-    static void drawBackdrop(juce::Graphics& g,juce::Rectangle<int> box,float rise,float depth,float spread,float waveScale=1.f,const char* artworkPng=nullptr)
+    static void drawBackdrop(juce::Graphics& g,juce::Rectangle<int> box,float rise,float depth,float spread,float waveScale=1.f,const char* artworkPng=nullptr,bool holographic=false)
     {
         {
             juce::Graphics::ScopedSaveState ss(g);
@@ -143,15 +143,38 @@ protected:
                     g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
                     g.drawImage(art, box.toFloat(),
                                 juce::RectanglePlacement::fillDestination | juce::RectanglePlacement::xRight | juce::RectanglePlacement::yBottom);
-                    // Refined gradient veil keeps every dial & label razor-sharp while letting the lower-right artwork glow!
-                    g.setGradientFill(juce::ColourGradient(Colour(0xba070d19), 0.0f, 0.0f,
-                                                           Colour(0x46070d19), static_cast<float>(box.getWidth()), static_cast<float>(box.getHeight()), false));
+                    // Ultra-light top-left legibility feather — keeps artworks vivid & bright across the entire panel!
+                    g.setGradientFill(juce::ColourGradient(Colour(holographic ? 0x44060b14 : 0x54070d19), 0.0f, 0.0f,
+                                                           Colour(holographic ? 0x04060b14 : 0x0a070d19),
+                                                           static_cast<float>(box.getWidth()), static_cast<float>(box.getHeight()), false));
                     g.fillRect(box);
                 }
             }
+
+            if (holographic)
+            {
+                // Subtle iridescent prism sheen sweeping across the top bezel of HEX+
+                juce::ColourGradient sheen(Colour(0x1880e4dc), 0.0f, 0.0f, Colour(0x18ffce89), static_cast<float>(box.getWidth()), 110.0f, false);
+                sheen.addColour(0.38, Colour(0x1ac084fc));
+                sheen.addColour(0.68, Colour(0x16f472b6));
+                g.setGradientFill(sheen);
+                g.fillRect(box.withHeight(110));
+            }
         }
-        g.setColour(gold().withAlpha(0.45f));
-        g.drawRoundedRectangle(box.toFloat().reduced(0.7f), 20, 1.4f);
+        if (holographic)
+        {
+            juce::ColourGradient holoEdge(Colour(0xd080e4dc), 0.0f, 0.0f,
+                                          Colour(0xd0ffce89), static_cast<float>(box.getWidth()), static_cast<float>(box.getHeight()), false);
+            holoEdge.addColour(0.32, Colour(0xd0a78bfa));
+            holoEdge.addColour(0.64, Colour(0xc8f472b6));
+            g.setGradientFill(holoEdge);
+            g.drawRoundedRectangle(box.toFloat().reduced(0.8f), 20.0f, 1.8f);
+        }
+        else
+        {
+            g.setColour(gold().withAlpha(0.45f));
+            g.drawRoundedRectangle(box.toFloat().reduced(0.7f), 20, 1.4f);
+        }
         // A stylised ridge follows the shape controls; this is not a level meter.
         for (int k = 0; k < 115; ++k)
         {

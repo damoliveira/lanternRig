@@ -3491,17 +3491,17 @@ private:
                               && !isAmpNode(selectedNode)
                               && cachedTopology.kind(selectedNode) != ChainNodeType::Eq);
         const int numK = static_cast<int>(genericKnobs.size());
-        const auto available = inspectorContentBounds.reduced(16, 8).withTrimmedTop(isPedal ? 12 : 2);
+        const auto available = inspectorContentBounds.reduced(12, 4).withTrimmedTop(isPedal ? 10 : 2);
         const int selectorWidth = static_cast<int>(genericCombos.size()) * 204 + 68;
         const int buttonWidth = static_cast<int>(genericButtons.size()) * 131 + 76;
-        const int pedalLeftCol = isPedal ? 76 : 0;
-        const int cabArtCol = isCab ? 276 : 0;
-        const int desiredWidth = std::max({ isCab ? (cabArtCol + 580) : 540,
-                                            numK * 140 + 56 + pedalLeftCol + cabArtCol,
+        const int pedalLeftCol = isPedal ? 78 : 0;
+        const int cabArtCol = isCab ? 320 : 0;
+        const int desiredWidth = std::max({ isCab ? (cabArtCol + 620) : 760,
+                                            numK * 144 + 68 + pedalLeftCol + cabArtCol,
                                             selectorWidth + pedalLeftCol + cabArtCol,
                                             buttonWidth + pedalLeftCol + cabArtCol });
-        const int boxW = std::min(available.getWidth(), std::min(desiredWidth, 1080));
-        const int boxH = std::min(available.getHeight(), isCab ? 306 : 276);
+        const int boxW = std::min(available.getWidth(), std::min(desiredWidth, 1260));
+        const int boxH = std::min(available.getHeight(), isCab ? 372 : 392);
         heroEnclosureBounds = available.withSizeKeepingCentre(boxW, boxH);
         repaint(inspectorContentBounds);
 
@@ -3520,21 +3520,21 @@ private:
         for (auto& l : genericLabels)
             l->setColour(juce::Label::textColourId, inkCol);
         for (auto& cl : genericComboLabels)
-            cl->setColour(juce::Label::textColourId, inkCol.withAlpha(0.88f));
+            cl->setColour(juce::Label::textColourId, inkCol.withAlpha(0.92f));
 
-        auto area = heroEnclosureBounds.reduced(std::min(20, boxW / 10), std::min(14, boxH / 12));
+        auto area = heroEnclosureBounds.reduced(std::min(22, boxW / 12), std::min(14, boxH / 14));
         if (isPedal)
-            area.removeFromBottom(18);
+            area.removeFromBottom(24);
         else if (isCab)
-            area.removeFromBottom(10);
+            area.removeFromBottom(12);
 
         if (isCab && boxW >= 540)
         {
-            const int cabSide = std::min({ area.getHeight() + 8, 272, boxW / 3 + 48 });
+            const int cabSide = std::min({ area.getHeight() + 12, 344, boxW / 3 + 64 });
             heroCabArtBounds = juce::Rectangle<int>(heroEnclosureBounds.getX() + 12,
                                                     heroEnclosureBounds.getCentreY() - cabSide / 2,
                                                     cabSide, cabSide);
-            area.setLeft(heroCabArtBounds.getRight() + 16);
+            area.setLeft(heroCabArtBounds.getRight() + 18);
         }
         else if (isPedal && boxW >= 360)
         {
@@ -3599,9 +3599,12 @@ private:
             constexpr int labelHeight = 18;
             const int columns = std::min(numK, std::max(1, area.getWidth() / 76));
             const int rows = (numK + columns - 1) / columns;
-            const int cellW = std::min(144, area.getWidth() / columns);
+            const int cellW = std::min(148, area.getWidth() / columns);
             const int cellH = std::min(148, area.getHeight() / rows);
             auto grid = area.withSizeKeepingCentre(columns * cellW, rows * cellH);
+            // When the enclosure is tall with a single row of knobs, lift knobs slightly toward the upper clean metal band so the lower-right artwork shines!
+            if (isPedal && rows == 1 && area.getHeight() > cellH + 36)
+                grid.setY(area.getY() + std::min(18, (area.getHeight() - cellH) / 4));
             for (int start = 0; start < numK; start += columns)
             {
                 const int count = std::min(columns, numK - start);
@@ -4138,23 +4141,15 @@ private:
                 g.fillRect(r);
             }
 
-            // Ultra-subtle upper-left contrast gradient so 0-10 knob dials remain effortless to read without muting the focal artwork
-            juce::ColourGradient legScrim(v.lightSurface ? juce::Colour(0x28FAF6EE) : juce::Colour(0x4205070B),
-                                          r.getX(), r.getY(),
-                                          juce::Colours::transparentBlack,
-                                          r.getRight(), r.getBottom(), false);
-            g.setGradientFill(legScrim);
-            g.fillRect(r);
-
-            // Overhead die-cast studio bevel highlight + lower chamfer edge shadow
-            juce::ColourGradient topSheen(juce::Colours::white.withAlpha(0.24f), 0.0f, r.getY(),
-                                          juce::Colours::transparentWhite, 0.0f, r.getY() + 16.0f, false);
+            // Keep 100% of artwork vibrancy intact (zero dark scrim wash!), only subtle physical die-cast bevel edges
+            juce::ColourGradient topSheen(juce::Colours::white.withAlpha(0.18f), 0.0f, r.getY(),
+                                          juce::Colours::transparentWhite, 0.0f, r.getY() + 12.0f, false);
             g.setGradientFill(topSheen);
-            g.fillRect(r.withHeight(16.0f));
-            juce::ColourGradient botShade(juce::Colours::transparentBlack, 0.0f, r.getBottom() - 22.0f,
-                                          juce::Colours::black.withAlpha(0.36f), 0.0f, r.getBottom(), false);
+            g.fillRect(r.withHeight(12.0f));
+            juce::ColourGradient botShade(juce::Colours::transparentBlack, 0.0f, r.getBottom() - 14.0f,
+                                          juce::Colours::black.withAlpha(0.20f), 0.0f, r.getBottom(), false);
             g.setGradientFill(botShade);
-            g.fillRect(r.withTop(r.getBottom() - 22.0f));
+            g.fillRect(r.withTop(r.getBottom() - 14.0f));
 
             // 4 Brushed Metallic Enclosure Corner Screws (with angled slot)
             auto drawCornerScrew = [&](float sx, float sy)
