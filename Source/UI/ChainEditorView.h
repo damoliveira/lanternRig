@@ -3837,11 +3837,31 @@ private:
             case ChainNodeType::Delay2:
             {
                 const int dm = std::clamp((selectedNode == ChainNodeType::Delay2 ? eff.delay2Mode : eff.delayMode).load(std::memory_order_relaxed), 0, 7);
-                v.pngFile    = "pedal_art_delay.png";
                 v.brandTitle = (selectedNode == ChainNodeType::Delay2) ? "STEREO DELAY 2" : "STEREO DELAY";
                 v.subTitle   = juce::String(getDelayModeName(dm)).toUpperCase();
-                v.inkColour  = juce::Colour(0xFFEAF6FF);
-                v.ledColour  = juce::Colour(0xFF38BDF8);
+                switch (static_cast<DelayMode>(dm))
+                {
+                    case DelayMode::TapeEcho:
+                        v.pngFile      = "pedal_art_dly_tape.png";
+                        v.inkColour    = juce::Colour(0xFFF6F2E4);
+                        v.ledColour    = juce::Colour(0xFF34D399);
+                        v.lightSurface = false;
+                        break;
+
+                    case DelayMode::AnalogBbd:
+                        v.pngFile      = "pedal_art_dly_bbd.png";
+                        v.inkColour    = juce::Colour(0xFFFFF4E6);
+                        v.ledColour    = juce::Colour(0xFFF59E0B);
+                        v.lightSurface = false;
+                        break;
+
+                    default:
+                        v.pngFile      = "pedal_art_delay.png";
+                        v.inkColour    = juce::Colour(0xFFEAF6FF);
+                        v.ledColour    = juce::Colour(0xFF38BDF8);
+                        v.lightSurface = false;
+                        break;
+                }
                 break;
             }
 
