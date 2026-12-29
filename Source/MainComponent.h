@@ -20,6 +20,7 @@
 #include "UI/HexPanel.h"
 #include "UI/LibraryManagerDialog.h"
 #include "UI/LevelMatchWindow.h"
+#include "UI/SetlistWindow.h"
 #include "UI/PixelArtAssets.h"
 #include "UI/PixelHeroLookAndFeel.h"
 #include "UI/UnifiedFootswitchDock.h"
@@ -517,6 +518,8 @@ private:
     juce::TextButton   soloBoostBadge     { "SOLO +0.0 DB" };
 
     std::unique_ptr<juce::DocumentWindow> studioDeckWindow;
+    juce::TextButton setlistButton { "SETLIST" };
+    std::unique_ptr<SetlistWindow> setlistWindow;
     std::unique_ptr<LevelMatchWindow> levelMatchWindow;
 
     // Section 1: Input & Smart Noise Gate

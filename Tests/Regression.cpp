@@ -15,6 +15,7 @@
 #include "Audio/BlockLocks.h"
 #include "Audio/SceneMorph.h"
 #include "Audio/MidiControllerManager.h"
+#include "Audio/Setlist.h"
 #include "DSP/PitchSection.h"
 #include "DSP/CabSection.h"
 #include "DSP/AmpSection.h"
@@ -535,6 +536,32 @@ void pog()
 
 void presets()
 {
+    {
+        juce::TemporaryFile temp(".json");
+        Setlist saved, loaded;
+        saved.songs.push_back({"Intro","Live","clean.json","Acento",92,14,3,2});
+        saved.songs.push_back({"Final","Live","lead.json","",138,7,7,1});
+        check(saved.save(temp.getFile()) && loaded.read(temp.getFile()) && loaded.songs.size()==2,
+              "Setlist JSON round trip");
+        const auto& s=loaded.songs.front();
+        check(s.name=="Intro" && s.notes=="Acento" && s.bpm==92 && s.keyName()=="Dm"
+              && s.scene==3 && s.pad==2,"Setlist song metadata");
+        std::vector<BankData> banks(2);
+        banks[1].folder=temp.getFile().getSiblingFile("Live");
+        banks[1].patches.resize(2);
+        banks[1].patches[0].file=banks[1].folder.getChildFile("clean.json");
+        banks[1].patches[1].file=banks[1].folder.getChildFile("lead.json");
+        check(s.locate(banks)==std::make_pair(1,0),"Setlist preset path");
+        std::swap(banks[1].patches[0],banks[1].patches[1]);
+        std::swap(banks[0],banks[1]);
+        check(s.locate(banks)==std::make_pair(0,1),"Reordered library");
+        banks[0].patches.pop_back();
+        check(s.locate(banks).first<0,"Missing preset cannot load a different patch");
+        saved.songs[0].bpm=0;
+        check(!saved.save(temp.getFile()) && loaded.read(temp.getFile()),"Invalid song preserves existing list");
+        temp.getFile().replaceWithText("broken");
+        check(!loaded.read(temp.getFile()) && loaded.songs.size()==2,"Reject malformed setlist");
+    }
     {
         juce::TemporaryFile storage(".json");
         CaptureCatalog library(storage.getFile());

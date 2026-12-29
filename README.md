@@ -49,6 +49,15 @@ O painel aprende CC, Program Change e notas. Configure CC 0 e 32 manualmente, po
 
 Por padrão, comandos sem vínculo seguem o mapa global. Marque **Somente perfil** para ignorá-los. Você pode reutilizar destinos do mapa global e exportar ou importar perfis do LanternRig. O aprendizado usa as mensagens transmitidas pela pedaleira e não lê os Assigns internos do fabricante.
 
+## Setlist para tocar ao vivo
+
+Abra **SETLIST** na barra principal. No primeiro uso, preencha a ficha vazia. Depois, use **+ NOVA** para cada música ou parte. Escolha banco e preset, cena A–H, tom, andamento de 40 a 240 BPM e comportamento do pad. O tom serve como referência e define a nota do pad em **Ligar no tom**. A guitarra mantém a afinação original.
+
+- **SALVAR** grava a ficha em `Settings/setlist.json`. **UP** e **DN** mudam a ordem. **REMOVER** tira a entrada da lista e preserva o preset.
+- **CARREGAR** aplica a ficha selecionada. O topo mostra a entrada em execução e a próxima. Use uma entrada por parte se precisar de cenas diferentes na mesma música.
+- **PALCO** direciona os comandos MIDI **Patch Prev / Patch Next** e as teclas **Page Up / Page Down** para a setlist. Fechar a janela desativa esse modo. A navegação para nos extremos da lista.
+- Salve ou reverta edições do preset antes de mudar de música. Se renomear ou mover o arquivo de um preset, selecione o novo destino na ficha e salve de novo.
+
 ## MIDI Learn direto no knob
 
 1. Clique com o botão direito no knob e escolha **MIDI Learn (global)**. Para digitar um número, escolha **Editar valor**.

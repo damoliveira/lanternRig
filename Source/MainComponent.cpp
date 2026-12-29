@@ -1038,6 +1038,43 @@ MainComponent::MainComponent()
     addAndMakeVisible(callModeButton);
 
     // Consolidated Stage Menu (MIDI Learn, MIDI Map, Phone Wi-Fi Remote, Save As, Revert) — eliminates top-bar clutter!
+    setlistButton.setWantsKeyboardFocus(false);
+    setlistButton.setTooltip("Repertorio, cenas e navegacao de palco");
+    setlistButton.onClick = [this]
+    {
+        if (!presetManager) return;
+        if (!setlistWindow)
+            setlistWindow = std::make_unique<SetlistWindow>(*presetManager,[this](const SetSong& song) -> juce::String
+            {
+                if (patchDirty) return "Salve ou reverta o preset atual antes da troca.";
+                const auto [bank,patch] = song.locate(presetManager->getBanks());
+                if (bank < 0 || patch < 0) return "Preset ausente. Revise o vinculo da musica.";
+                auto* target = presetManager->getPatch(bank,patch);
+                if (!target || !target->file.existsAsFile()) return "Arquivo do preset ausente.";
+                if (currentBankIndex != bank)
+                {
+                    if (!presetManager->selectBank(bank)) return "Banco indisponivel.";
+                    refreshBankList();
+                    refreshPresetList();
+                }
+                loadPresetByIndex(patch);
+                // Start directly on the requested scene, even with pedal-controlled morph.
+                currentSceneIndex = song.scene;
+                selectSceneByIndex(song.scene);
+                {
+                    const juce::ScopedValueSetter<bool> guard(restoringRevision,true);
+                    setBpmValue(float(song.bpm));
+                }
+                if (song.pad == 2) rigState.padKey.store(song.key % 12);
+                if (song.pad != 0) rigState.padEnabled.store(song.pad == 2);
+                updateStageHudVisuals();
+                resetHistory();
+                saveLastSessionState();
+                return {};
+            });
+        setlistWindow->open(currentPresetIndex,currentSceneIndex,juce::roundToInt(rigState.bpm.load()));
+    };
+    addAndMakeVisible(setlistButton);
     stageMenuButton.setWantsKeyboardFocus(false);
     stageMenuButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF142A22));
     stageMenuButton.setColour(juce::TextButton::textColourOffId, PixelPalette::textGold);
@@ -2373,6 +2410,7 @@ MainComponent::MainComponent()
 
 MainComponent::~MainComponent()
 {
+    setlistWindow.reset();
     levelMatchWindow.reset();
     saveLastSessionState();
     stopTimer();
@@ -2790,6 +2828,7 @@ void MainComponent::loadPresetByIndex(int index, const PresetData* revision)
     currentBankIndex   = presetManager->getActiveBankIndex();
     currentPresetIndex = index;
     const juce::ScopedValueSetter<bool> guard(restoringRevision,true);
+    if (setlistWindow) setlistWindow->detachSong();
     ++patchGeneration;
     morph.stop();
     morphUiDue=0;
@@ -3732,6 +3771,12 @@ bool MainComponent::keyPressed(const juce::KeyPress& key)
     if (dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent()) != nullptr
         || juce::ModalComponentManager::getInstance()->getNumModalComponents() > 0)
         return false;
+    if (setlistWindow && setlistWindow->stageOn()
+        && (key == juce::KeyPress::pageUpKey || key == juce::KeyPress::pageDownKey))
+    {
+        setlistWindow->step(key == juce::KeyPress::pageUpKey ? -1 : 1);
+        return true;
+    }
     if (key.getModifiers().isCommandDown() && !key.getModifiers().isAltDown())
     {
         const int code=key.getKeyCode();
@@ -4406,7 +4451,7 @@ void MainComponent::refreshCorpsThemeWidgets()
     presetBox.setColour(juce::ComboBox::backgroundColourId, PixelPalette::panelWell);
     presetBox.setColour(juce::ComboBox::textColourId,       LanternUI::gold);
 
-    for (auto* navBtn : { &presetPrevButton, &presetNextButton, &stageMenuButton, &assignMatrixButton,
+    for (auto* navBtn : { &presetPrevButton, &presetNextButton, &setlistButton, &stageMenuButton, &assignMatrixButton,
                           &patchEditButton, &captureButton, &matchButton, &morphButton, &ambientButton })
     {
         navBtn->setColour(juce::TextButton::buttonColourId,  wellTint);
@@ -4725,7 +4770,10 @@ void MainComponent::timerCallback()
 
     const int presetStep = midiMgr.consumePendingPresetStep();
     if (presetStep != 0)
-        stepPreset(presetStep);
+    {
+        if (setlistWindow && setlistWindow->stageOn()) setlistWindow->step(presetStep);
+        else stepPreset(presetStep);
+    }
 
     const int sceneRecall = midiMgr.consumePendingSceneRecall();
     if (sceneRecall >= 0)
@@ -5241,7 +5289,7 @@ void MainComponent::resized()
     // Weighted widths preserve the four groups even at the 1100 px logical minimum.
     struct Tool { juce::Component* control; int width; int gap; };
     const Tool layout[] {
-        {&patchEditButton,58,3}, {&captureButton,68,3}, {&matchButton,58,11},
+        {&setlistButton,70,3}, {&patchEditButton,58,3}, {&captureButton,68,3}, {&matchButton,58,11},
         {&morphButton,58,3}, {&ambientButton,74,3}, {&padHudButton,68,3}, {&studioDeckButton,56,11},
         {&assignMatrixButton,62,3}, {&stageMenuButton,54,3}, {&phoneRemoteButton,58,3}, {&callModeButton,78,11},
         {&globalTrimButton,94,3}, {&outProfileButton,62,3}, {&globalEqButton,34,3},

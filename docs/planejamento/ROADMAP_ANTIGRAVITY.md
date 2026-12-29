@@ -21,7 +21,7 @@ O Codex revisa os resultados, resolve conflitos, atualiza este índice, gera o P
 
 1. Central NAM/IR, entregue para validação com guitarra.
 2. MIDI Learn global nos knobs compatíveis com indicador de CC, confirmação e remoção. Validar em pedaleira física. ASSIGN por parâmetro implementado com limites, inversão, curvas por preset e indicador ASG. Validar os controles com pedaleira e conferir a troca de presets. Prever destinos independentes para os segundos slots e as instâncias extras. Manter as macros independentes para uma revisão futura.
-3. Setlist para apresentações.
+3. Setlist implementada. Validar navegação de palco com pedaleira física e troca entre bancos.
 4. Oito novos drives implementados a pedido do usuário. Validar a resposta com guitarra.
 5. Novas modulações.
 6. Novos delays e reverbs.
@@ -122,7 +122,7 @@ Cada caixa é uma entrega. Dividir efeitos múltiplos em commits por modelo. As 
 
 ### 6 • Apresentação ao vivo e transições
 
-- [ ] Setlist com música, ordem, tom, BPM, referência estável ao preset, cenas, pad, observações e partes. Tela de apresentação com música atual/próxima, navegação MIDI e teclado. Tratar preset ausente e reordenação.
+- [x] Setlist com música, ordem, tom, BPM, referência estável ao preset, cenas, pad, observações e partes. Tela de apresentação com música atual/próxima, navegação MIDI e teclado. Tratar preset ausente e reordenação.
 - [x] Scene Morph com tempos de ida e volta, footswitch e expressão. Frequências e tempos positivos em escala logarítmica, seletores com histerese e teste de reversão no meio do percurso.
 - [x] Smart Level Match entre presets, com prévia e confirmação.
 - [x] Auto Gain Match por bloco. Comparar a saída da cadeia com o bloco desligado e ligado para preservar a saturação dos efeitos posteriores.
