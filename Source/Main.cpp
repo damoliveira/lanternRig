@@ -2,6 +2,7 @@
 #include "BinaryData.h"
 #include "MainComponent.h"
 #include "UI/CorpsThemeManager.h"
+#include "Audio/AssetLibraryManager.h"
 
 namespace worship
 {
@@ -15,6 +16,18 @@ public:
 
     void initialise(const juce::String& args) override
     {
+        if (args.trim() == "--sync-icon")
+        {
+            const auto session = AssetLibrary::loadLastSession();
+            CorpsVisualConfig cfg;
+            cfg.themeCorps = CorpsThemeManager::corpsFromSlug(session.corpsThemeId);
+            cfg.customIconCorps = CorpsThemeManager::corpsFromSlug(session.customIconCorpsId);
+            cfg.iconShape = CorpsThemeManager::shapeFromSlug(session.iconShape);
+            cfg.syncIconWithTheme = session.syncIconWithTheme;
+            setApplicationReturnValue(session.valid && CorpsThemeManager::instance().syncExecutableIcon(cfg) ? 0 : 1);
+            quit();
+            return;
+        }
         if (args.trim() == "--export-icons")
         {
             juce::File file;
@@ -31,7 +44,10 @@ public:
 
     void shutdown() override
     {
+        if (!mainWindow) return;
+        const auto config = CorpsThemeManager::instance().getVisualConfig();
         mainWindow.reset();
+        CorpsThemeManager::instance().syncExecutableIcon(config);
     }
 
     void systemRequestedQuit() override

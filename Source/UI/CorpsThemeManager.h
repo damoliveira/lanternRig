@@ -100,6 +100,7 @@ public:
 
     /** Exports a multi-resolution Windows .ico (16, 32, 48, 64, 256 px) into Assets/Icons. */
     bool exportShortcutIco(CorpsId corps, CorpsIconShape shape, juce::File& outFile);
+    bool syncExecutableIcon(const CorpsVisualConfig&);
 
     /**
      * Creates or updates "Rig Dos Lanterna.lnk" on the Windows Desktop AND in Shortcuts

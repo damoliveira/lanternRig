@@ -720,6 +720,116 @@ bool CorpsThemeManager::exportShortcutIco(CorpsId corps, CorpsIconShape shape, j
     return outFile.replaceWithData(icoData.getData(), icoData.getSize());
 }
 
+bool CorpsThemeManager::syncExecutableIcon(const CorpsVisualConfig& cfg)
+{
+#if JUCE_WINDOWS
+    const auto exe = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
+    if (!exe.getFileName().equalsIgnoreCase("LanternRig.exe")) return false;
+    const auto module = GetModuleHandleW(nullptr);
+    const auto* base = reinterpret_cast<const BYTE*>(module);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    // Changing a signed image would invalidate Authenticode.
+    if (nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_SECURITY].Size) return false;
+
+    juce::File ico;
+    juce::MemoryBlock bytes;
+    if (!exportShortcutIco(cfg.effectiveIconCorps(),cfg.iconShape,ico) || !ico.loadFileAsData(bytes))
+        return false;
+    constexpr int count = 5;
+    constexpr WORD language = 0x409;
+    const auto* data = static_cast<const BYTE*>(bytes.getData());
+    if (bytes.getSize() < 6+16*count || std::memcmp(data,"\0\0\1\0\5\0",6)) return false;
+    // JUCE generates two named groups. Both can share the same five PNG frames.
+    const wchar_t* groups[] = { L"IDI_ICON1", L"IDI_ICON2" };
+    BYTE group[6+14*count] {};
+    std::memcpy(group,data,6);
+    DWORD sizes[count]{}, offsets[count]{};
+    for (int i=0; i<count; ++i)
+    {
+        const auto* entry = data+6+i*16;
+        std::memcpy(&sizes[i],entry+8,4);
+        std::memcpy(&offsets[i],entry+12,4);
+        if (!sizes[i] || size_t(offsets[i])+sizes[i]>bytes.getSize()) return false;
+        std::memcpy(group+6+i*14,entry,12);
+        group[6+i*14+12] = BYTE(i+1);
+    }
+    auto matches = [&](HMODULE image)
+    {
+        auto same = [image](LPCWSTR type,LPCWSTR name,const void* expected,DWORD length)
+        {
+            auto res = FindResourceExW(image,type,name,0x409);
+            if (!res || SizeofResource(image,res)!=length) return false;
+            const auto* raw = LockResource(LoadResource(image,res));
+            return raw && !std::memcmp(raw,expected,length);
+        };
+        for (auto name : groups)
+            if (!same(MAKEINTRESOURCEW(14),name,group,sizeof(group))) return false;
+        for (int i=0; i<count; ++i)
+            if (!same(MAKEINTRESOURCEW(3),MAKEINTRESOURCEW(i+1),data+offsets[i],sizes[i])) return false;
+        return true;
+    };
+    if (matches(module)) return true;
+    for (auto name : groups)
+        if (!FindResourceExW(module,MAKEINTRESOURCEW(14),name,language)) return false;
+
+    // Prepare and verify a sibling temporary file before releasing the running image.
+    const auto folder = exe.getParentDirectory();
+    const auto token = juce::Uuid().toString();
+    const auto temp = folder.getChildFile(".lantern-" + token + ".tmp");
+    if (!CopyFileW(exe.getFullPathName().toWideCharPointer(),temp.getFullPathName().toWideCharPointer(),TRUE))
+        return false;
+    auto fail = [&] { temp.deleteFile(); return false; };
+    auto update = BeginUpdateResourceW(temp.getFullPathName().toWideCharPointer(),FALSE);
+    if (!update) return fail();
+    bool ok = true;
+    for (int i=0; i<count; ++i)
+        ok = ok && UpdateResourceW(update,MAKEINTRESOURCEW(3),MAKEINTRESOURCEW(i+1),language,
+                                   const_cast<BYTE*>(data+offsets[i]),sizes[i]);
+    for (auto name : groups)
+        ok = ok && UpdateResourceW(update,MAKEINTRESOURCEW(14),name,language,group,sizeof(group));
+    if (!EndUpdateResourceW(update,!ok) || !ok) return fail();
+    auto check = LoadLibraryExW(temp.getFullPathName().toWideCharPointer(),nullptr,
+                               LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    if (!check) return fail();
+    ok = matches(check) && FindResourceW(check,MAKEINTRESOURCEW(1),MAKEINTRESOURCEW(16));
+    FreeLibrary(check);
+    if (!ok) return fail();
+
+    // Windows holds the image until process exit. Use the system PowerShell only
+    // for the deferred replacement. Paths are never interpolated into the command.
+    wchar_t systemDir[MAX_PATH]{};
+    if (!GetSystemDirectoryW(systemDir,MAX_PATH)) return fail();
+    const auto shell = juce::File(juce::String(systemDir)).getChildFile("WindowsPowerShell/v1.0/powershell.exe");
+    const auto script = juce::String("$ErrorActionPreference='Stop';$owner=")
+        + juce::String(int(GetCurrentProcessId())) + ";$tmp='.lantern-" + token + ".tmp';"
+        + "$stamp=" + juce::String(exe.getLastModificationTime().toMilliseconds()) + ";"
+        + R"ps($dir=[Environment]::CurrentDirectory;
+            $src=[IO.Path]::Combine($dir,$tmp);
+            $dst=[IO.Path]::Combine($dir,'LanternRig.exe');
+            try {
+                $p=Get-Process -Id $owner -ErrorAction SilentlyContinue;
+                if ($p -and !$p.WaitForExit(15000)) { return };
+                if ([DateTimeOffset]::new([IO.File]::GetLastWriteTimeUtc($dst)).ToUnixTimeMilliseconds() -ne $stamp) { return };
+                $backup=$src+'.bak';
+                [IO.File]::Replace($src,$dst,$backup);
+                [IO.File]::Delete($backup)
+            } finally { if ([IO.File]::Exists($src)) { [IO.File]::Delete($src) } })ps";
+    std::wstring cmd = (shell.getFullPathName().quoted() + " -NoProfile -NonInteractive -Command \"" + script + "\"").toWideCharPointer();
+    STARTUPINFOW start {};
+    start.cb=sizeof(start);
+    PROCESS_INFORMATION child {};
+    if (!CreateProcessW(shell.getFullPathName().toWideCharPointer(),cmd.data(),nullptr,nullptr,FALSE,
+                        CREATE_NO_WINDOW,nullptr,folder.getFullPathName().toWideCharPointer(),&start,&child))
+        return fail();
+    CloseHandle(child.hThread);
+    CloseHandle(child.hProcess);
+    return true;
+#else
+    juce::ignoreUnused(cfg);
+    return false;
+#endif
+}
+
 bool CorpsThemeManager::updateShortcutLinks(bool createIfMissing, juce::String* outSummary)
 {
 #if JUCE_WINDOWS

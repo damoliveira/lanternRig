@@ -418,7 +418,7 @@ private:
     {
         if (onConfigChanged)
             onConfigChanged(cfg);
-        statusText = juce::String::fromUTF8("\xE2\x9C\x93 Tema, janela e atalhos (.LNK) atualizados!");
+        statusText = juce::String::fromUTF8("Tema aplicado. O EXE recebe o novo ícone ao fechar.");
         statusIsError = false;
         syncControlsFromManager();
         repaint();

@@ -216,7 +216,9 @@ Se houver **estalos**, experimente Balanced e um buffer maior. Se o som perder c
 | `Shortcuts/` | Atalho local criado pelo seletor de tropa |
 | `Settings/` | Configurações de áudio, MIDI, sessão e catálogo local |
 
-Para trocar o ícone, escolha a tropa e a forma no seletor e atualize os atalhos. No Windows, também é possível abrir **Propriedades → Alterar ícone** no atalho e escolher um arquivo em `Assets/Icons/`. Para gerar novamente os 18 arquivos a partir de `Assets/Corps/`, feche o app e execute `.\LanternRig.exe --export-icons` na raiz.
+Escolha a tropa e a forma no seletor. A janela e os atalhos existentes mudam na hora. Ao fechar normalmente no Windows, o LanternRig prepara o ícone do próprio EXE e usa o Windows PowerShell para concluir a troca depois que o processo termina. Aguarde alguns segundos antes de reabrir. Se o Explorador ainda mostrar a imagem anterior, pressione **F5**.
+
+A sincronização requer permissão de escrita na pasta e preserva executáveis assinados. Como o Git acompanha `LanternRig.exe`, uma troca de ícone pode aparecer como alteração local. Para reaplicar a seleção salva após compilar, feche o app e execute `.\LanternRig.exe --sync-icon` na raiz. Para recriar os 18 arquivos de `Assets/Icons/` a partir de `Assets/Corps/`, use `.\LanternRig.exe --export-icons`.
 
 O app migra as configurações antigas para `Settings/` ao acessá-las. Se já existir uma cópia nessa pasta, ela tem prioridade e o arquivo antigo permanece na raiz.
 
