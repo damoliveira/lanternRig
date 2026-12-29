@@ -42,6 +42,7 @@ As verificações de desempenho e escuta abaixo acompanham as entregas.
 
 ## Ponto de retomada
 
+- Shimmer distribui o cálculo da altura ao longo de cada intervalo de 6 ms. O teste `perf-shimmer-pair` compara a saída e o tempo com o processamento original. Validar com a MK300, guitarra e trocas de cena, principalmente em 44,1 kHz e 64 amostras. Conferir o contador de XRun e o relatório de picos durante a troca e depois de deixar as caudas terminarem.
 - O NAM A2 de oito canais ganhou uma rotina AVX2 para Windows x64. Os testes abaixo cobrem a saída contra o motor original e a conversão de taxa. Próxima verificação com a MK300 em 44,1 kHz e 64 amostras, usando o relatório de áudio durante trocas de cena. Na cadeia medida, o Shimmer agora ocupa mais tempo que o NAM.
 - A primeira otimização dos reverbs em `e8493af` preservou a saída dos nove modos amostra por amostra em relação a `1743b55`. A etapa seguinte distribuiu o processamento das vozes do Shimmer e mediu a cadeia com NAM. Falta validar a escuta e os picos com guitarra, interface física e trocas de cena.
 - LIB agora recusa nomes repetidos em criação e duplicação. Importar um banco com nome existente cria uma cópia numerada. A biblioteca é lida uma vez após a gravação do banco completo. Worship e Gospel Groove também têm proteção contra renomeação no motor. Live Setlist continua editável.
@@ -74,6 +75,7 @@ $ctest = Join-Path (Split-Path $cmake) ctest.exe
 if ($LASTEXITCODE) { throw "Falha nos testes" }
 & ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe text-focus
 & ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe perf-reverb
+& ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe perf-shimmer-pair
 & ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe nam Models
 & ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe nam-a2 "Models/94 Match C30 A 3 MV30.nam"
 & ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe perf-nam "Models/94 Match C30 A 3 MV30.nam"
@@ -101,7 +103,29 @@ Tempos em µs com o modelo 94 Match C30 A 3 MV30 a 48 kHz no Ryzen 7 5800H, em R
 
 Na cadeia com Shimmer, três rodadas separadas de cada versão a 48 kHz deram medianas de 240,7 → 110,5 µs em 64 amostras, 414,3 → 205,0 µs em 128 e 789,4 → 427,0 µs em 256. O RMS exibido foi 0,25626 em todas. Houve picos isolados acima do prazo nas duas versões, inclusive 31,6 ms em 128 amostras na versão otimizada. O ensaio mede tempo de parede, sujeito à carga do sistema. Em uma rodada a 44,1 kHz com 64 amostras, a cadeia atingiu 214,4 µs no percentil 95 e 536,5 µs no máximo. Falta medir ao vivo com driver e guitarra.
 
-### Shimmer em uma cadeia com NAM
+### Shimmer em seis etapas
+
+`Source/DSP/ShimmerPitch.h` divide a análise, a previsão de fase e a síntese em seis etapas. Cada voz usa a mesma janela de 32 ms e reaproveita as diferenças de fase entre frequências vizinhas. O retorno estéreo já tinha pelo menos 7,35 ms de espera. O motor escreve a contribuição das vozes 6 ms atrás na linha, antes da primeira leitura, e mantém a realimentação no tempo original. Os controles acompanham as amostras. Se a linha for curta demais, o motor usa o processamento original.
+
+O comparativo usa duas instâncias do Shimmer com o mesmo sinal sintético e alterna a ordem a cada bloco. A tabela mostra as medianas de cinco rodadas em Release no Ryzen 7 5800H, em µs, original → otimizado. O percentil 95 indica o tempo dentro do qual 95% dos blocos terminaram.
+
+| Taxa | Amostras | Média | Percentil 95 | Percentil 99 |
+| --- | ---: | ---: | ---: | ---: |
+| 44,1 kHz | 64 | 61,0 → 55,3 | 131,3 → 89,9 | 139,2 → 97,4 |
+| 44,1 kHz | 128 | 121,0 → 110,4 | 166,6 → 150,9 | 174,9 → 163,4 |
+| 44,1 kHz | 256 | 236,3 → 216,0 | 328,0 → 295,2 | 360,9 → 332,1 |
+| 48 kHz | 64 | 58,0 → 52,2 | 135,2 → 89,9 | 142,7 → 97,2 |
+| 48 kHz | 128 | 120,2 → 109,6 | 171,8 → 153,9 | 190,9 → 169,0 |
+| 48 kHz | 256 | 250,3 → 225,1 | 346,7 → 303,9 | 395,6 → 352,2 |
+| 96 kHz | 64 | 61,0 → 54,6 | 236,3 → 97,3 | 251,1 → 105,8 |
+| 96 kHz | 128 | 117,8 → 106,6 | 272,3 → 180,1 | 297,7 → 197,7 |
+| 96 kHz | 256 | 237,7 → 217,8 | 346,7 → 309,2 | 383,2 → 335,6 |
+
+As 45 comparações deram diferença zero amostra por amostra. O teste com blocos irregulares, mudança de controles e reativação também deu diferença zero. No ensaio separado com pausa prolongada e retomada, a maior diferença absoluta foi 1,73 × 10⁻⁹. A entrada das harmonias permaneceu em 91,75 ms com pré-delay zero a 48 kHz. Rever a ordem das etapas ao atualizar Signalsmith Stretch 1.4.0 e repetir os dois testes.
+
+Na cadeia com o NAM 94 Match C30 e Shimmer a 44,1 kHz com 64 amostras, uma passagem offline registrou 185,2 µs no percentil 95 e 341,6 µs no máximo para um prazo de 1.451,25 µs. Os testes não incluem o driver nem a interface gráfica. Repetir com áudio real antes de concluir sobre estalos.
+
+### Shimmer em uma cadeia com NAM antes da divisão em seis etapas
 
 Ao iniciar com alturas diferentes, o Shimmer adianta o relógio de análise da voz B em meia janela de avanço (3 ms) usando silêncio. A saída desse trecho é descartada. As vozes recebem o mesmo intervalo de áudio real e mantêm a janela de análise de 32 ms. Em uníssono, as duas iniciam alinhadas. O alinhamento é escolhido ao iniciar ou sair do repouso para evitar reinicializações durante uma nota.
 

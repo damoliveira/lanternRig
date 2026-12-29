@@ -1982,6 +1982,90 @@ void basicReverbResponses()
     }
 }
 
+// Use the same excitation and alternate the order so both schedules run
+// against the same CPU load. Timings are diagnostic, never pass/fail criteria.
+void shimmerSchedule(bool benchmark)
+{
+    juce::ScopedNoDenormals noDenormals;
+    for (int rate : {44100, 48000, 96000})
+    for (int size : {64, 128, 256})
+    {
+        if (!benchmark && size != 128) continue;
+        RigState s;
+        s.sampleRate = rate;
+        s.bufferSize = size;
+        s.reverbEnabled = true;
+        s.reverbMode = int(ReverbMode::Shimmer);
+        s.reverbMix = s.reverbShimmer = 1.f;
+        s.reverbMod = .47f;
+        s.reverbDecay = .72f;
+        s.shimmer.set({12, 19, .4f, .62f, .65f});
+        StereoReverb oldFx, newFx;
+        oldFx.prepare(rate, size, false);
+        newFx.prepare(rate, size);
+        const int count = rate * 3 / size;
+        std::vector<double> before(count), after(count);
+        double error = 0, energy = 0, peak = 0;
+        int pos = 0;
+        for (int b = -rate / (4*size); b < count; ++b)
+        {
+            if (!benchmark && b == count/5)
+            {
+                s.shimmer.balance = .75f;
+                s.shimmer.colour = .3f;
+                s.reverbMod = .2f;
+                s.reverbShimmer = .8f;
+            }
+            if (!benchmark && b == count/3) s.shimmer.pitchB = 0;
+            if (!benchmark && b == count/2) s.reverbShimmer = 0.f;
+            if (!benchmark && b == 3*count/5)
+            {
+                s.shimmer.pitchA = s.shimmer.pitchB = -12;
+                s.reverbShimmer = .9f;
+            }
+            std::array<float,256> l, r, a, d;
+            const int n = benchmark ? size : 1 + (73*(b+count) % size);
+            for (int i = 0; i < n; ++i, ++pos)
+            {
+                const double t = pos * juce::MathConstants<double>::twoPi / rate;
+                l[i] = r[i] = a[i] = d[i] = (!benchmark && b > 3*count/4) ? 0.f
+                    : float(.11*std::sin(110*t) + .04*std::sin(277.18*t) + .03*std::sin(659*t));
+            }
+            auto measure = [&](StereoReverb& fx, float* left, float* right)
+            {
+                const auto start = juce::Time::getHighResolutionTicks();
+                fx.processStereo(left, right, n, s);
+                return 1.e6 * juce::Time::highResolutionTicksToSeconds(juce::Time::getHighResolutionTicks()-start);
+            };
+            double ta, tb;
+            if (b % 2) { ta = measure(oldFx, l.data(), r.data()); tb = measure(newFx, a.data(), d.data()); }
+            else { tb = measure(newFx, a.data(), d.data()); ta = measure(oldFx, l.data(), r.data()); }
+            if (b >= 0) { before[b] = ta; after[b] = tb; }
+            for (int i = 0; i < n; ++i)
+            {
+                const double dl = l[i]-a[i], dr = r[i]-d[i];
+                error += dl*dl + dr*dr;
+                energy += l[i]*l[i] + r[i]*r[i];
+                peak = std::max({peak, std::abs(dl), std::abs(dr)});
+            }
+        }
+        std::cout << "Shimmer rate=" << rate << " buffer=" << size
+                  << " relative=" << std::sqrt(error/energy) << " peak=" << peak;
+        if (benchmark)
+        {
+            std::sort(before.begin(), before.end());
+            std::sort(after.begin(), after.end());
+            const auto mean = [count](const auto& x) { return std::accumulate(x.begin(),x.end(),0.)/count; };
+            std::cout << " mean=" << mean(before) << "/" << mean(after)
+                      << " p95=" << before[count*95/100] << "/" << after[count*95/100]
+                      << " p99=" << before[count*99/100] << "/" << after[count*99/100];
+        }
+        std::cout << std::endl;
+        check(energy > 0 && std::isfinite(energy) && error == 0,
+              "Staged Shimmer differs from the original signal");
+    }
+}
+
 void shimmerWake()
 {
     juce::ScopedNoDenormals noDenormals;
@@ -1993,10 +2077,11 @@ void shimmerWake()
         s.reverbDecay = s.reverbPreDelayMs = s.reverbMod = 0;
         s.reverbMix = s.reverbShimmer = 1;
         s.shimmer.set({12, 12, 1.f, 0.f, 0.6f});
-        StereoReverb fx;
+        StereoReverb fx, reference;
         fx.prepare(rate, 256);
+        reference.prepare(rate, 256, false);
         std::array<float, 256> left {}, right {};
-        double peakInPause = 0;
+        double peakInPause = 0, peakDifference = 0;
         constexpr int sizes[] { 64, 127, 17, 256, 93 };
         int block = 0;
         for (int pass = 0; pass < 2; ++pass)
@@ -2013,10 +2098,14 @@ void shimmerWake()
                 for (int i = 0; i < n; ++i)
                     left[i] = right[i] = pos + i < rate
                         ? float(0.12 * std::sin(juce::MathConstants<double>::twoPi * 220 * (pos + i) / rate)) : 0.f;
+                auto oldL = left, oldR = right;
+                reference.processStereo(oldL.data(), oldR.data(), n, s);
                 fx.processStereo(left.data(), right.data(), n, s);
                 for (int i = 0; i < n; ++i)
                 {
                     check(std::isfinite(left[i] + right[i]), "Shimmer wake produced invalid sample");
+                    peakDifference = std::max({peakDifference, double(std::abs(left[i]-oldL[i])),
+                                               double(std::abs(right[i]-oldR[i]))});
                     if (pos + i >= rate / 2 && pos + i < rate)
                     {
                         const double phase = juce::MathConstants<double>::twoPi * hz * (pos + i) / rate;
@@ -2031,6 +2120,8 @@ void shimmerWake()
             check(std::hypot(real, imag) / rate > .0001, "Shimmer pitch missing on either side of pause");
         }
         check(peakInPause < 1.e-6, "Shimmer left audible samples during silence");
+        std::cout << "Shimmer wake " << rate << " Hz peak difference=" << peakDifference << std::endl;
+        check(peakDifference < 1.e-6, "Shimmer wake differs from original");
     }
 }
 
@@ -2626,6 +2717,7 @@ void reverb()
     hexRegression();
     reverbTailLevels();
     shimmerVoices();
+    shimmerSchedule(false);
     shimmerWake();
     shimmerExtremes();
     basicReverbResponses();
@@ -3525,6 +3617,7 @@ int main(int argc, char** argv)
         }
         const auto test = argc == 2 ? juce::String(argv[1]) : juce::String();
         if (test == "perf-reverb") benchmarkReverbs();
+        else if (test == "perf-shimmer-pair") shimmerSchedule(true);
         else if (test == "presets") presets();
         else if (test == "pog") pog();
         else if (test == "cab") cab();

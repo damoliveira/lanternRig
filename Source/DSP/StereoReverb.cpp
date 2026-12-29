@@ -1,4 +1,5 @@
 #include "DSP/StereoReverb.h"
+#include "DSP/ShimmerPitch.h"
 #include "DSP/Hadamard.h"
 #include <algorithm>
 #include <cmath>
@@ -26,7 +27,7 @@ inline float readRingHermite(const float* buf, int mask, int writePos, float del
 
 } // namespace
 
-void StereoReverb::prepare(double sampleRate, int maxBlockSize)
+void StereoReverb::prepare(double sampleRate, int maxBlockSize, bool spreadShimmer)
 {
     fs       = std::max(8000.0, sampleRate);
     maxBlock = std::max(64, maxBlockSize);
@@ -123,8 +124,13 @@ void StereoReverb::prepare(double sampleRate, int maxBlockSize)
     const int shimBlock    = std::max(512, int(std::round(fs*.032)));
     const int shimInterval = std::max(96, int(std::round(fs*.006)));
     shimmerQuantum = std::max(16,int(std::round(fs*.001)));
-    shimmerStretch.configure(1, shimBlock, shimInterval, false);
-    shimmerStretchB.configure(1, shimBlock, shimInterval, false);
+    // Split spectral work over a hop. The shortest return tap (7.35 ms)
+    // must still be ahead of the resulting 6 ms write-back, even at low rates.
+    const bool split = spreadShimmer && int(shimmerField.front().baseDelaySamples) > shimInterval;
+    shimmerStretch.configure(1, shimBlock, shimInterval, split);
+    shimmerStretchB.configure(1, shimBlock, shimInterval, split);
+    shimmerControls.assign(split ? size_t(shimInterval) : 0, {});
+    appliedShimmerCutoff = -1.f;
     // Half a hop separates the two expensive FFTs without increasing
     // analysis/synthesis latency or shortening the spectral window.
     shimmerSilence.assign(size_t(shimInterval / 2), 0.f);
@@ -470,23 +476,29 @@ void StereoReverb::configureModeGeometry(ReverbMode mode, bool crossfadeFromCurr
     }
 }
 
-void StereoReverb::processShimmerQuantum(bool unison) noexcept
+void StereoReverb::processShimmerQuantum(int pitchA, int pitchB) noexcept
 {
+    const bool unison = pitchA == pitchB;
+    const auto process = [](auto& voice, float* src, float* dst, int size, int pitch)
+    {
+        if (voice.splitComputation())
+            voice.process(ShimmerInput{src, pitch}, size, dst, size);
+        else
+            voice.process(&src, size, &dst, size);
+    };
     float energy = 0;
     for (float x : shimmerFeedBuf) energy += x * x;
     // Match Signalsmith's energy floor, measured over the input quantum.
     const bool silent = energy < 1.e-15f;
-    float* b[] { shimmerVoiceB.data() };
     if (shimmerSleeping)
     {
         // Prime B during the silent lead-in if available. Discard this
         // output: both live voices consume exactly the same sample range.
         if (!shimmerBPrimed && !unison)
         {
-            float* silence[] { shimmerSilence.data() };
             const auto offset = int(shimmerSilence.size());
-            shimmerStretchB.process(silence, offset, b, offset);
-            juce::FloatVectorOperations::clear(b[0], shimmerQuantum);
+            process(shimmerStretchB, shimmerSilence.data(), shimmerVoiceB.data(), offset, pitchB);
+            juce::FloatVectorOperations::clear(shimmerVoiceB.data(), shimmerQuantum);
             shimmerBPrimed = true;
         }
         if (silent) return;
@@ -509,10 +521,8 @@ void StereoReverb::processShimmerQuantum(bool unison) noexcept
         return;
     }
 
-    float* source[] { shimmerFeedBuf.data() };
-    float* a[] { shimmerOutBuf.data() };
-    shimmerStretch.process(source, shimmerQuantum, a, shimmerQuantum);
-    shimmerStretchB.process(source, shimmerQuantum, b, shimmerQuantum);
+    process(shimmerStretch, shimmerFeedBuf.data(), shimmerOutBuf.data(), shimmerQuantum, pitchA);
+    process(shimmerStretchB, shimmerFeedBuf.data(), shimmerVoiceB.data(), shimmerQuantum, pitchB);
 }
 
 void StereoReverb::processStereo(float* left, float* right, int numSamples, RigState& state,
@@ -708,13 +718,15 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
     const bool runShimmer = !autoProtected && (mode == ReverbMode::Shimmer)
         && (shimN > 0.005f || shimmerSmooth.getCurrentValue() > 0.005f);
 
-    bool shimmerUnison = false;
+    ShimmerSettings settings;
     if (runShimmer)
     {
-        const auto settings = (secondarySlot ? state.shimmer2 : state.shimmer).read();
-        shimmerUnison = settings.pitchA == settings.pitchB;
-        shimmerStretch.setTransposeSemitones(static_cast<float>(settings.pitchA), 0.18f);
-        shimmerStretchB.setTransposeSemitones(static_cast<float>(settings.pitchB), 0.18f);
+        settings = (secondarySlot ? state.shimmer2 : state.shimmer).read();
+        if (!shimmerStretch.splitComputation())
+        {
+            shimmerStretch.setTransposeSemitones(float(settings.pitchA), .18f);
+            shimmerStretchB.setTransposeSemitones(float(settings.pitchB), .18f);
+        }
         if (!shimmerWasActive)
         {
             shimmerStretch.reset();
@@ -722,6 +734,8 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             voiceBalance.setCurrentAndTargetValue(settings.balance);
             shimmerRegen.setCurrentAndTargetValue(settings.regen);
             shimmerCursor = 0;
+            shimmerControlPos = 0;
+            std::fill(shimmerControls.begin(), shimmerControls.end(), ShimmerReturnSettings{});
             shimmerQuietSamples = 0;
             shimmerSleeping = true;
             shimmerBPrimed = false;
@@ -740,7 +754,6 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
                                          1900.0f * std::pow(4.6f, settings.colour));
         if (std::abs(shimCutHz - cachedShimmerLpfHz) > 15.0f)
         {
-            shimmerLpf.setLowPass(fs, static_cast<double>(shimCutHz), 0.7071);
             shimmerInputLpf.setLowPass(fs, .66*shimCutHz, .7071);
             cachedShimmerLpfHz = shimCutHz;
         }
@@ -900,18 +913,33 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             if (runShimmer)
             {
                 const auto pos=size_t(shimmerCursor);
-                const float blend=voiceBalance.getNextValue();
-                const float voices=shimmerOutBuf[pos]*std::sqrt(1.f-blend)+shimmerVoiceB[pos]*std::sqrt(blend);
-                const float sh=shimmerLpf.processSample(shimmerHpf.processSample(voices))*1.08f;
-                // Leave quiet harmonies linear, soften only the loudest peaks.
-                const float excess=std::max(0.f,std::abs(sh)-.5f);
-                const float pitchedSample=(sh-std::copysign(excess*excess/(.5f+excess),sh))*shimAmt;
-                // Only delayed pickups reach the mix. Scatter both voices through
-                // a short stereo field with an orthogonal feedback matrix.
-                const float leftTap = shimmerReturn[0].process(pitchedSample, .59f, modVal);
-                const float rightTap = shimmerReturn[1].process(pitchedSample, .59f, modVal);
-                const float seedL=shimmerReturn[2].process(leftTap,.54f,modVal);
-                const float seedR=shimmerReturn[3].process(rightTap,.54f,modVal);
+                const int hop = int(shimmerControls.size());
+                ShimmerReturnSettings control {voiceBalance.getNextValue(), shimAmt, cachedShimmerLpfHz, {}};
+                for (size_t k = 0; k < shimmerReturn.size(); ++k)
+                    control.delays[k] = shimmerReturn[k].nextDelay(modVal);
+                if (hop)
+                {
+                    std::swap(control, shimmerControls[size_t(shimmerControlPos)]);
+                    if (++shimmerControlPos == hop) shimmerControlPos = 0;
+                }
+                float seedL = 0.f, seedR = 0.f;
+                if (control.cutoff > 0.f)
+                {
+                    if (appliedShimmerCutoff != control.cutoff)
+                    {
+                        shimmerLpf.setLowPass(fs, control.cutoff, 0.7071);
+                        appliedShimmerCutoff = control.cutoff;
+                    }
+                    const float voices = shimmerOutBuf[pos]*std::sqrt(1.f-control.balance)
+                                       + shimmerVoiceB[pos]*std::sqrt(control.balance);
+                    const float sh = shimmerLpf.processSample(shimmerHpf.processSample(voices))*1.08f;
+                    const float excess = std::max(0.f, std::abs(sh)-.5f);
+                    const float pitchedSample = (sh-std::copysign(excess*excess/(.5f+excess),sh))*control.amount;
+                    const float leftTap = shimmerReturn[0].processAtDelay(pitchedSample, .59f, control.delays[0]);
+                    const float rightTap = shimmerReturn[1].processAtDelay(pitchedSample, .59f, control.delays[1]);
+                    seedL = shimmerReturn[2].processAtDelay(leftTap, .54f, control.delays[2]);
+                    seedR = shimmerReturn[3].processAtDelay(rightTap, .54f, control.delays[3]);
+                }
                 float taps[4],sum=0;
                 for(size_t k=0;k<4;++k)
                 {
@@ -925,7 +953,14 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
                 haloR=.82f*(taps[1]-taps[3]);
                 const float seeds[]{seedL,seedR,-seedR,seedL};
                 for(size_t k=0;k<4;++k)
-                    shimmerField[k].write(.56f*seeds[k]+(.52f+.19f*regen)*(taps[k]-.5f*sum));
+                {
+                    auto& line = shimmerField[k];
+                    // Feedback stays on the original clock. Deposit each delayed
+                    // seed in its own earlier slot before either tap reads it.
+                    const auto slot = size_t((line.writePos - hop) & line.mask);
+                    line.write((.52f+.19f*regen)*(taps[k]-.5f*sum));
+                    line.buf[slot] += .56f*seeds[k];
+                }
             }
             // Reserve loop headroom at long decays, including both voices at unison.
             // The audible pitch return stays independent of this feedback limit.
@@ -975,7 +1010,7 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
                 if (++shimmerCursor == shimmerQuantum)
                 {
                     shimmerCursor=0;
-                    processShimmerQuantum(shimmerUnison);
+                    processShimmerQuantum(settings.pitchA, settings.pitchB);
                 }
             }
 
