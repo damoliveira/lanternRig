@@ -354,7 +354,7 @@ Observe CPU e o estado da proteção. Experimente Balanced em vez de Ultra e aum
 Confira o canal de entrada, a saída, Master, mute do afinador e os medidores. Se houver sinal, teste um único amp e gabinete. Desligue o monitoramento direto. Se o problema surgir em paralelo, centralize as vias, compare em mono e revise a polaridade.
 
 ### Copie a pasta completa
-Feche o aplicativo. Guarde Library, Presets, BlockFavorites, Models e IRs junto dos arquivos de configuração. Inclua global_settings.json, midi_map.json, midi_controllers.json, last_session.json e worshiprig_audio.xml quando existirem. Copie também capturas e IRs usados fora dessas pastas.
+Feche o aplicativo. Guarde Library, Presets, BlockFavorites, Models e IRs junto da pasta Settings, que inclui o catálogo capture_catalog.json, a sessão, o áudio e os mapas MIDI. Preserve as subpastas de Models e IRs para manter as referências dos presets. Copie também capturas e IRs usados fora dessas pastas.
 
 ### Restaure com conferência
 Abra a cópia em uma pasta gravável. Selecione a interface do computador de destino, confira o canal e teste um preset com NAM e IR. Se faltar um arquivo, carregue o original e salve a referência atualizada. Verifique também os favoritos que usam esse arquivo.

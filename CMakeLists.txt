@@ -325,7 +325,7 @@ endif()
 file(GENERATE
     OUTPUT "${CMAKE_BINARY_DIR}/copy_corps_assets_$<CONFIG>.cmake"
     CONTENT "
-foreach(_sub Corps Hardware)
+foreach(_sub Corps Hardware Icons)
     get_filename_component(_src \"${CMAKE_CURRENT_SOURCE_DIR}/Assets/\${_sub}\" REALPATH)
     get_filename_component(_dst \"$<TARGET_FILE_DIR:WorshipRig>/Assets/\${_sub}\" REALPATH)
     if(NOT _src STREQUAL _dst AND EXISTS \"\${_src}\")

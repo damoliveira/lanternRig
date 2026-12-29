@@ -13,12 +13,12 @@ for name, file in [('R','AtkinsonHyperlegible-Regular'), ('B','AtkinsonHyperlegi
                    ('M','JetBrainsMono-SemiBold')]:
     fonts.registerFont(TTFont(name,str(root/'Assets'/'Fonts'/(file+'.ttf'))))
 
-pages = (root/'MANUAL_LANTERNRIG.md').read_text(encoding='utf8').split('\n## ')[1:]
+pages = (root/'docs'/'MANUAL_LANTERNRIG.md').read_text(encoding='utf8').split('\n## ')[1:]
 groups = [(0,'Primeiros passos'),(3,'Construção do timbre'),(8,'Tempo e espaço'),
           (14,'Repertório'),(18,'Ao vivo')]
 assert len(pages)==22
 W,H=A4
-c=canvas.Canvas(str(root/'LanternRig_Manual_Oficial.pdf'),pagesize=A4,pageCompression=1,invariant=1)
+c=canvas.Canvas(str(root/'docs'/'LanternRig_Manual_Oficial.pdf'),pagesize=A4,pageCompression=1,invariant=1)
 c.setTitle('LanternRig | Guia do usuário')
 c.setAuthor('LanternRig')
 c.setViewerPreference('DisplayDocTitle','true')

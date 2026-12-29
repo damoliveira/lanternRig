@@ -14,7 +14,7 @@ class CaptureBrowser final : public juce::Component, private juce::ListBoxModel,
     AudioEngine& engine;
     RigState& state;
     std::function<void()> changed;
-    CaptureCatalog catalog {AssetLibrary::getRootDirectory().getChildFile("capture_catalog.json")};
+    CaptureCatalog catalog {AssetLibrary::getSettingsFile("capture_catalog.json")};
     juce::Array<File> models, irs, shown;
     File current, pins[2];
     juce::ListBox list;

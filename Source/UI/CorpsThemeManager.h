@@ -98,11 +98,11 @@ public:
     /** Updates DocumentWindow icon + Win32 WM_SETICON (ICON_BIG 256 & ICON_SMALL 32) with zero GDI leaks. */
     void applyWindowAndTaskbarIcon(juce::TopLevelWindow* topWindow);
 
-    /** Exports a multi-resolution Windows .ico (16, 32, 48, 64, 256 px) into the app root folder. */
-    bool exportActiveShortcutIco(juce::File& outFile);
+    /** Exports a multi-resolution Windows .ico (16, 32, 48, 64, 256 px) into Assets/Icons. */
+    bool exportShortcutIco(CorpsId corps, CorpsIconShape shape, juce::File& outFile);
 
     /**
-     * Creates or updates "Rig Dos Lanterna.lnk" on the Windows Desktop AND in the app root folder
+     * Creates or updates "Rig Dos Lanterna.lnk" on the Windows Desktop AND in Shortcuts
      * pointing to the active Corps/Shape .ico and notifies Windows Explorer immediately.
      */
     bool updateShortcutLinks(bool createIfMissing, juce::String* outSummary = nullptr);

@@ -55,7 +55,7 @@ public:
         exportIcoBtn.setButtonText("Atualizar Atalhos & .ICO");
         exportIcoBtn.setWantsKeyboardFocus(false);
         exportIcoBtn.setTooltip(juce::String::fromUTF8(
-            "Cria ou atualiza os atalhos Rig Dos Lanterna.lnk (Desktop + pasta do app) com o .ICO da Tropa selecionada"));
+            "Cria ou atualiza os atalhos Rig Dos Lanterna.lnk (Desktop + Shortcuts) com o .ICO da Tropa selecionada"));
         exportIcoBtn.onClick = [this]
         {
             juce::String summary;

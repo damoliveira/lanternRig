@@ -63,6 +63,7 @@ class AssetLibrary
 public:
     /** Canonical persistent root directory anchored next to LanternRig.exe (never CWD). */
     static juce::File getRootDirectory();
+    static juce::File getSettingsFile(const juce::String& name);
 
     static juce::File getModelsDirectory();
     static juce::File getIrsDirectory();

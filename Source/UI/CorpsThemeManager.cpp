@@ -656,19 +656,21 @@ void CorpsThemeManager::applyWindowAndTaskbarIcon(juce::TopLevelWindow* topWindo
 #endif
 }
 
-bool CorpsThemeManager::exportActiveShortcutIco(juce::File& outFile)
+bool CorpsThemeManager::exportShortcutIco(CorpsId corps, CorpsIconShape shape, juce::File& outFile)
 {
-    const auto& src256 = getActiveIcon256();
+    const auto& src256 = getIcon256(corps, shape);
     if (!src256.isValid())
         return false;
 
     const auto rootDir = AssetLibrary::getRootDirectory();
     const juce::String fileName = "RigDosLanterna_"
-                                + juce::String(corpsToSlug(currentConfig.effectiveIconCorps()))
+                                + juce::String(corpsToSlug(corps))
                                 + "_"
-                                + juce::String(shapeToSlug(currentConfig.iconShape))
+                                + juce::String(shapeToSlug(shape))
                                 + ".ico";
-    outFile = rootDir.getChildFile(fileName);
+    outFile = rootDir.getChildFile("Assets/Icons").getChildFile(fileName);
+    if (outFile.getParentDirectory().createDirectory().failed())
+        return false;
 
     static constexpr int kSizes[5] = { 16, 32, 48, 64, 256 };
     std::array<juce::MemoryBlock, 5> pngStreams;
@@ -709,6 +711,12 @@ bool CorpsThemeManager::exportActiveShortcutIco(juce::File& outFile)
     for (size_t i = 0; i < 5; ++i)
         out.write(pngStreams[i].getData(), pngStreams[i].getSize());
 
+    out.flush(); // Trim unused stream capacity before comparing or saving the ICO.
+    juce::MemoryBlock existing;
+    if (outFile.getSize() == static_cast<juce::int64>(icoData.getSize())
+        && outFile.loadFileAsData(existing) && existing == icoData)
+        return true;
+
     return outFile.replaceWithData(icoData.getData(), icoData.getSize());
 }
 
@@ -718,7 +726,7 @@ bool CorpsThemeManager::updateShortcutLinks(bool createIfMissing, juce::String* 
     const auto desktopDir = juce::File::getSpecialLocation(juce::File::userDesktopDirectory);
     const auto rootDir    = AssetLibrary::getRootDirectory();
     const auto desktopLnk = desktopDir.getChildFile("Rig Dos Lanterna.lnk");
-    const auto appLnk     = rootDir.getChildFile("Rig Dos Lanterna.lnk");
+    const auto appLnk     = rootDir.getChildFile("Shortcuts/Rig Dos Lanterna.lnk");
 
     const bool wantDesktop = createIfMissing || desktopLnk.existsAsFile();
     const bool wantApp     = createIfMissing || appLnk.existsAsFile();
@@ -726,7 +734,7 @@ bool CorpsThemeManager::updateShortcutLinks(bool createIfMissing, juce::String* 
         return false;
 
     juce::File icoFile;
-    if (!exportActiveShortcutIco(icoFile) || !icoFile.existsAsFile())
+    if (!exportShortcutIco(currentConfig.effectiveIconCorps(), currentConfig.iconShape, icoFile) || !icoFile.existsAsFile())
         return false;
 
     const auto exeFile = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
@@ -737,7 +745,7 @@ bool CorpsThemeManager::updateShortcutLinks(bool createIfMissing, juce::String* 
     bool okApp     = false;
     if (wantDesktop && desktopDir.isDirectory())
         okDesktop = writeWindowsShortcutLnk(desktopLnk, exeFile, icoFile);
-    if (wantApp && rootDir.isDirectory())
+    if (wantApp && appLnk.getParentDirectory().createDirectory().wasOk())
         okApp = writeWindowsShortcutLnk(appLnk, exeFile, icoFile);
 
     if (outSummary != nullptr)

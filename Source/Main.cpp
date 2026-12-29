@@ -13,8 +13,19 @@ public:
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
     bool moreThanOneInstanceAllowed() override          { return false; }
 
-    void initialise(const juce::String&) override
+    void initialise(const juce::String& args) override
     {
+        if (args.trim() == "--export-icons")
+        {
+            juce::File file;
+            for (int i = 0; i < CorpsThemeManager::kNumCorps; ++i)
+                for (auto shape : { CorpsIconShape::Lantern, CorpsIconShape::Ring })
+                    if (!CorpsThemeManager::instance().exportShortcutIco(static_cast<CorpsId>(i), shape, file))
+                        setApplicationReturnValue(1);
+            quit();
+            return;
+        }
+
         mainWindow = std::make_unique<MainWindow>("Rig Dos Lanterna");
     }
 

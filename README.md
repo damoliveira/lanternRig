@@ -4,7 +4,7 @@
 
 Monte sua pedaleira no Windows, carregue capturas NAM e prepare até **oito cenas por música**. Com o LanternRig aberto, você pode trocar de timbre pelo teclado, por uma controladora MIDI ou pelo navegador do celular.
 
-**[Abrir o guia em PDF](LanternRig_Manual_Oficial.pdf)** · [Ler o manual online](MANUAL_LANTERNRIG.md) · [Atalhos](#atalhos) · [Compilar](#compilar-no-windows)
+**[Abrir o guia em PDF](docs/LanternRig_Manual_Oficial.pdf)** · [Ler o manual online](docs/MANUAL_LANTERNRIG.md) · [Atalhos](#atalhos) · [Compilar](#compilar-no-windows)
 
 ## Comece por aqui
 
@@ -23,15 +23,15 @@ Cada cadeia nova tem **16 vagas no total**, contando os dois ramos de cada divis
 
 | Se você quer… | Experimente | Guia |
 |---|---|---|
-| Controlar ruído, ataque e sustentação | Gate e compressores Dyna OTA, Optical, FET 1176 e VCA Studio | [Dinâmica](MANUAL_LANTERNRIG.md#dinâmica-fx-e-wah) |
-| Criar oitavas e movimentos com o pé | FX com POG, Whammy ou Octave, Wah manual e Auto-Wah | [FX e Wah](MANUAL_LANTERNRIG.md#dinâmica-fx-e-wah) |
-| Montar uma base ou solo | Dez drives nativos, capturas NAM, dois amps em paralelo e Solo Boost | [Drives e amps](MANUAL_LANTERNRIG.md#drives-e-amplificadores) |
-| Comparar uma captura | NAM SETUP, REFERENCE, pós-EQ, IRs e IR ALIGN | [NAM](MANUAL_LANTERNRIG.md#capturas-nam) · [Gabinetes](MANUAL_LANTERNRIG.md#gabinetes-e-ir-align) |
-| Ajustar o som da sala | Studio EQ móvel, espectro, perfis PHONES e PA/FOH, largura, correlação e Mono Check | [EQ e estéreo](MANUAL_LANTERNRIG.md#equalização-e-estéreo) |
-| Dar movimento ao timbre | Stereo Chorus, Harmonic Trem, Optical Trem, MicroPitch e Phaser | [Modulação](MANUAL_LANTERNRIG.md#bpm-e-modulação) |
-| Escolher o padrão de ecos | Dual Stereo, Digital, Analog BBD, Tape Echo, Multi Head, Ping Pong, Ducking e Reverse | [Delays](MANUAL_LANTERNRIG.md#oito-delays) |
-| Desenhar o espaço da guitarra | Tight Room, Spring, Plate, Hall, Cloud, Supernova, Shimmer e Codex | [Reverbs](MANUAL_LANTERNRIG.md#oito-reverbs) |
-| Construir o próprio reverb | HEX com duas vozes de pitch, reflexões e cauda independentes, Tail Solo e Wet Mono | [HEX +](MANUAL_LANTERNRIG.md#hex-reverb) |
+| Controlar ruído, ataque e sustentação | Gate e compressores Dyna OTA, Optical, FET 1176 e VCA Studio | [Dinâmica](docs/MANUAL_LANTERNRIG.md#dinâmica-fx-e-wah) |
+| Criar oitavas e movimentos com o pé | FX com POG, Whammy ou Octave, Wah manual e Auto-Wah | [FX e Wah](docs/MANUAL_LANTERNRIG.md#dinâmica-fx-e-wah) |
+| Montar uma base ou solo | Dez drives nativos, capturas NAM, dois amps em paralelo e Solo Boost | [Drives e amps](docs/MANUAL_LANTERNRIG.md#drives-e-amplificadores) |
+| Comparar uma captura | NAM SETUP, REFERENCE, pós-EQ, IRs e IR ALIGN | [NAM](docs/MANUAL_LANTERNRIG.md#capturas-nam) · [Gabinetes](docs/MANUAL_LANTERNRIG.md#gabinetes-e-ir-align) |
+| Ajustar o som da sala | Studio EQ móvel, espectro, perfis PHONES e PA/FOH, largura, correlação e Mono Check | [EQ e estéreo](docs/MANUAL_LANTERNRIG.md#equalização-e-estéreo) |
+| Dar movimento ao timbre | Stereo Chorus, Harmonic Trem, Optical Trem, MicroPitch e Phaser | [Modulação](docs/MANUAL_LANTERNRIG.md#bpm-e-modulação) |
+| Escolher o padrão de ecos | Dual Stereo, Digital, Analog BBD, Tape Echo, Multi Head, Ping Pong, Ducking e Reverse | [Delays](docs/MANUAL_LANTERNRIG.md#oito-delays) |
+| Desenhar o espaço da guitarra | Tight Room, Spring, Plate, Hall, Cloud, Supernova, Shimmer e Codex | [Reverbs](docs/MANUAL_LANTERNRIG.md#oito-reverbs) |
+| Construir o próprio reverb | HEX com duas vozes de pitch, reflexões e cauda independentes, Tail Solo e Wet Mono | [HEX +](docs/MANUAL_LANTERNRIG.md#hex-reverb) |
 
 **Para sincronizar**, digite de 40 a 240 no campo BPM ou marque o tempo com a barra de espaço. Ative **BPM GLOBAL** nos delays e modulações que devem seguir o andamento. Desmarque para voltar ao tempo livre. O Dual Stereo aceita duas figuras independentes.
 
@@ -61,7 +61,7 @@ Para abrir a ambiência, use duas regras com a mesma origem. Experimente **HEX 1
 
 Em **NAM/IR**, escolha NAM ou IR. A busca inclui subpastas de Models e IRs. Use **Atualizar** depois de copiar novos arquivos.
 
-1. Escolha um arquivo, preencha o fabricante e marque seus favoritos. Para uma captura NAM, selecione a categoria, os ganhos, o modo de saída e o IR preferido. Clique em **Salvar ficha** antes de trocar de arquivo. Faça backup de `capture_catalog.json` junto com a biblioteca.
+1. Escolha um arquivo, preencha o fabricante e marque seus favoritos. Para uma captura NAM, selecione a categoria, os ganhos, o modo de saída e o IR preferido. Clique em **Salvar ficha** antes de trocar de arquivo. Faça backup de `Settings/capture_catalog.json` junto com a biblioteca.
 2. Selecione o destino A ou B e clique em **Carregar** para aplicar a ficha ao Amp ou Cab correspondente. Os blocos precisam existir na cadeia. Salve o preset para guardar a escolha. A calibração da interface continua em **NAM Setup**.
 3. Para comparar, escolha uma captura e clique em **Fixar 1**. Selecione outra e clique em **Fixar 2**. Alterne entre **Ouvir 1** e **Ouvir 2**. Ambos usam o mesmo Amp, ganhos NAM em 0 dB e o gabinete atual, sujeito ao bypass automático de Full Rig. A normalização depende dos dados de loudness do modelo. O último som ouvido permanece ativo. Use **Carregar** para reaplicar os ajustes da ficha selecionada.
 
@@ -149,9 +149,9 @@ Use um preset com delay e reverb e abra **AMBIENT**.
 | **Passagem** | Em Scene Morph, ajuste a ida para 3 s. Confirme com Apply e use SAVE. Volte para A, toque um acorde e pressione F2. |
 | **Final** | Espere a palhetada passar, pressione G e improvise sobre o acorde sustentado. Pressione G de novo para soltar. |
 
-- **[Ambient Engine](MANUAL_LANTERNRIG.md#ambient-engine)** reúne a macro de ambiência por cena, Smart Ducking, Infinite Freeze e os indicadores de repetições, cauda, redução e LFO.
-- **[Scene Morph](MANUAL_LANTERNRIG.md#scene-morph-e-cadeados)** permite tempos diferentes de ida e volta ou controle por pedal de expressão. Use LOCK para manter um bloco nas trocas compatíveis.
-- **[Spillover](MANUAL_LANTERNRIG.md#freeze-pad-e-spillover)** conserva até quatro efeitos de ambiência no fim da cadeia anterior, por até 12 segundos, com Trails ligado e carga de áudio disponível. Um EQ no fim da cadeia impede o spillover.
+- **[Ambient Engine](docs/MANUAL_LANTERNRIG.md#ambient-engine)** reúne a macro de ambiência por cena, Smart Ducking, Infinite Freeze e os indicadores de repetições, cauda, redução e LFO.
+- **[Scene Morph](docs/MANUAL_LANTERNRIG.md#scene-morph-e-cadeados)** permite tempos diferentes de ida e volta ou controle por pedal de expressão. Use LOCK para manter um bloco nas trocas compatíveis.
+- **[Spillover](docs/MANUAL_LANTERNRIG.md#freeze-pad-e-spillover)** conserva até quatro efeitos de ambiência no fim da cadeia anterior, por até 12 segundos, com Trails ligado e carga de áudio disponível. Um EQ no fim da cadeia impede o spillover.
 
 > Os blocos adicionais são salvos no preset. Confira quais parâmetros aparecem nas cenas e no mapa MIDI antes de programar uma apresentação. O suporte individual às vagas extras ainda é parcial.
 
@@ -159,13 +159,13 @@ Use um preset com delay e reverb e abra **AMBIENT**.
 
 | Onde encontrar | O que fazer |
 |---|---|
-| **[LIB e cenas](MANUAL_LANTERNRIG.md#bancos-presets-e-cenas)** | Organize bancos, nomeie e copie cenas ou recupere presets de fábrica ausentes com Restore missing presets. |
-| **[Botão direito no bloco](MANUAL_LANTERNRIG.md#favoritos-e-comparação-ab)** | Copie ajustes, crie favoritos e defina padrões para novos blocos ou modelos compatíveis. |
+| **[LIB e cenas](docs/MANUAL_LANTERNRIG.md#bancos-presets-e-cenas)** | Organize bancos, nomeie e copie cenas ou recupere presets de fábrica ausentes com Restore missing presets. |
+| **[Botão direito no bloco](docs/MANUAL_LANTERNRIG.md#favoritos-e-comparação-ab)** | Copie ajustes, crie favoritos e defina padrões para novos blocos ou modelos compatíveis. |
 | **EDIT A ou EDIT B** | Compare A e B com até 32 passos de histórico por lado. SAVE grava o lado ativo. |
-| **[Smart Level Match e Auto Gain Match](MANUAL_LANTERNRIG.md#volume-entre-timbres)** | Compare o volume entre presets ou com um bloco ligado e desligado. Ouça a prévia antes de aplicar. |
-| **[ASSIGN e MIDI](MANUAL_LANTERNRIG.md#midi-e-assign-matrix)** | Configure MIDI Learn, trocas de banco e preset, quatro controles CTRL e até 16 regras por preset. |
-| **[PAD, Metronome e afinador](MANUAL_LANTERNRIG.md#freeze-pad-e-spillover)** | Sustente uma base em uma das 12 tonalidades, ensaie com o clique e confira a afinação. |
-| **[Phone Wi-Fi Remote e CALL](MANUAL_LANTERNRIG.md#palco-celular-e-chamada)** | Controle o computador pelo celular na rede local ou envie guitarra e microfone para uma chamada com cabo virtual. |
+| **[Smart Level Match e Auto Gain Match](docs/MANUAL_LANTERNRIG.md#volume-entre-timbres)** | Compare o volume entre presets ou com um bloco ligado e desligado. Ouça a prévia antes de aplicar. |
+| **[ASSIGN e MIDI](docs/MANUAL_LANTERNRIG.md#midi-e-assign-matrix)** | Configure MIDI Learn, trocas de banco e preset, quatro controles CTRL e até 16 regras por preset. |
+| **[PAD, Metronome e afinador](docs/MANUAL_LANTERNRIG.md#freeze-pad-e-spillover)** | Sustente uma base em uma das 12 tonalidades, ensaie com o clique e confira a afinação. |
+| **[Phone Wi-Fi Remote e CALL](docs/MANUAL_LANTERNRIG.md#palco-celular-e-chamada)** | Controle o computador pelo celular na rede local ou envie guitarra e microfone para uma chamada com cabo virtual. |
 
 ## Atalhos
 
@@ -180,9 +180,23 @@ Use um preset com delay e reverb e abra **AMBIENT**.
 
 ## Cuide da biblioteca
 
-Antes de mudar de computador, feche o LanternRig e copie a pasta inteira. Inclua `Library/`, `Presets/`, `BlockFavorites/`, `Models/`, `IRs/`, os arquivos de configuração e os modelos ou IRs que estiverem em outros locais.
+Antes de mudar de computador, feche o LanternRig e copie a pasta inteira. Inclua `Library/`, `Presets/`, `BlockFavorites/`, `Models/`, `IRs/`, `Settings/` e os modelos ou IRs que estiverem em outros locais.
 
-Se houver **estalos**, experimente Balanced e um buffer maior. Se o som perder corpo em paralelo, confira a polaridade, o alinhamento dos IRs e a soma mono. **Mono Check também afeta o PA**. [Consulte o diagnóstico e o backup](MANUAL_LANTERNRIG.md#desempenho-e-backup).
+Se houver **estalos**, experimente Balanced e um buffer maior. Se o som perder corpo em paralelo, confira a polaridade, o alinhamento dos IRs e a soma mono. **Mono Check também afeta o PA**. [Consulte o diagnóstico e o backup](docs/MANUAL_LANTERNRIG.md#desempenho-e-backup).
+
+## Onde encontrar cada coisa
+
+| Pasta | Conteúdo |
+| --- | --- |
+| [docs](docs/) | Manual em Markdown e PDF |
+| [docs/planejamento](docs/planejamento/ROADMAP_ANTIGRAVITY.md) | Roadmap e fichas de tarefas |
+| [Assets/Icons](Assets/Icons/) | Nove tropas com lanterna (`_lantern`) e anel (`_ring`) |
+| `Shortcuts/` | Atalho local criado pelo seletor de tropa |
+| `Settings/` | Configurações de áudio, MIDI, sessão e catálogo local |
+
+Para trocar o ícone, escolha a tropa e a forma no seletor e atualize os atalhos. No Windows, também é possível abrir **Propriedades → Alterar ícone** no atalho e escolher um arquivo em `Assets/Icons/`. Para gerar novamente os 18 arquivos a partir de `Assets/Corps/`, feche o app e execute `.\LanternRig.exe --export-icons` na raiz.
+
+O app migra as configurações antigas para `Settings/` ao acessá-las. Se já existir uma cópia nessa pasta, ela tem prioridade e o arquivo antigo permanece na raiz.
 
 ## Compilar no Windows
 
@@ -201,11 +215,11 @@ O alvo interno `WorshipRig` gera `LanternRig.exe`. O projeto usa C++20, JUCE, Ne
 
 ### Atualizar a documentação
 
-Edite [MANUAL_LANTERNRIG.md](MANUAL_LANTERNRIG.md). O [gerador do PDF](tools/gerar_guia.py) usa Python 3, ReportLab e as fontes de `Assets/Fonts/`. Para mudar a ordem ou a quantidade de capítulos, ajuste também o índice e os diagramas no gerador.
+Edite [MANUAL_LANTERNRIG.md](docs/MANUAL_LANTERNRIG.md). O [gerador do PDF](tools/gerar_guia.py) usa Python 3, ReportLab e as fontes de `Assets/Fonts/`. Para mudar a ordem ou a quantidade de capítulos, ajuste também o índice e os diagramas no gerador.
 
 ```powershell
 py -m pip install reportlab
 py tools/gerar_guia.py
 ```
 
-[![LanternRig • Voltar ao guia do usuário](Assets/readme_footer.svg)](LanternRig_Manual_Oficial.pdf)
+[![LanternRig • Voltar ao guia do usuário](Assets/readme_footer.svg)](docs/LanternRig_Manual_Oficial.pdf)

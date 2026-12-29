@@ -31,7 +31,7 @@ juce::String extractFileNameFromAnyPath(const juce::String& rawPath)
 juce::File AssetLibrary::getRootDirectory()
 {
     // Anchor strictly to the executable's directory (where existing user IRs/, Models/,
-    // Library/, Presets/, global_settings.json, and midi_map.json live).
+    // Library/, Presets/, and Settings/ live).
     // Never rely on juce::File::getCurrentWorkingDirectory().
     return juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
 }
@@ -40,10 +40,29 @@ juce::File AssetLibrary::getModelsDirectory()    { return getRootDirectory().get
 juce::File AssetLibrary::getIrsDirectory()       { return getRootDirectory().getChildFile("IRs"); }
 juce::File AssetLibrary::getPresetsDirectory()   { return getRootDirectory().getChildFile("Presets"); }
 juce::File AssetLibrary::getLibraryDirectory()   { return getRootDirectory().getChildFile("Library"); }
-juce::File AssetLibrary::getMidiMapFile()        { return getRootDirectory().getChildFile("midi_map.json"); }
-juce::File AssetLibrary::getGlobalSettingsFile() { return getRootDirectory().getChildFile("global_settings.json"); }
-juce::File AssetLibrary::getLastSessionFile()    { return getRootDirectory().getChildFile("last_session.json"); }
-juce::File AssetLibrary::getAudioSettingsFile()  { return getRootDirectory().getChildFile("worshiprig_audio.xml"); }
+juce::File AssetLibrary::getSettingsFile(const juce::String& name)
+{
+    const auto root = getRootDirectory();
+    const auto legacy = root.getChildFile(name);
+    const auto folder = root.getChildFile("Settings");
+    const auto file = folder.getChildFile(name);
+    if (file.existsAsFile())
+        return file;
+    // Keep using the original if the folder or migration is blocked.
+    if (folder.createDirectory().failed() || (legacy.existsAsFile() && !legacy.moveFileTo(file)))
+        return legacy;
+    return file;
+}
+
+juce::File AssetLibrary::getMidiMapFile()
+{
+    // MidiControllerManager looks for its profiles alongside the map.
+    getSettingsFile("midi_controllers.json");
+    return getSettingsFile("midi_map.json");
+}
+juce::File AssetLibrary::getGlobalSettingsFile() { return getSettingsFile("global_settings.json"); }
+juce::File AssetLibrary::getLastSessionFile()    { return getSettingsFile("last_session.json"); }
+juce::File AssetLibrary::getAudioSettingsFile()  { return getSettingsFile("worshiprig_audio.xml"); }
 
 juce::File AssetLibrary::getDirectoryForType(AssetType type)
 {
