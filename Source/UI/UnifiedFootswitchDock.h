@@ -19,13 +19,7 @@ namespace worship
 /**
  * Unified Pro-Studio + High-Bit Pixel Art Bottom Footswitch Dock.
  *
- * Shared permanently across BOTH `CHAIN` and `BOARD` views so the entire top
- * of LanternRig stays clean and breathable (ZERO duplicated Scenes, Tuner, Tap,
- * or CTRL bars!).
- *
- * - Left Toggle (`CENAS` | `CTRL`):
- *     * `CENAS`: 8 large square footswitch tiles (A..H / F1..F8), right-click for Scene menu.
- *     * `CTRL`: 4 Boss CTRL Macros (Q/W/E/R), Click (M) and Assign Matrix.
+ * Eight scenes, metronome, tap tempo and tuner.
  * - `TAP` Tile: Click = Tap Tempo, Hold = Tuner, Right-Click = BPM menu, live beat pulse.
  * - Inline `AFINADOR` Tile: Click = Tuner ON/OFF, built-in `MUTE` toggle & `A440` ref cycle,
  *   bold monospace note readout + 11-tick pixel-sharp emerald tuning gauge.
@@ -43,21 +37,10 @@ public:
         float morphProgress { -1.f };
     };
 
-    struct CtrlTileData
-    {
-        juce::String label;
-        juce::Colour accent { PixelPalette::emeraldMint };
-        bool         active { false };
-        int          assignCount { 0 };
-    };
-
     std::function<std::vector<SceneTileData>()> getScenes;
-    std::function<std::vector<CtrlTileData>()>  getCtrls;
     std::function<void(int)>                    onSelectScene;
     std::function<void(int)>                    onSceneRightClick;
-    std::function<void(int)>                    onTriggerCtrl;
     std::function<void()>                       onToggleMetronome;
-    std::function<void()>                       onOpenAssignMatrix;
     std::function<void()>                       onTapTempo;
     std::function<void()>                       onToggleTuner;
     std::function<void(float)>                  onSetBpm;
@@ -90,28 +73,11 @@ public:
         repaint(tunerTileBounds);
     }
 
-    void setShowingCtrlDeck(bool showCtrl)
-    {
-        if (showingCtrl != showCtrl)
-        {
-            showingCtrl = showCtrl;
-            resized();
-            repaint();
-        }
-    }
-
-    bool isShowingCtrlDeck() const noexcept { return showingCtrl; }
-
     void resized() override
     {
         auto b = getLocalBounds().reduced(12, 8);
 
-        // Far-left stacked mode toggle: [CENAS] / [CTRL]
-        auto modeCol = b.removeFromLeft(66);
-        const int halfH = (modeCol.getHeight() - 5) / 2;
-        modeScenesBtnBounds = modeCol.removeFromTop(halfH);
-        modeCol.removeFromTop(5);
-        modeCtrlBtnBounds   = modeCol;
+        clickBounds = b.removeFromLeft(54);
         b.removeFromLeft(8);
 
         // Far-right Inline Chromatic Tuner Bar (~242 px)
@@ -123,9 +89,8 @@ public:
         tunerMuteBounds = tTop.removeFromRight(46);
         b.removeFromRight(8);
 
-        // The CTRL deck uses six tiles. Scenes A–H use eight.
         const int gap = 7;
-        const int tileCount = showingCtrl ? 6 : 8;
+        constexpr int tileCount = 8;
         const int tileW = (b.getWidth() - gap * tileCount) / (tileCount + 1);
         tileBounds.fill({});
         for (int i = 0; i < tileCount; ++i)
@@ -149,13 +114,8 @@ public:
         g.setColour(LanternUI::mint.withAlpha(0.45f));
         g.fillRect(0, 2, bounds.getWidth(), 1);
 
-        drawModeTab(g, modeScenesBtnBounds, "CENAS", !showingCtrl, LanternUI::mint);
-        drawModeTab(g, modeCtrlBtnBounds,   "CTRL",   showingCtrl, LanternUI::hover);
-
-        if (!showingCtrl)
-            drawSceneTiles(g);
-        else
-            drawCtrlAndStageTiles(g);
+        drawClick(g, clickBounds, "CLICK", rigState.metroEnabled.load(), LanternUI::mint);
+        drawSceneTiles(g);
 
         drawTapTile(g);
         drawTunerTile(g);
@@ -195,14 +155,10 @@ public:
     {
         const auto pt = e.getPosition();
 
-        if (modeScenesBtnBounds.contains(pt))
+        if (clickBounds.contains(pt))
         {
-            setShowingCtrlDeck(false);
-            return;
-        }
-        if (modeCtrlBtnBounds.contains(pt))
-        {
-            setShowingCtrlDeck(true);
+            if (onToggleMetronome) onToggleMetronome();
+            repaint();
             return;
         }
 
@@ -212,26 +168,11 @@ public:
             if (!tileBounds[static_cast<size_t>(i)].contains(pt))
                 continue;
 
-            if (!showingCtrl)
+            if (e.mods.isPopupMenu())
             {
-                if (e.mods.isPopupMenu())
-                {
-                    if (onSceneRightClick) onSceneRightClick(i);
-                }
-                else
-                {
-                    if (onSelectScene) onSelectScene(i);
-                }
+                if (onSceneRightClick) onSceneRightClick(i);
             }
-            else
-            {
-                if (i < 4)
-                {
-                    if (onTriggerCtrl) onTriggerCtrl(i);
-                }
-                else if (i == 4) { if (onToggleMetronome) onToggleMetronome(); }
-                else if (i == 5) { if (onOpenAssignMatrix) onOpenAssignMatrix(); }
-            }
+            else if (onSelectScene) onSelectScene(i);
             repaint();
             return;
         }
@@ -308,7 +249,7 @@ public:
     }
 
 private:
-    void drawModeTab(juce::Graphics& g, juce::Rectangle<int> r, const juce::String& txt, bool active, juce::Colour accent) const
+    void drawClick(juce::Graphics& g, juce::Rectangle<int> r, const juce::String& txt, bool active, juce::Colour accent) const
     {
         auto rf = r.toFloat();
         g.setColour(active ? accent.withAlpha(0.16f) : juce::Colour(0xFF101917));
@@ -397,36 +338,6 @@ private:
                 g.fillRoundedRectangle(track.withWidth(track.getWidth()*progress),1.5f);
             }
         }
-    }
-
-    void drawCtrlAndStageTiles(juce::Graphics& g) const
-    {
-        std::vector<CtrlTileData> ctrls;
-        if (getCtrls) ctrls = getCtrls();
-        static const char* kKeys[4] = { "Q", "W", "E", "R" };
-
-        for (int i = 0; i < 4; ++i)
-        {
-            const bool has = (i < static_cast<int>(ctrls.size()));
-            const juce::String lbl = has ? ctrls[static_cast<size_t>(i)].label : ("CTRL " + juce::String(i + 1));
-            const bool active      = has ? ctrls[static_cast<size_t>(i)].active : false;
-            const auto acc         = has ? ctrls[static_cast<size_t>(i)].accent : PixelPalette::emeraldMint;
-            const int  cnt         = has ? ctrls[static_cast<size_t>(i)].assignCount : 0;
-            const juce::String sub = (cnt > 0) ? (juce::String(cnt) + "x") : "--";
-            drawFootswitchCard(g, tileBounds[static_cast<size_t>(i)], kKeys[i], lbl, sub,
-                               active, hoveredTile == i, acc);
-        }
-
-        // Tile 4: Metronome Click [M]
-        const bool clkOn = rigState.metroEnabled.load(std::memory_order_relaxed);
-        drawFootswitchCard(g, tileBounds[4], "M", clkOn ? "CLICK ON" : "CLICK",
-                           clkOn ? "SYNC" : "OFF",
-                           clkOn, hoveredTile == 4, PixelPalette::textGold);
-
-        // Tile 5: Boss Assign Matrix
-        drawFootswitchCard(g, tileBounds[5], "", "ASSIGN", "16x",
-                           false, hoveredTile == 5, PixelPalette::textGold,
-                           &assets.getAssignMatrixIcon());
     }
 
     void drawTapTile(juce::Graphics& g) const
@@ -531,15 +442,13 @@ private:
     AudioEngine&          audioEngine;
     RigState&             rigState;
 
-    bool        showingCtrl { false };
     bool        beatLit     { false };
     int         hoveredTile { -1 };
     bool        tapPressed  { false };
     uint32_t    tapPressStartMs { 0u };
     TunerResult lastTunerResult;
 
-    juce::Rectangle<int> modeScenesBtnBounds;
-    juce::Rectangle<int> modeCtrlBtnBounds;
+    juce::Rectangle<int> clickBounds;
     std::array<juce::Rectangle<int>, 8> tileBounds;
     juce::Rectangle<int> tapTileBounds;
     BpmField bpmField;

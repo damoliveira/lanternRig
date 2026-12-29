@@ -3,6 +3,32 @@
 
 namespace worship
 {
+// The single-line block filter owns text commands. The picker owns row
+// navigation, acceptance and dismissal, each handled exactly once.
+class BlockSearchEditor final : public juce::TextEditor
+{
+public:
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        const auto mods = key.getModifiers();
+        if (mods.isCommandDown() && !mods.isAltDown())
+        {
+            switch (key.getKeyCode())
+            {
+                case 'A': case 'a': selectAll(); return true;
+                case 'C': case 'c': copyToClipboard(); return true;
+                case 'X': case 'x': cutToClipboard(); return true;
+                case 'V': case 'v': pasteFromClipboard(); return true;
+                default: break;
+            }
+        }
+        if (key == juce::KeyPress::upKey || key == juce::KeyPress::downKey
+            || key == juce::KeyPress::returnKey || key == juce::KeyPress::escapeKey)
+            return false;
+        return juce::TextEditor::keyPressed(key);
+    }
+};
+
 inline void focusTextOnOpen(juce::TextEditor& editor)
 {
     editor.setWantsKeyboardFocus(true);

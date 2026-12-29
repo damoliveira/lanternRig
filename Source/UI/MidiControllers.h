@@ -66,7 +66,7 @@ class MidiControllers : public juce::Component, private juce::Timer
     static Target suggested(int row)
     {
         static constexpr Target defaults[]{Target::Scene1,Target::Scene2,Target::Scene3,Target::Scene4,
-            Target::Ctrl1,Target::Ctrl2,Target::ExpPedal,Target::WahPosition,Target::PresetPrev,Target::PresetNext};
+            Target::Scene5,Target::Scene6,Target::ExpPedal,Target::WahPosition,Target::PresetPrev,Target::PresetNext};
         return defaults[row];
     }
     void say(const String& text) {status.setText(text,silent);}

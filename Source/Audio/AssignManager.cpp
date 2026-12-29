@@ -154,58 +154,29 @@ int hexIndex(RigParamId id) noexcept
 
 AssignManager::AssignManager()
 {
-    ctrlMacros = makeDefaultCtrlMacros();
     rtPrevCcVal.fill(0);
     rtToggleState.fill(false);
     syncToRtTable();
 }
 
-std::array<CtrlMacroConfig, AssignManager::kNumCtrlMacros> AssignManager::makeDefaultCtrlMacros()
-{
-    std::array<CtrlMacroConfig, kNumCtrlMacros> arr;
-    arr[0] = { "SOLO",    CtrlColor::Gold,    false };
-    arr[1] = { "AMBIENT", CtrlColor::Cyan,    false };
-    arr[2] = { "CTRL 3",  CtrlColor::Emerald, false };
-    arr[3] = { "CTRL 4",  CtrlColor::Violet,  false };
-    return arr;
-}
-
-void AssignManager::loadPresetConfig(const std::array<CtrlMacroConfig, kNumCtrlMacros>& macros,
-                                     const std::vector<AssignSlot>& slots,
+void AssignManager::loadPresetConfig(const std::vector<AssignSlot>& slots,
                                      RigState& state)
 {
-    ctrlMacros = macros;
     cancelLearn();
     assignSlots.clear();
     const size_t limit = std::min<size_t>(slots.size(), kMaxAssignSlots);
     for (size_t i = 0; i < limit; ++i)
         assignSlots.push_back(slots[i]);
 
-    for (int i = 0; i < kNumCtrlMacros; ++i)
-        state.ctrlActive[i].store(false, std::memory_order_relaxed);
     state.soloBoostDb.store(0.0f, std::memory_order_relaxed);
 
     rtToggleState.fill(false);
     syncToRtTable();
 }
 
-void AssignManager::exportPresetConfig(std::array<CtrlMacroConfig, kNumCtrlMacros>& macrosOut,
-                                       std::vector<AssignSlot>& slotsOut) const
+void AssignManager::exportPresetConfig(std::vector<AssignSlot>& slotsOut) const
 {
-    macrosOut = ctrlMacros;
     slotsOut  = assignSlots;
-}
-
-int AssignManager::countAssignsForCtrl(int ctrlIdx) const noexcept
-{
-    if (ctrlIdx < 0 || ctrlIdx >= kNumCtrlMacros)
-        return 0;
-    const auto want = static_cast<AssignSourceType>(ctrlIdx);
-    int count = 0;
-    for (const auto& s : assignSlots)
-        if (s.enabled && s.source == want)
-            ++count;
-    return count;
 }
 
 bool AssignManager::addSlot(const AssignSlot& slot)
@@ -222,27 +193,6 @@ void AssignManager::removeSlot(int index)
     if (index < 0 || index >= static_cast<int>(assignSlots.size()))
         return;
     assignSlots.erase(assignSlots.begin() + index);
-    syncToRtTable();
-}
-
-void AssignManager::addQuickSoloCombo(int ctrlIdx)
-{
-    const auto src = static_cast<AssignSourceType>(std::clamp(ctrlIdx, 0, kNumCtrlMacros - 1));
-    ctrlMacros[static_cast<size_t>(src)].label = "SOLO";
-    ctrlMacros[static_cast<size_t>(src)].color = CtrlColor::Gold;
-
-    const std::array<AssignSlot, 5> combo = {{
-        { true, src, 20, 0, RigParamId::Ts8Enabled,  0.0f, 1.0f,              AssignTriggerMode::Toggle },
-        { true, src, 20, 0, RigParamId::SoloBoostDb, 0.0f, 2.5f / 6.0f,       AssignTriggerMode::Toggle },
-        { true, src, 20, 0, RigParamId::DelayMode,   3.0f, 1.0f,              AssignTriggerMode::Toggle }, // Dual -> Tape
-        { true, src, 20, 0, RigParamId::DelayMix,    0.30f, 0.22f,            AssignTriggerMode::Toggle },
-        { true, src, 20, 0, RigParamId::ReverbMix,   0.34f, 0.24f,            AssignTriggerMode::Toggle }
-    }};
-
-    for (const auto& s : combo)
-        if (static_cast<int>(assignSlots.size()) < kMaxAssignSlots)
-            assignSlots.push_back(s);
-
     syncToRtTable();
 }
 
@@ -289,42 +239,6 @@ void AssignManager::applyInterpolatedSlot(RigParamId target, float minV, float m
     {
         writeParamToState(target, std::clamp(minV + t * (maxV - minV), 0.0f, 1.0f), state);
     }
-}
-
-bool AssignManager::toggleCtrl(int ctrlIdx, RigState& state)
-{
-    if (ctrlIdx < 0 || ctrlIdx >= kNumCtrlMacros)
-        return false;
-    const bool next = !state.ctrlActive[ctrlIdx].load(std::memory_order_relaxed);
-    return setCtrlState(ctrlIdx, next, state);
-}
-
-bool AssignManager::setCtrlState(int ctrlIdx, bool active, RigState& state)
-{
-    if (ctrlIdx < 0 || ctrlIdx >= kNumCtrlMacros)
-        return false;
-
-    state.ctrlActive[ctrlIdx].store(active, std::memory_order_relaxed);
-    const auto wantSrc = static_cast<AssignSourceType>(ctrlIdx);
-    const float t = active ? 1.0f : 0.0f;
-
-    bool anyApplied = false;
-    if (inEvaluateGuard)
-        return false;
-    inEvaluateGuard = true;
-
-    // Evaluate ALL enabled AssignSlots for this CTRL together in one atomic lockstep pass!
-    for (const auto& slot : assignSlots)
-    {
-        if (slot.enabled && slot.source == wantSrc)
-        {
-            applyInterpolatedSlot(slot.target, slot.minValue, slot.maxValue, t, state);
-            anyApplied = true;
-        }
-    }
-
-    inEvaluateGuard = false;
-    return anyApplied;
 }
 
 bool AssignManager::evaluateInternalTrigger(AssignSourceType internalSource, bool isActive, RigState& state)
@@ -776,10 +690,6 @@ juce::String AssignManager::getSourceDisplayName(AssignSourceType src)
 {
     switch (src)
     {
-        case AssignSourceType::Ctrl1:          return "CTRL 1 [Q]";
-        case AssignSourceType::Ctrl2:          return "CTRL 2 [W]";
-        case AssignSourceType::Ctrl3:          return "CTRL 3 [E]";
-        case AssignSourceType::Ctrl4:          return "CTRL 4 [R]";
         case AssignSourceType::MidiCc:         return "MIDI CC";
         case AssignSourceType::ExpPedal:       return "EXP PEDAL";
         case AssignSourceType::InternalTs8:    return "INT: TS8 ON";
@@ -790,7 +700,7 @@ juce::String AssignManager::getSourceDisplayName(AssignSourceType src)
         case AssignSourceType::InternalComp:   return "INT: COMP ON";
         case AssignSourceType::InternalMod:    return "INT: MOD ON";
         case AssignSourceType::InternalWah:    return "INT: WAH ON";
-        default:                               return "CTRL 1";
+        default: return {};
     }
 }
 
@@ -798,10 +708,6 @@ juce::String AssignManager::getSourceKey(AssignSourceType src)
 {
     switch (src)
     {
-        case AssignSourceType::Ctrl1:          return "CTRL_1";
-        case AssignSourceType::Ctrl2:          return "CTRL_2";
-        case AssignSourceType::Ctrl3:          return "CTRL_3";
-        case AssignSourceType::Ctrl4:          return "CTRL_4";
         case AssignSourceType::MidiCc:         return "MIDI_CC";
         case AssignSourceType::ExpPedal:       return "EXP_PEDAL";
         case AssignSourceType::InternalTs8:    return "TS8_ACTIVE";
@@ -812,7 +718,7 @@ juce::String AssignManager::getSourceKey(AssignSourceType src)
         case AssignSourceType::InternalComp:   return "COMP_ACTIVE";
         case AssignSourceType::InternalMod:    return "MOD_ACTIVE";
         case AssignSourceType::InternalWah:    return "WAH_ACTIVE";
-        default:                               return "CTRL_1";
+        default: return {};
     }
 }
 
@@ -824,44 +730,44 @@ AssignSourceType AssignManager::sourceFromKey(const juce::String& key)
         if (getSourceKey(s) == key)
             return s;
     }
-    return AssignSourceType::Ctrl1;
+    return AssignSourceType::Count;
 }
 
-juce::Colour AssignManager::getCtrlColour(CtrlColor col) noexcept
+juce::Colour AssignManager::getSceneColour(SceneColor col) noexcept
 {
     switch (col)
     {
-        case CtrlColor::Gold:    return PixelPalette::bbGold;
-        case CtrlColor::Crimson: return PixelPalette::whammyRed;
-        case CtrlColor::Cyan:    return PixelPalette::inputCyan;
-        case CtrlColor::Emerald: return PixelPalette::ts8Emerald;
-        case CtrlColor::Violet:  return PixelPalette::pogViolet;
+        case SceneColor::Gold:    return PixelPalette::bbGold;
+        case SceneColor::Crimson: return PixelPalette::whammyRed;
+        case SceneColor::Cyan:    return PixelPalette::inputCyan;
+        case SceneColor::Emerald: return PixelPalette::ts8Emerald;
+        case SceneColor::Violet:  return PixelPalette::pogViolet;
         default:                 return PixelPalette::bbGold;
     }
 }
 
-juce::String AssignManager::getCtrlColourName(CtrlColor col)
+juce::String AssignManager::getSceneColourName(SceneColor col)
 {
     switch (col)
     {
-        case CtrlColor::Gold:    return "Gold";
-        case CtrlColor::Crimson: return "Crimson";
-        case CtrlColor::Cyan:    return "Cyan";
-        case CtrlColor::Emerald: return "Emerald";
-        case CtrlColor::Violet:  return "Violet";
+        case SceneColor::Gold:    return "Gold";
+        case SceneColor::Crimson: return "Crimson";
+        case SceneColor::Cyan:    return "Cyan";
+        case SceneColor::Emerald: return "Emerald";
+        case SceneColor::Violet:  return "Violet";
         default:                 return "Gold";
     }
 }
 
-juce::String AssignManager::getCtrlColourKey(CtrlColor col) { return getCtrlColourName(col); }
+juce::String AssignManager::getSceneColourKey(SceneColor col) { return getSceneColourName(col); }
 
-CtrlColor AssignManager::ctrlColourFromKey(const juce::String& key)
+SceneColor AssignManager::sceneColourFromKey(const juce::String& key)
 {
-    if (key.equalsIgnoreCase("Crimson")) return CtrlColor::Crimson;
-    if (key.equalsIgnoreCase("Cyan"))    return CtrlColor::Cyan;
-    if (key.equalsIgnoreCase("Emerald")) return CtrlColor::Emerald;
-    if (key.equalsIgnoreCase("Violet"))  return CtrlColor::Violet;
-    return CtrlColor::Gold;
+    if (key.equalsIgnoreCase("Crimson")) return SceneColor::Crimson;
+    if (key.equalsIgnoreCase("Cyan"))    return SceneColor::Cyan;
+    if (key.equalsIgnoreCase("Emerald")) return SceneColor::Emerald;
+    if (key.equalsIgnoreCase("Violet"))  return SceneColor::Violet;
+    return SceneColor::Gold;
 }
 
 juce::String AssignManager::getTriggerModeKey(AssignTriggerMode m)
@@ -884,40 +790,6 @@ AssignTriggerMode AssignManager::triggerModeFromKey(const juce::String& key)
 // =============================================================================
 // JSON Serialization for PresetManager
 // =============================================================================
-juce::var AssignManager::ctrlMacrosToJson(const std::array<CtrlMacroConfig, kNumCtrlMacros>& macros)
-{
-    juce::Array<juce::var> arr;
-    for (const auto& m : macros)
-    {
-        auto* o = new juce::DynamicObject();
-        o->setProperty("label",     m.label.substring(0, 10));
-        o->setProperty("color",     getCtrlColourKey(m.color));
-        o->setProperty("momentary", m.momentary);
-        arr.add(juce::var(o));
-    }
-    return arr;
-}
-
-void AssignManager::ctrlMacrosFromJson(const juce::var& v, std::array<CtrlMacroConfig, kNumCtrlMacros>& out)
-{
-    out = makeDefaultCtrlMacros();
-    if (auto* arr = v.getArray())
-    {
-        const int n = std::min(kNumCtrlMacros, arr->size());
-        for (int i = 0; i < n; ++i)
-        {
-            if (auto* o = (*arr)[i].getDynamicObject())
-            {
-                auto& dst = out[static_cast<size_t>(i)];
-                if (o->hasProperty("label"))     dst.label = o->getProperty("label").toString().trim().substring(0, 10);
-                if (o->hasProperty("color"))     dst.color = ctrlColourFromKey(o->getProperty("color").toString());
-                if (o->hasProperty("momentary")) dst.momentary = static_cast<bool>(o->getProperty("momentary"));
-                if (dst.label.isEmpty())         dst.label = "CTRL " + juce::String(i + 1);
-            }
-        }
-    }
-}
-
 juce::var AssignManager::assignSlotsToJson(const std::vector<AssignSlot>& slots)
 {
     juce::Array<juce::var> arr;
@@ -946,8 +818,8 @@ void AssignManager::assignSlotsFromJson(const juce::var& v, std::vector<AssignSl
     out.clear();
     if (auto* arr = v.getArray())
     {
-        const int n = std::min(kMaxAssignSlots, arr->size());
-        for (int i = 0; i < n; ++i)
+        const int n = arr->size();
+        for (int i = 0; i < n && out.size() < kMaxAssignSlots; ++i)
         {
             if (auto* o = (*arr)[i].getDynamicObject())
             {
@@ -958,7 +830,8 @@ void AssignManager::assignSlotsFromJson(const juce::var& v, std::vector<AssignSl
                     || targetKey.equalsIgnoreCase("LooperLevelDb") || targetKey.equalsIgnoreCase("TrackSpeed")
                     || targetKey.equalsIgnoreCase("TrackVolumeDb") || targetKey.equalsIgnoreCase("TrackLoopAB"))
                     continue;
-                s.source      = o->hasProperty("source")      ? sourceFromKey(o->getProperty("source").toString()) : AssignSourceType::Ctrl1;
+                s.source = sourceFromKey(o->getProperty("source").toString());
+                if (s.source == AssignSourceType::Count) continue;
                 s.midiCc      = o->hasProperty("midiCc")      ? std::clamp(static_cast<int>(o->getProperty("midiCc")), 0, 127) : 20;
                 s.midiChannel = o->hasProperty("midiChannel") ? std::clamp(static_cast<int>(o->getProperty("midiChannel")), 0, 16) : 0;
                 s.target      = o->hasProperty("target")      ? paramFromKey(o->getProperty("target").toString()) : RigParamId::SoloBoostDb;

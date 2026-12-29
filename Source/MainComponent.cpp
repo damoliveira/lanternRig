@@ -455,102 +455,6 @@ void FreezePadButton::mouseUp(const juce::MouseEvent& e)
 }
 
 // =============================================================================
-// CtrlMacroButton — High-Bit Pixel Art Programmable CTRL Macro Button
-// =============================================================================
-CtrlMacroButton::CtrlMacroButton(const PixelArtAssets& artAssets, const juce::String& shortcutKey)
-    : assets(artAssets), keyTag(shortcutKey)
-{
-    setWantsKeyboardFocus(false);
-}
-
-void CtrlMacroButton::configure(const CtrlMacroConfig& cfg, int assignCount, bool isActive)
-{
-    config     = cfg;
-    numAssigns = assignCount;
-    active     = isActive;
-    repaint();
-}
-
-void CtrlMacroButton::setAnimTick(int tick)
-{
-    if (active && (tick / 4) != (animTick / 4))
-    {
-        animTick = tick;
-        repaint();
-    }
-}
-
-void CtrlMacroButton::paint(juce::Graphics& g)
-{
-    const auto accent = AssignManager::getCtrlColour(config.color);
-    const auto bodyCol = active ? accent.darker(0.15f) : juce::Colour(0xFF11241D);
-    PixelArtAssets::drawPixelButton(g, getLocalBounds().reduced(1), bodyCol, accent, hovered, pressed, active);
-
-    auto r = getLocalBounds().reduced(6, 3);
-    if (pressed) r.translate(0, 1);
-
-    // Shortcut key badge [Q]..[R]
-    auto keyBox = r.removeFromLeft(26).reduced(0, 2);
-    g.setColour(PixelPalette::outlineDark);
-    g.fillRect(keyBox);
-    g.setColour(active ? PixelPalette::textGold : accent);
-    g.setFont(assets.makeMonoFont(13.5f, true));
-    g.drawFittedText(keyTag, keyBox, juce::Justification::centred, 1, 0.8f);
-
-    // Assign count pill on right (e.g. "6x")
-    auto cntBox = r.removeFromRight(34).reduced(0, 2);
-    g.setColour(PixelPalette::outlineDark);
-    g.fillRect(cntBox);
-    g.setColour(numAssigns > 0 ? PixelPalette::textGold : PixelPalette::textMuted);
-    g.setFont(assets.makeMonoFont(13.0f, true));
-    g.drawFittedText(numAssigns > 0 ? (juce::String(numAssigns) + "x") : "--", cntBox, juce::Justification::centred, 1, 0.8f);
-
-    // Custom macro label (18 pt Bold — readable from 1+ meter!)
-    const bool brightFill = active && (bodyCol.getPerceivedBrightness() > 0.62f);
-    g.setFont(assets.makeFont(18.0f, true));
-    if (!brightFill)
-    {
-        g.setColour(PixelPalette::textShadow);
-        g.drawFittedText(config.label, r.translated(1, 1), juce::Justification::centred, 1, 0.72f);
-    }
-    g.setColour(brightFill ? PixelPalette::textDarkInk : PixelPalette::textPrimary);
-    g.drawFittedText(config.label, r, juce::Justification::centred, 1, 0.72f);
-
-    // Pixel sparkle star when active!
-    if (active)
-    {
-        const int f = (animTick / 4) % 3;
-        PixelArtAssets::drawPixelBlit(g, assets.getStarTwinkleFrame(f), r.getX() + 2, r.getY() + 1, 1);
-    }
-}
-
-void CtrlMacroButton::mouseDown(const juce::MouseEvent& e)
-{
-    if (!e.mods.isLeftButtonDown())
-        return;
-    pressed = true;
-    repaint();
-    if (config.momentary)
-    {
-        if (onMomentaryState)
-            onMomentaryState(true);
-    }
-    else
-    {
-        if (onToggleTrigger)
-            onToggleTrigger();
-    }
-}
-
-void CtrlMacroButton::mouseUp(const juce::MouseEvent&)
-{
-    pressed = false;
-    repaint();
-    if (config.momentary && onMomentaryState)
-        onMomentaryState(false);
-}
-
-// =============================================================================
 // SceneSlotButton — 8 Gapless Scenes Bar (S1..S8, Shortcuts F1..F8)
 // =============================================================================
 SceneSlotButton::SceneSlotButton(const PixelArtAssets& artAssets, int sceneIdx)
@@ -572,7 +476,7 @@ void SceneSlotButton::configure(const SceneSnapshot& snap, bool isActive)
 void SceneSlotButton::paint(juce::Graphics& g)
 {
     const auto bounds = getLocalBounds();
-    const auto accent = AssignManager::getCtrlColour(color);
+    const auto accent = AssignManager::getSceneColour(color);
     const juce::Colour fill = active ? accent
                             : hovered ? juce::Colour(0xFF17362A)
                                       : juce::Colour(0xFF10211B);
@@ -1203,33 +1107,13 @@ MainComponent::MainComponent()
     };
     addAndMakeVisible(stageMenuButton);
 
-    hudStatusLabel.setText("[Space] Tap  [T] Tuner  [F] Freeze  [M] Click  [Q-R] CTRL", juce::dontSendNotification);
+    hudStatusLabel.setText("[Space] Tap  [T] Tuner  [F] Freeze  [M] Click", juce::dontSendNotification);
     hudStatusLabel.setFont(juce::FontOptions(13.5f, juce::Font::bold));
     hudStatusLabel.setColour(juce::Label::textColourId, PixelPalette::textSecondary);
     hudStatusLabel.setJustificationType(juce::Justification::centredRight);
     addAndMakeVisible(hudStatusLabel);
 
     // -------------------------------------------------------------------------
-    // Boss-Style COMBO / CTRL DECK Bar ([Q] [W] [E] [R] + Studio Pills + Assign Matrix + Solo Boost)
-    // -------------------------------------------------------------------------
-    ctrlDeckLabel.setText("CTRL Deck", juce::dontSendNotification);
-    ctrlDeckLabel.setFont(juce::FontOptions(15.0f, juce::Font::bold));
-    ctrlDeckLabel.setColour(juce::Label::textColourId, PixelPalette::textGold);
-    ctrlDeckLabel.setJustificationType(juce::Justification::centredLeft);
-    addAndMakeVisible(ctrlDeckLabel);
-
-    static const char* kCtrlKeys[4] = { "Q", "W", "E", "R" };
-    for (int i = 0; i < AssignManager::kNumCtrlMacros; ++i)
-    {
-        auto btn = std::make_unique<CtrlMacroButton>(pixelAssets, kCtrlKeys[i]);
-        btn->setTooltip("Programmable Boss-Style Macro CTRL " + juce::String(i + 1)
-                        + " [Key: " + kCtrlKeys[i] + "] — click ASSIGN MATRIX to customize!");
-        btn->onToggleTrigger  = [this, i] { triggerCtrlMacro(i); };
-        btn->onMomentaryState = [this, i](bool active) { setCtrlMacroState(i, active); };
-        addAndMakeVisible(*btn);
-        ctrlButtons[static_cast<size_t>(i)] = std::move(btn);
-    }
-
     metroMiniPill.setWantsKeyboardFocus(false);
     metroMiniPill.setTooltip("Metronome Click ON/OFF [Key: M]");
     metroMiniPill.onClick = [this]
@@ -2307,35 +2191,18 @@ MainComponent::MainComponent()
         for (int i = 0; i < SceneSnapshot::kNumScenes; ++i)
         {
             const auto& sc = workingPatch.scenes[static_cast<size_t>(i)];
-            out.push_back({ sc.name, AssignManager::getCtrlColour(sc.color), i == currentSceneIndex,
+            out.push_back({ sc.name, AssignManager::getSceneColour(sc.color), i == currentSceneIndex,
                             i==currentSceneIndex && morph.active() ? morph.progress() : -1.f });
-        }
-        return out;
-    };
-    footswitchDock->getCtrls = [this]() -> std::vector<UnifiedFootswitchDock::CtrlTileData>
-    {
-        auto& mgr = audioEngine.getAssignManager();
-        std::vector<UnifiedFootswitchDock::CtrlTileData> out;
-        out.reserve(AssignManager::kNumCtrlMacros);
-        for (int i = 0; i < AssignManager::kNumCtrlMacros; ++i)
-        {
-            const auto& m = mgr.getCtrlMacro(i);
-            out.push_back({ m.label,
-                            AssignManager::getCtrlColour(m.color),
-                            rigState.ctrlActive[static_cast<size_t>(i)].load(std::memory_order_relaxed),
-                            mgr.countAssignsForCtrl(i) });
         }
         return out;
     };
     footswitchDock->onSelectScene      = [this](int idx) { selectSceneByIndex(idx); };
     footswitchDock->onSceneRightClick  = [this](int idx) { showSceneContextMenu(idx); };
-    footswitchDock->onTriggerCtrl      = [this](int idx) { triggerCtrlMacro(idx); };
     footswitchDock->onToggleMetronome  = [this]
     {
         const bool next = !rigState.metroEnabled.load(std::memory_order_relaxed);
         rigState.metroEnabled.store(next, std::memory_order_relaxed);
     };
-    footswitchDock->onOpenAssignMatrix = [this] { openAssignMatrixDialog(); };
     footswitchDock->onTapTempo         = [this] { registerTapTempo(); };
     footswitchDock->onToggleTuner      = [this] { toggleTuner(); };
     footswitchDock->onSetBpm           = [this](float bpmVal)
@@ -2363,13 +2230,12 @@ MainComponent::MainComponent()
              &tapTempoButton, &beatLed, &bpmTopLabel,
              &presetPcBadge, &presetSaveAsButton, &presetRevertButton,
              &midiLearnButton, &midiMapButton, &hudStatusLabel,
-             &sceneBarLabel, &ctrlDeckLabel,
+             &sceneBarLabel,
              &metroMiniPill })
     {
         hiddenLegacy->setVisible(false);
     }
     for (auto& sb : sceneButtons) if (sb != nullptr) sb->setVisible(false);
-    for (auto& cb : ctrlButtons)  if (cb != nullptr) cb->setVisible(false);
     assignMatrixButton.setButtonText("ASSIGN");
 
     // Register Global MIDI Learn overlay on top of everything (hidden until MIDI LEARN toggled)
@@ -2469,11 +2335,6 @@ void MainComponent::filesDropped(const juce::StringArray& files, int, int)
 void MainComponent::registerMidiLearnTargets()
 {
     midiLearnRegions = {
-        { ctrlButtons[0].get(), MidiTarget::Ctrl1 },
-        { ctrlButtons[1].get(), MidiTarget::Ctrl2 },
-        { ctrlButtons[2].get(), MidiTarget::Ctrl3 },
-        { ctrlButtons[3].get(), MidiTarget::Ctrl4 },
-
         { sceneButtons[0].get(), MidiTarget::Scene1 },
         { sceneButtons[1].get(), MidiTarget::Scene2 },
         { sceneButtons[2].get(), MidiTarget::Scene3 },
@@ -2552,58 +2413,9 @@ void MainComponent::toggleGlobalMidiLearn()
     }
     else
     {
-        hudStatusLabel.setText("[Space] Tap  [T] Tuner  [F] Freeze  [Q-R] CTRL  [1-7] Presets", juce::dontSendNotification);
+        hudStatusLabel.setText("[Space] Tap  [T] Tuner  [F] Freeze  [1-7] Presets", juce::dontSendNotification);
         hudStatusLabel.setColour(juce::Label::textColourId, PixelPalette::textMuted);
     }
-}
-
-void MainComponent::refreshCtrlDeckVisuals()
-{
-    auto& mgr = audioEngine.getAssignManager();
-    for (int i = 0; i < AssignManager::kNumCtrlMacros; ++i)
-    {
-        if (ctrlButtons[static_cast<size_t>(i)] != nullptr)
-        {
-            ctrlButtons[static_cast<size_t>(i)]->configure(
-                mgr.getCtrlMacro(i),
-                mgr.countAssignsForCtrl(i),
-                rigState.ctrlActive[i].load(std::memory_order_relaxed));
-        }
-    }
-    if (footswitchDock != nullptr)
-        footswitchDock->repaint();
-}
-
-void MainComponent::pushCtrlMetaToRemote()
-{
-    if (webRemote == nullptr)
-        return;
-
-    auto& mgr = audioEngine.getAssignManager();
-    std::array<CtrlMacroConfig, AssignManager::kNumCtrlMacros> macros;
-    std::array<int, AssignManager::kNumCtrlMacros> counts;
-    for (int i = 0; i < AssignManager::kNumCtrlMacros; ++i)
-    {
-        macros[static_cast<size_t>(i)] = mgr.getCtrlMacro(i);
-        counts[static_cast<size_t>(i)] = mgr.countAssignsForCtrl(i);
-    }
-    webRemote->updateCtrlMetadata(macros, counts);
-}
-
-void MainComponent::triggerCtrlMacro(int ctrlIdx)
-{
-    auto& mgr = audioEngine.getAssignManager();
-    mgr.toggleCtrl(ctrlIdx, rigState);
-    refreshCtrlDeckVisuals();
-    syncUiFromRigState();
-}
-
-void MainComponent::setCtrlMacroState(int ctrlIdx, bool active)
-{
-    auto& mgr = audioEngine.getAssignManager();
-    mgr.setCtrlState(ctrlIdx, active, rigState);
-    refreshCtrlDeckVisuals();
-    syncUiFromRigState();
 }
 
 void MainComponent::notifyInternalPedalChanged(AssignSourceType src, bool isNowActive)
@@ -2622,8 +2434,6 @@ void MainComponent::openAssignMatrixDialog(RigParamId focus)
         [this]
         {
             markPatchDirty();
-            refreshCtrlDeckVisuals();
-            pushCtrlMetaToRemote();
         },
         [this]
         {
@@ -2657,7 +2467,7 @@ void MainComponent::pushPresetListToRemote()
     {
         const auto& sc = workingPatch.scenes[static_cast<size_t>(i)];
         sceneMetas[static_cast<size_t>(i)].name     = sc.name;
-        sceneMetas[static_cast<size_t>(i)].colorHex = "#" + AssignManager::getCtrlColour(sc.color).toDisplayString(false);
+        sceneMetas[static_cast<size_t>(i)].colorHex = "#" + AssignManager::getSceneColour(sc.color).toDisplayString(false);
     }
 
     webRemote->updateLibraryMetadata(bankNames, currentBankIndex,
@@ -2667,11 +2477,6 @@ void MainComponent::pushPresetListToRemote()
 
 void MainComponent::handleRemoteCommand(const RemoteCommand& cmd)
 {
-    if (cmd.action == "trigger_ctrl")
-    {
-        triggerCtrlMacro(cmd.index);
-        return;
-    }
     if (cmd.action == "select_bank")
     {
         selectBankByIndex(cmd.index);
@@ -3011,9 +2816,7 @@ void MainComponent::loadPresetByIndex(int index, const PresetData* revision)
     updatePresetPcBadge();
     updateDirtyAndPatchButtons();
     refreshSceneBarVisuals();
-    refreshCtrlDeckVisuals();
     pushPresetListToRemote();
-    pushCtrlMetaToRemote();
     syncUiFromRigState();
     if (chainEditorView != nullptr)
     {
@@ -3174,7 +2977,7 @@ void MainComponent::showSceneContextMenu(int sceneIdx)
                     const auto nm = aw->getTextEditorContents("scName").trim();
                     if (nm.isNotEmpty()) sc.name = nm.substring(0, 14);
                     if (auto* cb = aw->getComboBoxComponent("scColor"))
-                        sc.color = static_cast<CtrlColor>(std::clamp(cb->getSelectedId() - 1, 0, 4));
+                        sc.color = static_cast<SceneColor>(std::clamp(cb->getSelectedId() - 1, 0, 4));
                     markPatchDirty();
                     refreshSceneBarVisuals();
                     pushPresetListToRemote();
@@ -3837,10 +3640,6 @@ bool MainComponent::keyPressed(const juce::KeyPress& key)
         rigState.metroEnabled.store(next, std::memory_order_relaxed);
         return true;
     }
-    if (ch == 'Q') { triggerCtrlMacro(0); return true; }
-    if (ch == 'W') { triggerCtrlMacro(1); return true; }
-    if (ch == 'E') { triggerCtrlMacro(2); return true; }
-    if (ch == 'R') { triggerCtrlMacro(3); return true; }
     // F1 - F8: 0 ms Gapless Scene Recall (Scenes 1..8)
     const int keyCode = key.getKeyCode();
     if (keyCode >= juce::KeyPress::F1Key && keyCode <= juce::KeyPress::F8Key)
@@ -4805,17 +4604,6 @@ void MainComponent::timerCallback()
     if (midiMgr.consumePendingGlobalEqProfileToggle())
         toggleGlobalEqProfile();
 
-    // Poll lock-free CTRL 1..4 MIDI Toggle & Switch triggers
-    const uint32_t ctrlTogMask = midiMgr.consumePendingCtrlToggleMask();
-    for (int i = 0; i < AssignManager::kNumCtrlMacros; ++i)
-        if ((ctrlTogMask & (1u << i)) != 0u)
-            triggerCtrlMacro(i);
-
-    const uint32_t ctrlSwMask = midiMgr.consumePendingCtrlSwitchMask();
-    for (int i = 0; i < AssignManager::kNumCtrlMacros; ++i)
-        if ((ctrlSwMask & (1u << i)) != 0u)
-            setCtrlMacroState(i, (ctrlSwMask & (1u << (i + 4))) != 0u);
-
     // Poll lock-free Internal Pedal Triggers fired via MIDI CC
     const uint32_t intMask = midiMgr.consumePendingInternalTrigMask();
     if (intMask != 0u)
@@ -4850,7 +4638,7 @@ void MainComponent::timerCallback()
     {
         if (--midiStatusHoldTicks == 0 && !midiMgr.isGlobalLearnMode())
         {
-            setLabelIfChanged(hudStatusLabel, "[Space] Tap  [T] Tuner  [F] Freeze  [Q-R] CTRL  [1-7] Presets");
+            setLabelIfChanged(hudStatusLabel, "[Space] Tap  [T] Tuner  [F] Freeze  [1-7] Presets");
             setLabelColourIfChanged(hudStatusLabel, juce::Label::textColourId, PixelPalette::textMuted);
         }
     }
@@ -4872,7 +4660,7 @@ void MainComponent::timerCallback()
 
     const bool slowTick4Hz = ((animFrameCounter % 12) == 0);
 
-    // Update Solo Boost HUD badge & CTRL sparkle animations (dirty-flag guarded!)
+    // Update Solo Boost HUD badge.
     {
         const float sbDb = rigState.soloBoostDb.load(std::memory_order_relaxed);
         const bool boosted = (sbDb > 0.1f);
@@ -4881,9 +4669,6 @@ void MainComponent::timerCallback()
                            boosted ? PixelPalette::bbGold : PixelPalette::panelWell,
                            boosted ? PixelPalette::outlineDark : PixelPalette::textMuted);
 
-        for (auto& cb : ctrlButtons)
-            if (cb != nullptr)
-                cb->setAnimTick(animFrameCounter);
     }
 
     // Pulse MIDI Learn overlay cleanly when active
@@ -4927,8 +4712,6 @@ void MainComponent::timerCallback()
         setButtonIfChanged(patchEditButton,history.sideB() ? "EDIT B" : "EDIT A",
                            history.sideB() ? PixelPalette::inputCyan : PixelPalette::panelWell,
                            history.sideB() ? PixelPalette::outlineDark : PixelPalette::textPrimary);
-        if (footswitchDock != nullptr && footswitchDock->isShowingCtrlDeck())
-            footswitchDock->repaint();
     }
 
     // 4. Whammy & Wah live MIDI / sweep telemetry
@@ -5306,9 +5089,7 @@ void MainComponent::resized()
         space -= w;
     }
 
-    // Legacy Scene & CTRL bars removed — unified into Bottom Footswitch Dock!
     sceneBarBounds = {};
-    ctrlBarBounds  = {};
 
     // -------------------------------------------------------------------------
     // UNIFIED BOTTOM FOOTSWITCH DOCK (96 px — Shared permanently across CHAIN & BOARD!)

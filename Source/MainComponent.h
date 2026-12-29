@@ -158,42 +158,9 @@ private:
     const PixelArtAssets& assets;
     int                   index   { 0 };
     juce::String          label   { "Scene" };
-    CtrlColor             color   { CtrlColor::Cyan };
+    SceneColor             color   { SceneColor::Cyan };
     bool                  active  { false };
     bool                  hovered { false };
-};
-
-/**
- * Programmable High-Bit Pixel Art CTRL Macro Button ([Q]/[W]/[E]/[R]).
- * Supports both Toggle and Momentary behavior, glowing accent fill, assign count pill,
- * and pixel sparkle stars when active.
- */
-class CtrlMacroButton final : public juce::Component,
-                              public juce::SettableTooltipClient
-{
-public:
-    CtrlMacroButton(const PixelArtAssets& artAssets, const juce::String& shortcutKey);
-
-    void configure(const CtrlMacroConfig& cfg, int assignCount, bool isActive);
-    void setAnimTick(int tick);
-    void paint(juce::Graphics& g) override;
-    void mouseEnter(const juce::MouseEvent&) override { hovered = true; repaint(); }
-    void mouseExit(const juce::MouseEvent&) override  { hovered = false; pressed = false; repaint(); }
-    void mouseDown(const juce::MouseEvent& e) override;
-    void mouseUp(const juce::MouseEvent& e) override;
-
-    std::function<void()>     onToggleTrigger;
-    std::function<void(bool)> onMomentaryState;
-
-private:
-    const PixelArtAssets& assets;
-    juce::String          keyTag;
-    CtrlMacroConfig       config;
-    int                   numAssigns { 0 };
-    bool                  active     { false };
-    bool                  hovered    { false };
-    bool                  pressed    { false };
-    int                   animTick   { 0 };
 };
 
 struct MidiLearnRegion
@@ -328,11 +295,7 @@ private:
     void updateReverbModeVisuals();
     void openCodex(bool second, std::shared_ptr<RigState> instance = {});
     void updatePresetPcBadge();
-    void refreshCtrlDeckVisuals();
     void pushPresetListToRemote();
-    void pushCtrlMetaToRemote();
-    void triggerCtrlMacro(int ctrlIdx);
-    void setCtrlMacroState(int ctrlIdx, bool active);
     void notifyInternalPedalChanged(AssignSourceType src, bool isNowActive);
     void openAssignMatrixDialog(RigParamId focus = RigParamId::Count);
     void handleRemoteCommand(const RemoteCommand& cmd);
@@ -510,9 +473,6 @@ private:
     juce::Label                                                       sceneBarLabel;
     std::array<std::unique_ptr<SceneSlotButton>, SceneSnapshot::kNumScenes> sceneButtons;
 
-    // Boss-Style COMBO / CTRL DECK Bar ([Q] [W] [E] [R] + Studio Mini Pills + Assign Matrix + Solo Boost)
-    juce::Label        ctrlDeckLabel;
-    std::array<std::unique_ptr<CtrlMacroButton>, AssignManager::kNumCtrlMacros> ctrlButtons;
     juce::TextButton   metroMiniPill    { "CLICK" };
     juce::TextButton   assignMatrixButton { "ASSIGN MATRIX" };
     juce::TextButton   soloBoostBadge     { "SOLO +0.0 DB" };
@@ -670,7 +630,6 @@ private:
     juce::Rectangle<int> topBarBounds;
     juce::Rectangle<int> subBarBounds;
     juce::Rectangle<int> sceneBarBounds;
-    juce::Rectangle<int> ctrlBarBounds;
     juce::Rectangle<int> dockAreaBounds;
     juce::Rectangle<int> boardAreaBounds;
     juce::Rectangle<int> inputCardBounds;

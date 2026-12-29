@@ -26,6 +26,7 @@
 #include <filesystem>
 #include "Audio/CabRouting.h"
 #include "DSP/StereoReverb.h"
+#include "DSP/Hadamard.h"
 #include "DSP/StereoDelay.h"
 #include "DSP/StereoModulation.h"
 #include "UI/CodexPanel.h"
@@ -35,10 +36,14 @@
 #include "UI/MidiControllers.h"
 #include "UI/BpmField.h"
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <thread>
+
+std::unique_ptr<nam::DSP> loadReferenceA2(const std::filesystem::path& file);
 
 namespace
 {
@@ -107,6 +112,71 @@ void compareNam(const juce::File& file)
     std::cout << file.getFileName() << " fullRig=" << amp.isFullRigActive()
               << " peakError=" << peak << " relativeRMS=" << std::sqrt(residual / signal) << std::endl;
     check(signal > 0 && std::isfinite(signal) && residual < 1.e-10 * signal, "NAM null test failed");
+}
+
+void compareA2(const juce::File& file, bool benchmark)
+{
+    juce::ScopedNoDenormals noDenormals;
+    check(file.existsAsFile(), "NAM A2 file not found");
+    const auto path = std::filesystem::path(file.getFullPathName().toWideCharPointer());
+    auto original = loadReferenceA2(path);
+    auto current = nam::get_dsp(path);
+    check(original && current && current->NumInputChannels() == 1 && current->NumOutputChannels() == 1,
+          "Expected a mono NAM A2");
+    const double rate = current->GetExpectedSampleRate();
+    check(std::isfinite(rate) && rate > 1000, "NAM A2 needs a valid sample rate");
+    std::array<double, 512> input {}, a {}, b {};
+    auto* in = input.data();
+    auto* outA = a.data();
+    auto* outB = b.data();
+    for (const int size : { 64, 128, 256, 512 })
+    {
+        original->Reset(rate, size);
+        current->Reset(rate, size);
+        double peak = 0, residual = 0, energy = 0;
+        const int blocks = benchmark ? 96000 / size : size;
+        std::vector<double> before(blocks), after(blocks);
+        int pos = 0;
+        for (int block = -16; block < blocks; ++block)
+        {
+            // Odd stride visits each length 1..size once for these power-of-two capacities.
+            const int n = benchmark || block < 0 ? size : 1 + (73 * block) % size;
+            for (int i = 0; i < n; ++i, ++pos)
+            {
+                const double t = juce::MathConstants<double>::twoPi * pos / rate;
+                input[i] = block < 0 ? 0.0 : ((pos % 1499 == 0) ? 0.8
+                    : 0.10 * std::sin(110 * t) + 0.04 * std::sin(597.3 * t) + 0.01 * std::sin(4250 * t));
+            }
+            const auto run = [&](nam::DSP& engine, double** out)
+            {
+                const auto start = juce::Time::getHighResolutionTicks();
+                engine.process(&in, out, n);
+                return 1.e6 * juce::Time::highResolutionTicksToSeconds(juce::Time::getHighResolutionTicks() - start);
+            };
+            double ta, tb;
+            if (block % 2) { ta = run(*original, &outA); tb = run(*current, &outB); }
+            else { tb = run(*current, &outB); ta = run(*original, &outA); }
+            if (block >= 0) { before[block] = ta; after[block] = tb; }
+            for (int i = 0; i < n; ++i)
+            {
+                const double delta = a[i] - b[i];
+                peak = std::max(peak, std::abs(delta));
+                residual += delta * delta;
+                energy += a[i] * a[i];
+            }
+        }
+        std::cout << file.getFileName() << " frames=" << size << " peak=" << peak
+                  << " relative=" << std::sqrt(residual / energy);
+        if (benchmark)
+        {
+            std::sort(before.begin(), before.end());
+            std::sort(after.begin(), after.end());
+            std::cout << " median_us=" << before[blocks / 2] << "/" << after[blocks / 2]
+                      << " p95_us=" << before[blocks * 95 / 100] << "/" << after[blocks * 95 / 100];
+        }
+        std::cout << std::endl;
+        check(energy > 0 && std::isfinite(energy) && residual == 0, "NAM A2 differs from the original core");
+    }
 }
 
 void namProfile(const juce::File& file)
@@ -526,7 +596,7 @@ void pog()
           "POG legacy patch");
     SceneSnapshot scene;
     RigState restored;
-    check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(s, "Pad", CtrlColor::Gold).toJsonVar(), scene),
+    check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(s, "Pad", SceneColor::Gold).toJsonVar(), scene),
           "POG scene load");
     SceneSnapshot::applyToStateGapless(scene, restored);
     check(restored.fxMode == 2 && restored.octaveTone == 0.67f, "Octave scene recall");
@@ -841,6 +911,7 @@ void presets()
     check(temp.root.createDirectory().wasOk(), "temp directory");
     PresetManager library(temp.root.getChildFile("legacy"), temp.root.getChildFile("library"));
     check(library.isFactoryBank(0) && library.isFactoryBank(1)
+          && !library.renameBank(0, "Renamed") && !library.renameBank(1, "Renamed")
           && !library.deleteBank(0) && !library.deleteBank(1), "protect factory banks");
     const auto edited = library.getPatch(0, 0)->file;
     const auto editedJson = edited.loadFileAsString() + "  ";
@@ -860,6 +931,27 @@ void presets()
     const auto a = library.getPatch(bank, 0)->file;
     const auto b = library.getPatch(bank, 1)->file;
     const auto original = b.loadFileAsString();
+    check(library.createBank("Test") == -1 && library.createBank("..") == -1
+          && library.createBank(".hidden") == -1 && !library.renameBank(bank, ".hidden")
+          && library.duplicateBank(bank, "01 - Worship") == -1
+          && library.duplicateBank(0, "Test") == -1
+          && library.duplicateBank(bank, "Test") == -1, "reject bank collisions");
+    const int clone = library.duplicateBank(bank, "Test Copy");
+    check(clone >= 0 && library.getPatch(clone, 1) != nullptr
+          && library.getPatch(clone, 1)->file.loadFileAsString() == original, "duplicate complete bank");
+    const auto exported = temp.root.getChildFile("Test.worshipbank.json");
+    check(library.exportBankToFile(bank, exported), "export test bank");
+    const int imported = library.importBankFromFile(exported);
+    check(imported >= 0 && imported != bank && library.getPatch(imported, 1) != nullptr
+          && library.getPatch(imported, 1)->name == "B:C" && b.loadFileAsString() == original,
+          "import into separate bank without overwriting");
+    const auto count = library.getNumBanks();
+    check(exported.replaceWithText(R"({"bankName":"Invalid","patches":[{"name":"B:C"},{"name":"B?C"}]})")
+          && library.importBankFromFile(exported) == -1
+          && !temp.root.getChildFile("library/Invalid").exists(), "no partial bank on patch collision");
+    check(exported.replaceWithText(R"({"bankName":"Invalid","patches":false})")
+          && library.importBankFromFile(exported) == -1 && library.getNumBanks() == count,
+          "reject malformed patch collection");
     check(!library.renamePatch(bank, 0, "B?C"), "rename collision");
     check(!library.createBlankPatch(bank, "B-C"), "create collision");
     check(library.getPatch(bank, 0)->name == "A" && a.existsAsFile()
@@ -870,6 +962,8 @@ void presets()
     check(library.savePatchObject(bank, copy, renamed), "explicit overwrite");
     check(library.deletePatch(bank, 0) && !renamed.exists(), "delete AA");
     check(b.deleteFile() && !library.deletePatch(bank, 0), "missing patch reported as deleted");
+    check(library.duplicateBank(bank, "Incomplete") == -1
+          && !temp.root.getChildFile("library/Incomplete").exists(), "no partial copy on missing file");
 }
 
 void topology()
@@ -945,8 +1039,10 @@ void topology()
           && migrated.contains(ChainNodeType::Pog), "legacy capo removal");
     std::vector<AssignSlot> slots;
     AssignManager::assignSlotsFromJson(juce::JSON::parse(
-        R"([{"target":"TransposeSemitones"},{"target":"SoloBoostDb"}])"), slots);
-    check(slots.size() == 1 && slots.front().target == RigParamId::SoloBoostDb, "legacy capo assignment");
+        R"([{"source":"MIDI_CC","target":"TransposeSemitones"},{"target":"SoloBoostDb"},
+            {"source":"MIDI_CC","target":"SoloBoostDb","midiCc":73}])"), slots);
+    check(slots.size() == 1 && slots.front().target == RigParamId::SoloBoostDb
+          && slots.front().midiCc == 73, "skip obsolete targets and rules without a source");
 
     SignalChainGraph graph;
     ChainTopology result = graph.getCurrentTopology();
@@ -1189,7 +1285,12 @@ void transitions()
         b.source=AssignSourceType::MidiCc;
         b.triggerMode=AssignTriggerMode::Continuous;
         b.midiCc=73;
-        mgr.loadPresetConfig(AssignManager::makeDefaultCtrlMacros(),{b},rig);
+        mgr.loadPresetConfig({b},rig);
+        auto legacy = AssignManager::assignSlotsToJson({b,b});
+        legacy[0].getDynamicObject()->setProperty("source","CTRL_1");
+        AssignManager::assignSlotsFromJson(legacy,decoded);
+        check(decoded.size()==1 && decoded.front().source==b.source && decoded.front().target==b.target,
+              "Retired source must not become a MIDI mapping");
         router.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(1,73,64),rig,&mgr);
         check(std::abs(rig.hex2.values[HexSettings::Width]-(.9f-.8f*AssignManager::shape(64.f/127,b.curve)))<.0001f,
               "Continuous MIDI CC curve");
@@ -1244,7 +1345,7 @@ void transitions()
         live.delayMode=1;
         live.delayMix=.35f;
         live.codex.bloom=.2f;
-        const auto source=SceneSnapshot::captureFromState(live,"A",CtrlColor::Gold);
+        const auto source=SceneSnapshot::captureFromState(live,"A",SceneColor::Gold);
         auto target=source;
         target.ampGain=.9f;
         target.modRateHz=8.f;
@@ -1328,6 +1429,11 @@ void transitions()
                   && restored.labels[0]=="Intro" && restored.get(6).low==20
                   && restored.get(1).target==MidiTarget::Scene4,"MIDI profile roundtrip");
             check(!restored.import(juce::var()) && restored.get(0).event==cc,"Invalid import keeps bindings");
+            auto oldProfile = one.encode();
+            oldProfile["controls"][0].getDynamicObject()->setProperty("target","Ctrl1");
+            check(restored.import(oldProfile) && restored.get(0).event==0
+                  && restored.get(1).target==MidiTarget::Scene4 && restored.get(6).low==20,
+                  "Retired MIDI destination leaves scenes and expression intact");
         }
         check(midi.isGt100("BOSS GT-100") && midi.isGt100("2- GT 100 MIDI")
               && !midi.isGt100("GT-1000") && !midi.isGt100("ASIO4ALL v2"),"GT-100 driver matching");
@@ -1525,7 +1631,7 @@ void codex()
     s.codex2.fifth = 0.56f;
     s.reverb2Shimmer = 0.84f;
     s.reverb2Freeze = true;
-    const auto snap = SceneSnapshot::captureFromState(s, "Codex", CtrlColor::Gold);
+    const auto snap = SceneSnapshot::captureFromState(s, "Codex", SceneColor::Gold);
     SceneSnapshot copy;
     check(SceneSnapshot::fromJsonVar(juce::JSON::parse(juce::JSON::toString(snap.toJsonVar())), copy), "scene read");
     RigState restored;
@@ -1760,7 +1866,7 @@ void shimmerVoices()
     state.shimmer.set({ 12, 19, 0.32f, 0.65f, 0.75f });
     state.shimmer2.set({ -12, 7, 0.1f, 0.25f, 0.3f });
     SceneSnapshot scene;
-    check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(state, "Shimmer", CtrlColor::Gold).toJsonVar(), scene),
+    check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(state, "Shimmer", SceneColor::Gold).toJsonVar(), scene),
           "Shimmer scene read");
     RigState restored;
     SceneSnapshot::applyToStateGapless(scene, restored);
@@ -1873,6 +1979,149 @@ void basicReverbResponses()
                 break;
             default: break;
         }
+    }
+}
+
+// Use the same excitation and alternate the order so both schedules run
+// against the same CPU load. Timings are diagnostic, never pass/fail criteria.
+void shimmerSchedule(bool benchmark)
+{
+    juce::ScopedNoDenormals noDenormals;
+    for (int rate : {44100, 48000, 96000})
+    for (int size : {64, 128, 256})
+    {
+        if (!benchmark && size != 128) continue;
+        RigState s;
+        s.sampleRate = rate;
+        s.bufferSize = size;
+        s.reverbEnabled = true;
+        s.reverbMode = int(ReverbMode::Shimmer);
+        s.reverbMix = s.reverbShimmer = 1.f;
+        s.reverbMod = .47f;
+        s.reverbDecay = .72f;
+        s.shimmer.set({12, 19, .4f, .62f, .65f});
+        StereoReverb oldFx, newFx;
+        oldFx.prepare(rate, size, false);
+        newFx.prepare(rate, size);
+        const int count = rate * 3 / size;
+        std::vector<double> before(count), after(count);
+        double error = 0, energy = 0, peak = 0;
+        int pos = 0;
+        for (int b = -rate / (4*size); b < count; ++b)
+        {
+            if (!benchmark && b == count/5)
+            {
+                s.shimmer.balance = .75f;
+                s.shimmer.colour = .3f;
+                s.reverbMod = .2f;
+                s.reverbShimmer = .8f;
+            }
+            if (!benchmark && b == count/3) s.shimmer.pitchB = 0;
+            if (!benchmark && b == count/2) s.reverbShimmer = 0.f;
+            if (!benchmark && b == 3*count/5)
+            {
+                s.shimmer.pitchA = s.shimmer.pitchB = -12;
+                s.reverbShimmer = .9f;
+            }
+            std::array<float,256> l, r, a, d;
+            const int n = benchmark ? size : 1 + (73*(b+count) % size);
+            for (int i = 0; i < n; ++i, ++pos)
+            {
+                const double t = pos * juce::MathConstants<double>::twoPi / rate;
+                l[i] = r[i] = a[i] = d[i] = (!benchmark && b > 3*count/4) ? 0.f
+                    : float(.11*std::sin(110*t) + .04*std::sin(277.18*t) + .03*std::sin(659*t));
+            }
+            auto measure = [&](StereoReverb& fx, float* left, float* right)
+            {
+                const auto start = juce::Time::getHighResolutionTicks();
+                fx.processStereo(left, right, n, s);
+                return 1.e6 * juce::Time::highResolutionTicksToSeconds(juce::Time::getHighResolutionTicks()-start);
+            };
+            double ta, tb;
+            if (b % 2) { ta = measure(oldFx, l.data(), r.data()); tb = measure(newFx, a.data(), d.data()); }
+            else { tb = measure(newFx, a.data(), d.data()); ta = measure(oldFx, l.data(), r.data()); }
+            if (b >= 0) { before[b] = ta; after[b] = tb; }
+            for (int i = 0; i < n; ++i)
+            {
+                const double dl = l[i]-a[i], dr = r[i]-d[i];
+                error += dl*dl + dr*dr;
+                energy += l[i]*l[i] + r[i]*r[i];
+                peak = std::max({peak, std::abs(dl), std::abs(dr)});
+            }
+        }
+        std::cout << "Shimmer rate=" << rate << " buffer=" << size
+                  << " relative=" << std::sqrt(error/energy) << " peak=" << peak;
+        if (benchmark)
+        {
+            std::sort(before.begin(), before.end());
+            std::sort(after.begin(), after.end());
+            const auto mean = [count](const auto& x) { return std::accumulate(x.begin(),x.end(),0.)/count; };
+            std::cout << " mean=" << mean(before) << "/" << mean(after)
+                      << " p95=" << before[count*95/100] << "/" << after[count*95/100]
+                      << " p99=" << before[count*99/100] << "/" << after[count*99/100];
+        }
+        std::cout << std::endl;
+        check(energy > 0 && std::isfinite(energy) && error == 0,
+              "Staged Shimmer differs from the original signal");
+    }
+}
+
+void shimmerWake()
+{
+    juce::ScopedNoDenormals noDenormals;
+    for (int rate : { 44100, 48000, 96000 })
+    {
+        RigState s;
+        s.reverbEnabled = true;
+        s.reverbMode = int(ReverbMode::Shimmer);
+        s.reverbDecay = s.reverbPreDelayMs = s.reverbMod = 0;
+        s.reverbMix = s.reverbShimmer = 1;
+        s.shimmer.set({12, 12, 1.f, 0.f, 0.6f});
+        StereoReverb fx, reference;
+        fx.prepare(rate, 256);
+        reference.prepare(rate, 256, false);
+        std::array<float, 256> left {}, right {};
+        double peakInPause = 0, peakDifference = 0;
+        constexpr int sizes[] { 64, 127, 17, 256, 93 };
+        int block = 0;
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            const double hz = 220.0 * std::exp2((pass == 0 ? 12.0 : 19.0) / 12.0);
+            double real = 0, imag = 0;
+            // A long silent interval separates identical input tones. Change
+            // voice B while asleep, then measure its pitch after wake-up.
+            if (pass == 1) s.shimmer.pitchB = 19;
+            const int end = (pass == 0 ? 4 : 1) * rate;
+            for (int pos = 0; pos < end;)
+            {
+                const int n = std::min(sizes[block++ % 5], end - pos);
+                for (int i = 0; i < n; ++i)
+                    left[i] = right[i] = pos + i < rate
+                        ? float(0.12 * std::sin(juce::MathConstants<double>::twoPi * 220 * (pos + i) / rate)) : 0.f;
+                auto oldL = left, oldR = right;
+                reference.processStereo(oldL.data(), oldR.data(), n, s);
+                fx.processStereo(left.data(), right.data(), n, s);
+                for (int i = 0; i < n; ++i)
+                {
+                    check(std::isfinite(left[i] + right[i]), "Shimmer wake produced invalid sample");
+                    peakDifference = std::max({peakDifference, double(std::abs(left[i]-oldL[i])),
+                                               double(std::abs(right[i]-oldR[i]))});
+                    if (pos + i >= rate / 2 && pos + i < rate)
+                    {
+                        const double phase = juce::MathConstants<double>::twoPi * hz * (pos + i) / rate;
+                        real += left[i] * std::cos(phase);
+                        imag += left[i] * std::sin(phase);
+                    }
+                    if (pos + i > rate * 7 / 2)
+                        peakInPause = std::max(peakInPause, double(std::max(std::abs(left[i]), std::abs(right[i]))));
+                }
+                pos += n;
+            }
+            check(std::hypot(real, imag) / rate > .0001, "Shimmer pitch missing on either side of pause");
+        }
+        check(peakInPause < 1.e-6, "Shimmer left audible samples during silence");
+        std::cout << "Shimmer wake " << rate << " Hz peak difference=" << peakDifference << std::endl;
+        check(peakDifference < 1.e-6, "Shimmer wake differs from original");
     }
 }
 
@@ -2150,7 +2399,7 @@ void hexRegression()
     RigState old;
     check(blockSettings::apply(old,ChainNodeType::Reverb,fav) && old.hex.values[H::HighCut]==0,"HEX v1 favorite");
     SceneSnapshot sc;
-    auto data=SceneSnapshot::captureFromState(s,"HEX",CtrlColor::Gold).toJsonVar();
+    auto data=SceneSnapshot::captureFromState(s,"HEX",SceneColor::Gold).toJsonVar();
     check(SceneSnapshot::fromJsonVar(data,sc) && sc.hex.values[H::Size]==.22f
           && sc.hex2.values[H::Size]==.89f,"HEX scene");
     AssignManager mgr;
@@ -2233,11 +2482,243 @@ void hexRegression()
     }
 }
 
+// Offline DSP path, without a driver, GUI, disk access or model loading in
+// the timed interval. Keep host buffer sizes independent of the pitch hop.
+void benchmarkShimmerChain(const juce::File& model, int rate)
+{
+    juce::ScopedNoDenormals noDenormals;
+    check(model.existsAsFile(), "Provide a mono 48 kHz NAM file");
+    check(rate == 44100 || rate == 48000 || rate == 96000, "Use 44100, 48000 or 96000 Hz");
+    for (int n : {64, 128, 256})
+    {
+        RigState state;
+        state.sampleRate = rate;
+        state.bufferSize = n;
+        state.gateEnabled = state.bbEnabled = state.ampEnabled = true;
+        state.ampMode = int(AmpMode::NAM);
+        state.namReference = true;
+        state.namNormalize = false;
+        state.modEnabled = state.delayEnabled = state.reverbEnabled = true;
+        state.modMode = int(ModMode::StereoChorus);
+        state.delayMode = int(DelayMode::DualStereo);
+        state.reverbMode = int(ReverbMode::Shimmer);
+        state.reverbShimmer = 0.65f;
+        state.reverbMix = 0.45f;
+        state.reverbDecay = 0.72f;
+        InputSection input;
+        DriveSection drive;
+        AmpSection amp;
+        CabSection cab;
+        StereoModulation chorus;
+        StereoDelay delay;
+        StereoReverb reverb;
+        GlobalOutputEq eq;
+        BrickwallSafetyLimiter limiter;
+        input.prepare(rate, n);
+        drive.prepare(rate, n);
+        amp.prepare(rate, n);
+        cab.prepare(rate, n);
+        chorus.prepare(rate, n);
+        delay.prepare(rate, n);
+        reverb.prepare(rate, n);
+        eq.prepare(rate, n);
+        limiter.prepare(rate);
+        amp.loadNamFileAsync(model);
+        for (int i = 0; i < 5000 && amp.getNamStatusText().startsWith("Loading:"); ++i)
+            juce::Thread::sleep(2);
+        if (amp.getNamStatusText().startsWith("NAM Error:"))
+            throw std::runtime_error(amp.getNamStatusText().toStdString());
+
+        const int blocks = rate * 6 / n;
+        std::array<float, 256> l {}, r {}, sidechain {};
+        std::vector<double> total(blocks), pitch(blocks), nam(blocks);
+        double energy = 0;
+        const auto us = [](juce::int64 ticks) { return 1.0e6 * juce::Time::highResolutionTicksToSeconds(ticks); };
+        const int warmup = ((rate + 255) / 256) * 256; // Same input history for all buffer sizes.
+        for (int b = -(warmup / n); b < blocks; ++b)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = (b * n + i) * juce::MathConstants<double>::twoPi / rate;
+                l[i] = float(0.08 * std::sin(82.41*t) + 0.04 * std::sin(196*t) + 0.02 * std::sin(659*t));
+            }
+            const auto start = juce::Time::getHighResolutionTicks();
+            input.processInputConditioning(l.data(), n, state, nullptr, sidechain.data());
+            input.processNoiseGate(l.data(), sidechain.data(), n, state);
+            drive.processSingleBb(l.data(), n, state);
+            const auto ampStart = juce::Time::getHighResolutionTicks();
+            amp.process(l.data(), n, state);
+            const auto ampEnd = juce::Time::getHighResolutionTicks();
+            cab.beginBlock();
+            if (amp.isFullRigActive()) cab.skipSlot(false);
+            else cab.processSlot(false, l.data(), n, state);
+            std::copy_n(l.data(), n, r.data());
+            chorus.processStereo(l.data(), r.data(), n, state);
+            delay.processStereo(l.data(), r.data(), n, state, sidechain.data());
+            const auto reverbStart = juce::Time::getHighResolutionTicks();
+            reverb.processStereo(l.data(), r.data(), n, state, sidechain.data());
+            const auto reverbEnd = juce::Time::getHighResolutionTicks();
+            eq.processStereo(l.data(), r.data(), n, state);
+            limiter.processStereo(l.data(), r.data(), n);
+            const auto end = juce::Time::getHighResolutionTicks();
+            if (b < 0) continue;
+            check(amp.isNamCurrentlyActive() && reverb.isShimmerCurrentlyActive()
+                  && state.namRateMismatch.load() == (rate != 48000),
+                  "Benchmark requires an active 48 kHz NAM and Shimmer");
+            total[b] = us(end - start);
+            nam[b] = us(ampEnd - ampStart);
+            pitch[b] = us(reverbEnd - reverbStart);
+            for (int i = 0; i < n; ++i) energy += l[i]*l[i] + r[i]*r[i];
+        }
+        check(std::isfinite(energy) && energy > 0, "Invalid chain signal");
+        std::cout << "Model=" << model.getFileName() << " fullRig=" << amp.isFullRigActive()
+                  << " host_hz=" << rate << " resampled=" << state.namRateMismatch.load()
+                  << " buffer=" << n << " deadline_us=" << 1.e6 * n / rate
+                  << " rms=" << std::sqrt(energy / (2 * n * blocks)) << std::endl;
+        const auto report = [blocks](const char* label, std::vector<double>& times)
+        {
+            std::sort(times.begin(), times.end());
+            std::cout << label << " mean_us=" << std::accumulate(times.begin(), times.end(), 0.0) / blocks
+                      << " median_us=" << times[blocks / 2] << " p95_us=" << times[blocks * 95 / 100]
+                      << " p99_us=" << times[blocks * 99 / 100] << " max_us=" << times.back() << std::endl;
+        };
+        report("NAM", nam);
+        report("Shimmer", pitch);
+        report("Chain", total);
+    }
+}
+
+// Manual comparison on a single machine. Wall-clock timings are not CI gates.
+void benchmarkReverbs()
+{
+    juce::ScopedNoDenormals noDenormals;
+    constexpr int n = 128, blocks = 1500;
+    std::array<float, n> input {};
+    for (int i = 0; i < n; ++i)
+        input[i] = 0.08f * std::sin(0.049087385f * i) + 0.03f * std::sin(0.147262156f * i);
+
+    for (int mode = 0; mode <= lastReverbMode; ++mode)
+    {
+        RigState state;
+        state.reverbEnabled = true;
+        state.reverbMode = mode;
+        state.reverbDecay = 0.72f;
+        state.reverbMix = 0.65f;
+        state.reverbShimmer = 0.65f;
+        state.reverbMod = 0.58f;
+        StereoReverb fx;
+        fx.prepare(48000, n);
+        double energy = 0;
+        std::uint64_t fingerprint = 14695981039346656037ULL;
+        std::array<double, blocks> times {};
+        for (int b = -200; b < blocks; ++b)
+        {
+            auto left = input, right = input;
+            const auto start = juce::Time::getHighResolutionTicks();
+            fx.processStereo(left.data(), right.data(), n, state);
+            const auto end = juce::Time::getHighResolutionTicks();
+            if (b < 0) continue;
+            times[size_t(b)] = 1.e6 * juce::Time::highResolutionTicksToSeconds(end - start);
+            // Compare every byte of both channels outside the timed interval.
+            for (const auto* channel : { left.data(), right.data() })
+            {
+                const auto* bytes = reinterpret_cast<const unsigned char*>(channel);
+                for (size_t i = 0; i < n * sizeof(float); ++i)
+                    fingerprint = (fingerprint ^ bytes[i]) * 1099511628211ULL;
+            }
+            for (int i = 0; i < n; ++i)
+                energy += left[i] * left[i] + right[i] * right[i];
+        }
+        std::array<double, 101> resets {};
+        for (auto& time : resets)
+        {
+            const auto start = juce::Time::getHighResolutionTicks();
+            fx.reset();
+            const auto end = juce::Time::getHighResolutionTicks();
+            time = 1.e6 * juce::Time::highResolutionTicksToSeconds(end - start);
+            auto left = input, right = input;
+            fx.processStereo(left.data(), right.data(), n, state);
+        }
+        std::sort(times.begin(), times.end());
+        std::sort(resets.begin(), resets.end());
+        check(std::isfinite(energy) && energy > 0, "Reverb benchmark signal");
+        std::cout << getReverbModeName(mode) << " median_us=" << times[blocks / 2]
+                  << " p95_us=" << times[blocks * 95 / 100] << " reset_us=" << resets[resets.size() / 2]
+                  << " energy=" << juce::String(energy, 9)
+                  << " hash=" << std::hex << fingerprint << std::dec << std::endl;
+    }
+}
+
+template<size_t N>
+void checkReverbMatrix()
+{
+    // Each column must retain the sign and gain of the original Walsh matrix.
+    const float gain = N == 8 ? 0.353553391f : 0.25f;
+    for (size_t column = 0; column < N; ++column)
+    {
+        std::array<float, N> v {};
+        v[column] = 1.0f;
+        reverbMix::hadamard(v);
+        for (size_t row = 0; row < N; ++row)
+        {
+            float expected = gain;
+            for (auto bits = column & row; bits != 0; bits &= bits - 1)
+                expected = -expected;
+            check(v[row] == expected, "Reverb matrix polarity or normalization");
+        }
+    }
+}
+
+void reverbResetAfterSwitch()
+{
+    juce::ScopedNoDenormals noDenormals;
+    RigState state;
+    state.reverbEnabled = true;
+    state.reverbMix = 1.0f;
+    state.reverbShimmer = 0.85f;
+    state.reverbDecay = 0.9f;
+    StereoReverb fx;
+    std::array<float, 127> left {}, right {};
+    for (int rate : { 44100, 48000, 96000 })
+    {
+        fx.prepare(rate, int(left.size()));
+        const auto pass = [&](bool excite)
+        {
+            for (int mode = 0; mode <= lastReverbMode; ++mode)
+            {
+                state.reverbMode = mode;
+                for (int pos = 0; pos < rate / 3; pos += int(left.size()))
+                {
+                    left.fill(0);
+                    right.fill(0);
+                    if (excite && pos % (127 * 13) == 0)
+                    {
+                        left[0] = 0.3f;
+                        right[0] = -0.15f;
+                    }
+                    fx.processStereo(left.data(), right.data(), int(left.size()), state);
+                    if (!excite)
+                        for (size_t i = 0; i < left.size(); ++i)
+                            check(left[i] == 0 && right[i] == 0, "stale reverb tail after switching and clearing");
+                }
+            }
+        };
+        pass(true);
+        fx.reset();
+        pass(false);
+    }
+}
+
 void reverb()
 {
+    checkReverbMatrix<8>();
+    checkReverbMatrix<16>();
+    reverbResetAfterSwitch();
     hexRegression();
     reverbTailLevels();
     shimmerVoices();
+    shimmerSchedule(false);
+    shimmerWake();
     shimmerExtremes();
     basicReverbResponses();
     supernovaDryPath();
@@ -2310,7 +2791,7 @@ void delayTiming()
     check(PresetManager::fromJsonVar(json, decoded) && decoded.delaySync && !decoded.delay2Sync,
           "legacy rhythm and free times");
     SceneSnapshot scene;
-    check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(state, "Tempo", CtrlColor::Gold).toJsonVar(), scene),
+    check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(state, "Tempo", SceneColor::Gold).toJsonVar(), scene),
           "delay scene read");
     RigState recalled;
     SceneSnapshot::applyToStateGapless(scene, recalled);
@@ -2582,7 +3063,7 @@ void testDriveVoices()
         check(s.od1Model==model && s.od2Model==model && s.instances[0] && s.instances[0]->od1Model==model
               && s.instances[0]->bbVolume==.43f,"Restore three drive slots");
         SceneSnapshot scene;
-        check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(s,"Lead",CtrlColor::Gold).toJsonVar(),scene),
+        check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(s,"Lead",SceneColor::Gold).toJsonVar(),scene),
               "Drive scene round trip");
         for (auto id : {RigParamId::AmpBGain, RigParamId::Od1Ts8Drive})
         {
@@ -2845,7 +3326,11 @@ void testDsp()
 }
 }
 
+#if JUCE_WINDOWS && defined(_MSC_VER)
+int wmain(int argc, wchar_t** argv)
+#else
 int main(int argc, char** argv)
+#endif
 {
     if (argc == 4 && juce::String(argv[1]) == "ir-align")
     {
@@ -2859,14 +3344,28 @@ int main(int argc, char** argv)
     }
     try
     {
+        const auto namPath = [argv]
+        {
+            return juce::File::getCurrentWorkingDirectory().getChildFile(juce::String(argv[2]));
+        };
+        if (argc == 3 && (juce::String(argv[1]) == "nam-a2" || juce::String(argv[1]) == "perf-nam"))
+        {
+            compareA2(namPath(), juce::String(argv[1]) == "perf-nam");
+            return 0;
+        }
+        if ((argc == 3 || argc == 4) && juce::String(argv[1]) == "perf-shimmer")
+        {
+            benchmarkShimmerChain(namPath(), argc == 4 ? juce::String(argv[3]).getIntValue() : 48000);
+            return 0;
+        }
         if (argc == 3 && juce::String(argv[1]) == "nam-profile")
         {
-            namProfile(juce::File(argv[2]));
+            namProfile(namPath());
             return 0;
         }
         if (argc == 3 && juce::String(argv[1]) == "nam")
         {
-            const auto path = juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]);
+            const auto path = namPath();
             if (path.isDirectory())
             {
                 const auto files = path.findChildFiles(juce::File::findFiles, true, "*.nam");
@@ -2919,6 +3418,18 @@ int main(int argc, char** argv)
         if (argc==2 && juce::String(argv[1])=="text-focus")
         {
             juce::ScopedJuceInitialiser_GUI gui;
+            worship::BlockSearchEditor filter;
+            filter.setText("Auto Swell", false);
+            filter.moveCaretToEnd();
+            check(filter.keyPressed(juce::KeyPress('A', juce::ModifierKeys::commandModifier, 1))
+                  && filter.getHighlightedText() == "Auto Swell", "Select all in block search");
+            check(filter.keyPressed(juce::KeyPress(juce::KeyPress::backspaceKey))
+                  && filter.isEmpty(), "Search clears the complete selection");
+            filter.insertTextAtCaret("zzzinexistente");
+            for (int key : { juce::KeyPress::upKey, juce::KeyPress::downKey,
+                             juce::KeyPress::returnKey, juce::KeyPress::escapeKey })
+                check(!filter.keyPressed(juce::KeyPress(key)), "Picker handles navigation and confirmation");
+            check(filter.getText() == "zzzinexistente", "Navigation leaves filter untouched");
             for(const auto* id:{"val","name","filter","presetName","scName","value"})
             {
                 juce::AlertWindow dialog("Edit","",juce::MessageBoxIconType::NoIcon);
@@ -3104,8 +3615,10 @@ int main(int argc, char** argv)
             renderCodex(juce::File(argv[2]), juce::File(argv[3]));
             return 0;
         }
-        const juce::String test = argc == 2 ? argv[1] : "";
-        if (test == "presets") presets();
+        const auto test = argc == 2 ? juce::String(argv[1]) : juce::String();
+        if (test == "perf-reverb") benchmarkReverbs();
+        else if (test == "perf-shimmer-pair") shimmerSchedule(true);
+        else if (test == "presets") presets();
         else if (test == "pog") pog();
         else if (test == "cab") cab();
         else if (test == "codex") codex();

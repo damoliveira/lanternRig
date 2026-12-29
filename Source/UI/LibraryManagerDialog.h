@@ -215,7 +215,7 @@ public:
     {
         juce::DialogWindow::LaunchOptions opts;
         opts.content.setOwned(new LibraryManagerDialog(artAssets, pm, currentBankIdx, currentPatchIdx, std::move(cbs)));
-        opts.dialogTitle                  = "Rig Dos Lanterna — Library Manager (Banks & Patches)";
+        opts.dialogTitle                  = juce::String::fromUTF8("Rig Dos Lanterna — Library Manager (Banks & Patches)");
         opts.dialogBackgroundColour       = PixelPalette::bgCanvas;
         opts.escapeKeyTriggersCloseButton = true;
         opts.useNativeTitleBar = false;
@@ -365,9 +365,10 @@ private:
         aw->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
         aw->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
         focusDialogInput(*aw,"val");
-        aw->enterModalState(true, juce::ModalCallbackFunction::create([aw, fn = std::move(onOk)](int res)
+        aw->enterModalState(true, juce::ModalCallbackFunction::create(
+            [aw, safe = juce::Component::SafePointer<LibraryManagerDialog>(this), fn = std::move(onOk)](int res)
         {
-            if (res == 1)
+            if (safe && res == 1)
             {
                 const auto txt = aw->getTextEditorContents("val").trim();
                 if (txt.isNotEmpty() && fn)
@@ -388,6 +389,7 @@ private:
                 selectedPatchIdx = 0;
                 notifyChanged("Created Bank: " + name);
             }
+            else statusLabel.setText("Could not create bank. Check the name and folder permissions.", juce::dontSendNotification);
         });
     }
 
@@ -405,6 +407,8 @@ private:
         {
             if (safe != nullptr && safe->presetManager.renameBank(safe->selectedBankIdx, name))
                 safe->notifyChanged("Renamed Bank to: " + name);
+            else if (safe)
+                safe->statusLabel.setText("Could not rename bank. Choose an unused name.", juce::dontSendNotification);
         });
     }
 
@@ -421,6 +425,7 @@ private:
                 selectedBankIdx = idx;
                 notifyChanged("Duplicated Bank -> " + name);
             }
+            else statusLabel.setText("Could not duplicate bank. Check the files and choose an unused name.", juce::dontSendNotification);
         });
     }
 
@@ -513,11 +518,11 @@ private:
                 if (idx >= 0)
                 {
                     selectedBankIdx = idx;
-                    notifyChanged("Imported Bank from " + f.getFileName());
+                    notifyChanged("Imported Bank: " + presetManager.getBanks()[size_t(idx)].name);
                 }
                 else
                 {
-                    statusLabel.setText("Invalid Bank JSON file.", juce::dontSendNotification);
+                    statusLabel.setText("Import failed. Check the JSON, patch names and folder permissions.", juce::dontSendNotification);
                 }
             }
         });

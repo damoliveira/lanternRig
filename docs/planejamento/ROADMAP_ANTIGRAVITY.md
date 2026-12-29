@@ -42,6 +42,11 @@ As verificações de desempenho e escuta abaixo acompanham as entregas.
 
 ## Ponto de retomada
 
+- Shimmer distribui o cálculo da altura ao longo de cada intervalo de 6 ms. O teste `perf-shimmer-pair` compara a saída e o tempo com o processamento original. Validar com a MK300, guitarra e trocas de cena, principalmente em 44,1 kHz e 64 amostras. Conferir o contador de XRun e o relatório de picos durante a troca e depois de deixar as caudas terminarem.
+- O NAM A2 de oito canais ganhou uma rotina AVX2 para Windows x64. Os testes abaixo cobrem a saída contra o motor original e a conversão de taxa. Próxima verificação com a MK300 em 44,1 kHz e 64 amostras, usando o relatório de áudio durante trocas de cena. Na cadeia medida, o Shimmer agora ocupa mais tempo que o NAM.
+- A primeira otimização dos reverbs em `e8493af` preservou a saída dos nove modos amostra por amostra em relação a `1743b55`. A etapa seguinte distribuiu o processamento das vozes do Shimmer e mediu a cadeia com NAM. Falta validar a escuta e os picos com guitarra, interface física e trocas de cena.
+- LIB agora recusa nomes repetidos em criação e duplicação. Importar um banco com nome existente cria uma cópia numerada. A biblioteca é lida uma vez após a gravação do banco completo. Worship e Gospel Groove também têm proteção contra renomeação no motor. Live Setlist continua editável.
+- Verificação manual pendente na CHAIN com a área de transferência do Windows. Repetir HE-02 e conferir os acentos em ASSIGN, LIB e Audio. O teste `text-focus` cobre seleção, exclusão e navegação sem escrever na área de transferência.
 - Conferir a base com `git status -sb` e `git log -5 --oneline`. As tarefas atuais ficam no início deste arquivo.
 - Em validação nesta entrega: menu de bloco na CHAIN para favoritos, padrão, cópia, colagem e reset de Gate, Comp, Wah, Boost, Mod, Delay e Reverb. Arquivos locais em BlockFavorites/<família>. Os slots 1 e 2 compartilham a mesma família. O ajuste padrão é usado ao inserir um bloco e não ao carregar presets.
 - Pendências de validação manual incluem favoritos FX e padrão por modelo, entrada numérica e troca de favoritos NAM e IR com áudio real. Para novas implementações, consultar as filas acima.
@@ -68,8 +73,93 @@ if ($LASTEXITCODE) { throw "Falha no build" }
 $ctest = Join-Path (Split-Path $cmake) ctest.exe
 & $ctest --test-dir build -C Release --output-on-failure
 if ($LASTEXITCODE) { throw "Falha nos testes" }
+& ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe text-focus
+& ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe perf-reverb
+& ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe perf-shimmer-pair
+& ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe nam Models
+& ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe nam-a2 "Models/94 Match C30 A 3 MV30.nam"
+& ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe perf-nam "Models/94 Match C30 A 3 MV30.nam"
+& ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe perf-shimmer "Models/94 Match C30 A 3 MV30.nam"
+& ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe perf-shimmer "Models/94 Match C30 A 3 MV30.nam" 44100
 git diff --check
 ```
+
+### NAM A2 de oito canais
+
+`Source/DSP/NamA2.cpp` especializa a convolução e a ligação residual 8 × 8 do NeuralAmpModelerCore v0.6.2. Mantém os pesos completos, o histórico, a ativação e a saída do modelo. O A2 Lite e as demais arquiteturas continuam no caminho original. Ao atualizar o NAM ou o Eigen 3.4.0, revisar o layout das matrizes e a ordem das somas antes de aceitar qualquer diferença de áudio.
+
+`nam-a2` compara cada amostra com uma cópia do A2 original compilada apenas nos testes. Alterna blocos de 1 até a capacidade configurada, cobrindo 64, 128, 256 e 512 amostras. O CTest usa o arquivo A2.nam da dependência. O teste `nam-a2-profile` verifica a conversão para 44,1 e 96 kHz. O comando `nam Models` compara o caminho de áudio do aplicativo com o motor vinculado para todas as capturas da pasta.
+
+Na validação local, as 30 capturas A2 deram diferença zero contra o motor original nas 120 combinações de captura e capacidade. As 31 capturas da pasta Models passaram pelo teste de integração do amplificador. A suíte Release passou nos 13 testes.
+
+Tempos em µs com o modelo 94 Match C30 A 3 MV30 a 48 kHz no Ryzen 7 5800H, em Release. O comparativo `perf-nam` alternou a ordem dos motores a cada bloco, usando o mesmo sinal sintético em cinco rodadas. Os valores centrais das cinco rodadas aparecem como original → otimizado.
+
+| Amostras | NAM, mediana | NAM, percentil 95 |
+| ---: | ---: | ---: |
+| 64 | 208,6 → 38,5 | 245,0 → 48,8 |
+| 128 | 304,1 → 58,8 | 466,2 → 95,2 |
+| 256 | 610,9 → 119,0 | 889,1 → 181,8 |
+| 512 | 1.359,9 → 277,5 | 1.836,9 → 394,1 |
+
+Na cadeia com Shimmer, três rodadas separadas de cada versão a 48 kHz deram medianas de 240,7 → 110,5 µs em 64 amostras, 414,3 → 205,0 µs em 128 e 789,4 → 427,0 µs em 256. O RMS exibido foi 0,25626 em todas. Houve picos isolados acima do prazo nas duas versões, inclusive 31,6 ms em 128 amostras na versão otimizada. O ensaio mede tempo de parede, sujeito à carga do sistema. Em uma rodada a 44,1 kHz com 64 amostras, a cadeia atingiu 214,4 µs no percentil 95 e 536,5 µs no máximo. Falta medir ao vivo com driver e guitarra.
+
+### Shimmer em seis etapas
+
+`Source/DSP/ShimmerPitch.h` divide a análise, a previsão de fase e a síntese em seis etapas. Cada voz usa a mesma janela de 32 ms e reaproveita as diferenças de fase entre frequências vizinhas. O retorno estéreo já tinha pelo menos 7,35 ms de espera. O motor escreve a contribuição das vozes 6 ms atrás na linha, antes da primeira leitura, e mantém a realimentação no tempo original. Os controles acompanham as amostras. Se a linha for curta demais, o motor usa o processamento original.
+
+O comparativo usa duas instâncias do Shimmer com o mesmo sinal sintético e alterna a ordem a cada bloco. A tabela mostra as medianas de cinco rodadas em Release no Ryzen 7 5800H, em µs, original → otimizado. O percentil 95 indica o tempo dentro do qual 95% dos blocos terminaram.
+
+| Taxa | Amostras | Média | Percentil 95 | Percentil 99 |
+| --- | ---: | ---: | ---: | ---: |
+| 44,1 kHz | 64 | 61,0 → 55,3 | 131,3 → 89,9 | 139,2 → 97,4 |
+| 44,1 kHz | 128 | 121,0 → 110,4 | 166,6 → 150,9 | 174,9 → 163,4 |
+| 44,1 kHz | 256 | 236,3 → 216,0 | 328,0 → 295,2 | 360,9 → 332,1 |
+| 48 kHz | 64 | 58,0 → 52,2 | 135,2 → 89,9 | 142,7 → 97,2 |
+| 48 kHz | 128 | 120,2 → 109,6 | 171,8 → 153,9 | 190,9 → 169,0 |
+| 48 kHz | 256 | 250,3 → 225,1 | 346,7 → 303,9 | 395,6 → 352,2 |
+| 96 kHz | 64 | 61,0 → 54,6 | 236,3 → 97,3 | 251,1 → 105,8 |
+| 96 kHz | 128 | 117,8 → 106,6 | 272,3 → 180,1 | 297,7 → 197,7 |
+| 96 kHz | 256 | 237,7 → 217,8 | 346,7 → 309,2 | 383,2 → 335,6 |
+
+As 45 comparações deram diferença zero amostra por amostra. O teste com blocos irregulares, mudança de controles e reativação também deu diferença zero. No ensaio separado com pausa prolongada e retomada, a maior diferença absoluta foi 1,73 × 10⁻⁹. A entrada das harmonias permaneceu em 91,75 ms com pré-delay zero a 48 kHz. Rever a ordem das etapas ao atualizar Signalsmith Stretch 1.4.0 e repetir os dois testes.
+
+Na cadeia com o NAM 94 Match C30 e Shimmer a 44,1 kHz com 64 amostras, uma passagem offline registrou 185,2 µs no percentil 95 e 341,6 µs no máximo para um prazo de 1.451,25 µs. Os testes não incluem o driver nem a interface gráfica. Repetir com áudio real antes de concluir sobre estalos.
+
+### Shimmer em uma cadeia com NAM antes da divisão em seis etapas
+
+Ao iniciar com alturas diferentes, o Shimmer adianta o relógio de análise da voz B em meia janela de avanço (3 ms) usando silêncio. A saída desse trecho é descartada. As vozes recebem o mesmo intervalo de áudio real e mantêm a janela de análise de 32 ms. Em uníssono, as duas iniciam alinhadas. O alinhamento é escolhido ao iniciar ou sair do repouso para evitar reinicializações durante uma nota.
+
+O comando `perf-shimmer` aceita o caminho de um NAM mono nativo de 48 kHz e a taxa opcional do sistema (44100, 48000 ou 96000). Mede seis segundos após aproximadamente um segundo de aquecimento, sem interface gráfica ou driver. A cadeia usa sinal sintético, entrada, gate, BB, NAM, gabinete quando aplicável, chorus, delay dual, Shimmer, EQ global e limitador. O modelo local acima inclui gabinete, então o bloco de gabinete foi ignorado.
+
+Comparação com `e8493af` no Ryzen 7 5800H em Release. As versões receberam o mesmo áudio após o delay, alternando a ordem de execução a cada bloco. A tabela mostra a mediana de cinco rodadas em µs, antes → depois. O percentil 95 indica o tempo dentro do qual 95% dos blocos terminaram.
+
+| Buffer | Shimmer, percentil 95 | Cadeia, percentil 95 | Cadeia, média | Cadeia, percentil 99 |
+| --- | ---: | ---: | ---: | ---: |
+| 64 | 143,1 → 88,8 | 295,2 → 270,4 | 202,41 → 203,04 | 443,4 → 369,8 |
+| 128 | 165,5 → 109,1 | 463,4 → 416,0 | 372,61 → 374,01 | 557,6 → 548,4 |
+| 256 | 251,1 → 232,7 | 907,6 → 897,2 | 759,38 → 761,93 | 1.237,8 → 1.241,1 |
+
+O tempo médio da cadeia subiu menos de 0,4%. Em 256 amostras ainda podem ocorrer duas análises no mesmo bloco. O nível RMS da cadeia variou −0,019 dB. O teste de início das harmonias passou de 92,77 para 91,75 ms com pré-delay zero. A forma de onda da cauda mudou. O teste `shimmerWake` cobre a retomada após silêncio, a mudança de altura da voz B e blocos irregulares em 44,1, 48 e 96 kHz.
+
+Na conferência da compilação final com as artes atualizadas, os tempos máximos da cadeia foram 1.013, 1.320 e 2.093 µs, respectivamente, para 64, 128 e 256 amostras. Todos ficaram dentro do prazo nessa execução offline. A carga do computador varia entre execuções. Para avaliar o efeito da mudança, use a comparação pareada acima.
+
+### Medição dos reverbs
+
+O comando `perf-reverb` informa a mediana, o percentil 95, o custo mediano de `reset()` em microssegundos e uma assinatura dos dois canais. São 200 blocos de aquecimento e 1.500 medidos por modo, a 48 kHz com 128 amostras. Compare a assinatura na mesma máquina e compilação. O tempo de limpeza é uma operação isolada e não representa a duração da troca de preset.
+
+Em uma comparação separada, as versões anterior e otimizada processaram o mesmo sinal estéreo alternando qual executava primeiro. A tabela mostra a mediana de três rodadas de 2.400 blocos, com 201 limpezas por modo, em Release. Os valores em µs indicam antes → depois.
+
+| Reverb | Mediana por bloco | Percentil 95 | Limpeza |
+| --- | ---: | ---: | ---: |
+| Hall | 25,4 → 24,1 | 26,1 → 25,0 | 32,0 → 9,1 |
+| Plate | 24,3 → 23,3 | 25,0 → 24,1 | 32,3 → 9,2 |
+| Cloud | 36,7 → 35,5 | 37,9 → 36,6 | 32,3 → 9,2 |
+| Shimmer | 39,1 → 38,3 | 157,4 → 156,8 | 34,3 → 9,9 |
+| Room | 25,5 → 23,9 | 26,4 → 24,9 | 32,0 → 9,0 |
+| Spring | 10,1 → 10,0 | 10,2 → 10,2 | 32,2 → 2,2 |
+| Supernova | 76,2 → 76,4 | 80,1 → 80,5 | 32,2 → 18,1 |
+| Codex | 76,0 → 65,9 | 79,1 → 68,8 | 32,8 → 1,6 |
+| HEX | 36,4 → 36,5 | 38,2 → 38,0 | 32,5 → 1,6 |
 
 Se não existir build/CMakeCache.txt, configurar primeiro com CMake e BUILD_TESTING=ON conforme README. Para conferir todas as capturas locais após mudanças de áudio, executar build/LanternRigTests_artefacts/Release/LanternRigTests.exe nam Models. Não versionar os modelos.
 

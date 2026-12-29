@@ -102,14 +102,6 @@ void WebRemoteServer::updateLibraryMetadata(const std::vector<juce::String>& ban
     cachedActiveScene  = std::clamp(activeSceneIdx, 0, 7);
 }
 
-void WebRemoteServer::updateCtrlMetadata(const std::array<CtrlMacroConfig, AssignManager::kNumCtrlMacros>& macros,
-                                         const std::array<int, AssignManager::kNumCtrlMacros>& assignCounts)
-{
-    const juce::ScopedLock sl(metaLock);
-    cachedCtrlMacros = macros;
-    cachedCtrlCounts = assignCounts;
-}
-
 juce::String WebRemoteServer::detectLocalLanIpv4()
 {
 #if JUCE_WINDOWS
@@ -375,7 +367,6 @@ void WebRemoteServer::handleClient(std::unique_ptr<juce::StreamingSocket> client
         if (auto* obj = parsed.getDynamicObject())
         {
             RemoteCommand cmd;
-            // Support both {"cmd":"trigger_ctrl","index":0..3} and {"action":"..."}
             if (obj->hasProperty("cmd"))
                 cmd.action = obj->getProperty("cmd").toString();
             else
@@ -429,18 +420,6 @@ juce::String WebRemoteServer::buildStateJson() const
         }
         root->setProperty("scenes", scArr);
 
-        juce::Array<juce::var> ctrls;
-        for (int i = 0; i < AssignManager::kNumCtrlMacros; ++i)
-        {
-            const auto& m = cachedCtrlMacros[static_cast<size_t>(i)];
-            auto* cObj = new juce::DynamicObject();
-            cObj->setProperty("label",       m.label);
-            cObj->setProperty("color",       "#" + AssignManager::getCtrlColour(m.color).toDisplayString(false));
-            cObj->setProperty("active",      state.ctrlActive[i].load(std::memory_order_relaxed));
-            cObj->setProperty("assignCount", cachedCtrlCounts[static_cast<size_t>(i)]);
-            ctrls.add(juce::var(cObj));
-        }
-        root->setProperty("ctrlMacros", ctrls);
     }
 
     root->setProperty("soloBoostDb", std::round(state.soloBoostDb.load(std::memory_order_relaxed) * 10.0f) / 10.0f);
@@ -600,7 +579,6 @@ const std::string& WebRemoteServer::getMobileHtmlPage()
   .pad .led { display: block; width: 12px; height: 12px; margin: 0 auto 7px; border: 2px solid var(--out); background: #12261F; }
   .pad.on { color: var(--txt); background: #153328; border-color: var(--em); text-shadow: 1px 1px 0 var(--out); }
   .pad.on .led { background: var(--c, var(--em)); box-shadow: 0 0 8px var(--c, var(--em)); }
-  .ctrl-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 10px; }
   .cbtn {
     padding: 14px 10px; font-family: inherit; font-weight: 700; font-size: 17px; letter-spacing: 0.03em;
     color: var(--txt); background: #11241D; border: 3px solid var(--out); text-shadow: 1px 1px 0 var(--out);
@@ -653,7 +631,6 @@ const std::string& WebRemoteServer::getMobileHtmlPage()
   </div>
 
   <div class="scene-grid" id="sceneGrid"></div>
-  <div class="ctrl-grid" id="ctrlGrid"></div>
 
   <div class="util-row">
     <button class="ubtn ph" id="outProfBtn" onclick="cmd({action:'toggle',id:'globalEqProfile'})">OUT: PHONES</button>
@@ -832,27 +809,6 @@ async function poll() {
     const sp = document.getElementById('soloPill');
     if (sb > 0.05) { sp.textContent = 'SOLO +' + sb.toFixed(1) + 'dB'; sp.classList.add('on'); }
     else { sp.classList.remove('on'); }
-
-    const ctrls = s.ctrlMacros || [];
-    const cg = document.getElementById('ctrlGrid');
-    if (cg.children.length !== ctrls.length) {
-      cg.innerHTML = '';
-      ctrls.forEach((c, idx) => {
-        const b = document.createElement('button');
-        b.className = 'cbtn';
-        b.id = 'ctrl-btn-' + idx;
-        b.onclick = () => cmd({ cmd: 'trigger_ctrl', index: idx });
-        cg.appendChild(b);
-      });
-    }
-    ctrls.forEach((c, idx) => {
-      const b = document.getElementById('ctrl-btn-' + idx);
-      if (!b) return;
-      b.style.setProperty('--cc', c.color || '#f59e0b');
-      b.classList.toggle('on', !!c.active);
-      const cntTxt = (c.assignCount > 0) ? (c.assignCount + 'x') : '--';
-      b.innerHTML = '<span>' + (c.active ? '&#9733; ' : '') + (c.label || ('CTRL ' + (idx + 1))) + '</span><span class="cnt">' + cntTxt + '</span>';
-    });
 
     setOn('btnFreeze', s.freeze);
     setOn('pad-comp', s.comp); setOn('pad-mod', s.mod);

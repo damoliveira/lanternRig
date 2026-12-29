@@ -100,7 +100,7 @@ void applyDefaultCabAndMaster(PresetData& p)
 // =============================================================================
 // SceneSnapshot — 0 ms Gapless Snapshot (NEVER reloads NAM/IR or resets trails!)
 // =============================================================================
-SceneSnapshot SceneSnapshot::captureFromState(const RigState& s, const juce::String& sceneName, CtrlColor col) noexcept
+SceneSnapshot SceneSnapshot::captureFromState(const RigState& s, const juce::String& sceneName, SceneColor col) noexcept
 {
     SceneSnapshot sc;
     sc.name       = sceneName.isNotEmpty() ? sceneName : "Scene";
@@ -583,7 +583,7 @@ bool SceneSnapshot::fromJsonVar(const juce::var& v, SceneSnapshot& out)
     auto gB = [&](const char* k, bool d)  { return o->hasProperty(k) ? static_cast<bool>(o->getProperty(k))  : d; };
 
     out.name       = o->hasProperty("name") ? o->getProperty("name").toString() : "Scene";
-    out.color      = static_cast<CtrlColor>(std::clamp(gI("color", static_cast<int>(CtrlColor::Cyan)), 0, 4));
+    out.color      = static_cast<SceneColor>(std::clamp(gI("color", static_cast<int>(SceneColor::Cyan)), 0, 4));
     out.configured = gB("configured", true);
 
     out.gateEnabled   = gB("gateEnabled", true);
@@ -834,22 +834,22 @@ void PresetData::ensureDefaultScenesPopulated()
 
     // S1: Main Patch Baseline (Clean / Edge)
     scenes[0] = base;
-    scenes[0].name = "Main"; scenes[0].color = CtrlColor::Cyan;
+    scenes[0].name = "Main"; scenes[0].color = SceneColor::Cyan;
 
     // S2: Clean Verse (drives off, clean headroom)
     scenes[1] = base;
-    scenes[1].name = "Clean"; scenes[1].color = CtrlColor::Emerald;
+    scenes[1].name = "Clean"; scenes[1].color = SceneColor::Emerald;
     scenes[1].ts8Enabled = false; scenes[1].bbEnabled = false; scenes[1].soloBoostDb = 0.0f;
     scenes[1].compEnabled = false; scenes[1].ampGain = std::max(0.22f, base.ampGain * 0.72f);
 
     // S3: Drive Rhythm (BB Preamp + punchy delay)
     scenes[2] = base;
-    scenes[2].name = "Drive"; scenes[2].color = CtrlColor::Gold;
+    scenes[2].name = "Drive"; scenes[2].color = SceneColor::Gold;
     scenes[2].bbEnabled = true; scenes[2].ts8Enabled = false; scenes[2].soloBoostDb = 0.5f;
 
     // S4: Worship Solo (TS8 + BB + +2.5 dB Solo Boost + Warm Tape + Plate)
     scenes[3] = base;
-    scenes[3].name = "Solo"; scenes[3].color = CtrlColor::Crimson;
+    scenes[3].name = "Solo"; scenes[3].color = SceneColor::Crimson;
     scenes[3].ts8Enabled = true; scenes[3].bbEnabled = true; scenes[3].soloBoostDb = 2.5f;
     scenes[3].delayEnabled = true; scenes[3].delayMode = static_cast<int>(DelayMode::WarmTape);
     scenes[3].delayMix = 0.24f;
@@ -858,7 +858,7 @@ void PresetData::ensureDefaultScenesPopulated()
 
     // S5: Cloud Swell (POG Wet Swell + Cloud Wash)
     scenes[4] = base;
-    scenes[4].name = "Swell"; scenes[4].color = CtrlColor::Violet;
+    scenes[4].name = "Swell"; scenes[4].color = SceneColor::Violet;
     scenes[4].pogEnabled = true; scenes[4].pogAttackMs = 380.0f;
     scenes[4].delayEnabled = true; scenes[4].delayMode = static_cast<int>(DelayMode::DualWorship);
     scenes[4].delayMix = 0.40f;
@@ -867,13 +867,13 @@ void PresetData::ensureDefaultScenesPopulated()
 
     // S6: Shimmer Pad
     scenes[5] = base;
-    scenes[5].name = "Shimmer"; scenes[5].color = CtrlColor::Violet;
+    scenes[5].name = "Shimmer"; scenes[5].color = SceneColor::Violet;
     scenes[5].reverbEnabled = true; scenes[5].reverbMode = static_cast<int>(ReverbMode::Shimmer);
     scenes[5].reverbShimmer = 0.48f; scenes[5].reverbDecay = 0.78f; scenes[5].reverbMix = 0.46f;
 
     // S7: Funk Groove (MicroPitch + Tight Room, Comp OFF by default)
     scenes[6] = base;
-    scenes[6].name = "Funk"; scenes[6].color = CtrlColor::Emerald;
+    scenes[6].name = "Funk"; scenes[6].color = SceneColor::Emerald;
     scenes[6].ts8Enabled = false; scenes[6].bbEnabled = false;
     scenes[6].compEnabled = false; scenes[6].compSustain = 0.58f;
     scenes[6].modEnabled = true; scenes[6].modMode = static_cast<int>(ModMode::MicroPitch); scenes[6].modMix = 0.36f;
@@ -882,7 +882,7 @@ void PresetData::ensureDefaultScenesPopulated()
 
     // S8: Outro Ambient Wash
     scenes[7] = base;
-    scenes[7].name = "Outro"; scenes[7].color = CtrlColor::Cyan;
+    scenes[7].name = "Outro"; scenes[7].color = SceneColor::Cyan;
     scenes[7].ts8Enabled = false; scenes[7].bbEnabled = false;
     scenes[7].modEnabled = true; scenes[7].modMode = static_cast<int>(ModMode::StereoChorus); scenes[7].modMix = 0.45f;
     scenes[7].delayEnabled = true; scenes[7].delayFeedback = 0.58f; scenes[7].delayMix = 0.42f;
@@ -988,21 +988,6 @@ std::vector<PresetData> PresetManager::buildFactoryPresets()
         p.reverbPreDelayMs = 28.0f; p.reverbDecay = 0.55f; p.reverbTone = 0.58f;
         p.reverbDrip = 0.48f; p.reverbShimmer = 0.20f; p.reverbMix = 0.32f; p.reverbTrails = true;
 
-        p.ctrlMacros = AssignManager::makeDefaultCtrlMacros();
-        p.ctrlMacros[0] = { "SOLO",    CtrlColor::Gold,   false };
-        p.ctrlMacros[1] = { "AMBIENT", CtrlColor::Cyan,   false };
-        p.assigns = {
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::Ts8Enabled,   0.0f,  1.0f,        AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::SoloBoostDb,  0.0f,  2.5f / 6.0f, AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::DelayMode,    3.0f,  1.0f,        AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::DelayMix,     0.30f, 0.22f,       AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::ReverbMode,   0.0f,  1.0f,        AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::ReverbDecay,  0.55f, 0.38f,       AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl2, 21, 0, RigParamId::ReverbMode,   0.0f,  2.0f,        AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl2, 21, 0, RigParamId::ReverbDecay,  0.55f, 0.82f,       AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl2, 21, 0, RigParamId::ReverbMix,    0.32f, 0.46f,       AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl2, 21, 0, RigParamId::PogEnabled,   0.0f,  1.0f,        AssignTriggerMode::Toggle }
-        };
         p.ensureDefaultScenesPopulated();
         p.scenes[0].name = "Edge";
         list.push_back(p);
@@ -1031,15 +1016,6 @@ std::vector<PresetData> PresetManager::buildFactoryPresets()
         p.reverbPreDelayMs = 42.0f; p.reverbDecay = 0.80f; p.reverbTone = 0.54f;
         p.reverbDrip = 0.48f; p.reverbShimmer = 0.25f; p.reverbMix = 0.48f; p.reverbTrails = true;
 
-        p.ctrlMacros = AssignManager::makeDefaultCtrlMacros();
-        p.ctrlMacros[0] = { "LEAD CUT", CtrlColor::Crimson, false };
-        p.assigns = {
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::PogAttackMs, 420.0f / 800.0f, 0.0f,        AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::BbEnabled,   0.0f,            1.0f,        AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::SoloBoostDb, 0.0f,            2.5f / 6.0f, AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::ReverbMix,   0.48f,           0.30f,       AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::DelayMode,   3.0f,            0.0f,        AssignTriggerMode::Toggle }
-        };
         p.ensureDefaultScenesPopulated();
         p.scenes[0].name = "Swell";
         list.push_back(p);
@@ -1067,14 +1043,6 @@ std::vector<PresetData> PresetManager::buildFactoryPresets()
         p.reverbPreDelayMs = 36.0f; p.reverbDecay = 0.72f; p.reverbTone = 0.60f;
         p.reverbDrip = 0.48f; p.reverbShimmer = 0.45f; p.reverbMix = 0.42f; p.reverbTrails = true;
 
-        p.ctrlMacros = AssignManager::makeDefaultCtrlMacros();
-        p.ctrlMacros[0] = { "SOLO+", CtrlColor::Gold, false };
-        p.assigns = {
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::SoloBoostDb,   0.0f,  3.0f / 6.0f, AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::Ts8Drive,      0.45f, 0.72f,       AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::ReverbShimmer, 0.45f, 0.20f,       AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::ReverbMix,     0.42f, 0.28f,       AssignTriggerMode::Toggle }
-        };
         p.ensureDefaultScenesPopulated();
         p.scenes[0].name = "Shimmer";
         list.push_back(p);
@@ -1104,15 +1072,6 @@ std::vector<PresetData> PresetManager::buildFactoryPresets()
         p.reverbPreDelayMs = 18.0f; p.reverbDecay = 0.54f; p.reverbTone = 0.64f;
         p.reverbDrip = 0.48f; p.reverbShimmer = 0.0f; p.reverbMix = 0.30f; p.reverbTrails = true;
 
-        p.ctrlMacros = AssignManager::makeDefaultCtrlMacros();
-        p.ctrlMacros[0] = { "DRIVE", CtrlColor::Emerald, false };
-        p.assigns = {
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::PogEnabled,   1.0f,  0.0f,  AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::BbEnabled,    0.0f,  1.0f,  AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::DelayEnabled, 0.0f,  1.0f,  AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::DelayMode,    0.0f,  1.0f,  AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::DelayMix,     0.20f, 0.28f, AssignTriggerMode::Toggle }
-        };
         p.ensureDefaultScenesPopulated();
         p.scenes[0].name = "Organ";
         list.push_back(p);
@@ -1141,14 +1100,6 @@ std::vector<PresetData> PresetManager::buildFactoryPresets()
         p.reverbPreDelayMs = 34.0f; p.reverbDecay = 0.68f; p.reverbTone = 0.56f;
         p.reverbDrip = 0.48f; p.reverbShimmer = 0.20f; p.reverbMix = 0.35f; p.reverbTrails = true;
 
-        p.ctrlMacros = AssignManager::makeDefaultCtrlMacros();
-        p.ctrlMacros[0] = { "SOLO", CtrlColor::Crimson, false };
-        p.assigns = {
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::Ts8Enabled,    0.0f,          1.0f,          AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::SoloBoostDb,   0.0f,          3.0f / 6.0f,   AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::DelayMode,     2.0f,          1.0f,          AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::DelayFeedback, 0.45f / 0.95f, 0.35f / 0.95f, AssignTriggerMode::Toggle }
-        };
         p.ensureDefaultScenesPopulated();
         p.scenes[0].name = "Arena";
         list.push_back(p);
@@ -1182,17 +1133,6 @@ std::vector<PresetData> PresetManager::buildFactoryPresets()
         p.reverbPreDelayMs = 12.0f; p.reverbDecay = 0.42f; p.reverbTone = 0.64f;
         p.reverbDrip = 0.48f; p.reverbShimmer = 0.0f; p.reverbMix = 0.22f; p.reverbDucking = 0.25f; p.reverbDuckReleaseMs = 120.0f; p.reverbTrails = true;
 
-        p.ctrlMacros = AssignManager::makeDefaultCtrlMacros();
-        p.ctrlMacros[0] = { "LEAD", CtrlColor::Gold,    false };
-        p.ctrlMacros[1] = { "WAH",  CtrlColor::Emerald, false };
-        p.assigns = {
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::BbEnabled,    0.0f, 1.0f,        AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::SoloBoostDb,  0.0f, 2.5f / 6.0f, AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::DelayEnabled, 0.0f, 1.0f,        AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::ReverbMode,   4.0f, 1.0f,        AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::ReverbMix,    0.22f, 0.30f,      AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl2, 21, 0, RigParamId::WahEnabled,   0.0f, 1.0f,        AssignTriggerMode::Toggle }
-        };
         p.ensureDefaultScenesPopulated();
         p.scenes[0].name = "Groove";
         list.push_back(p);
@@ -1226,19 +1166,7 @@ std::vector<PresetData> PresetManager::buildFactoryPresets()
         p.reverbPreDelayMs = 24.0f; p.reverbDecay = 0.56f; p.reverbTone = 0.60f;
         p.reverbDrip = 0.48f; p.reverbShimmer = 0.0f; p.reverbMix = 0.32f; p.reverbDucking = 0.45f; p.reverbDuckReleaseMs = 160.0f; p.reverbTrails = true;
 
-        p.ctrlMacros = AssignManager::makeDefaultCtrlMacros();
-        p.ctrlMacros[0] = { "SUSTAIN+", CtrlColor::Crimson, false };
-        p.ctrlMacros[1] = { "CLEAN",    CtrlColor::Cyan,    false };
         p.assigns = {
-            { true, AssignSourceType::Ctrl1,    20, 0, RigParamId::Ts8Enabled,        0.0f,  1.0f,        AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1,    20, 0, RigParamId::SoloBoostDb,       0.0f,  2.5f / 6.0f, AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1,    20, 0, RigParamId::AmpFusionMidBoost, 1.0f,  1.0f,        AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1,    20, 0, RigParamId::DelayMix,          0.34f, 0.26f,       AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl2,    21, 0, RigParamId::AmpFusionRock,     1.0f,  0.0f,        AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl2,    21, 0, RigParamId::AmpFusionMidBoost, 1.0f,  0.0f,        AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl2,    21, 0, RigParamId::AmpGain,           0.66f, 0.28f,       AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl2,    21, 0, RigParamId::BbEnabled,         1.0f,  0.0f,        AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl2,    21, 0, RigParamId::ReverbMode,        1.0f,  4.0f,        AssignTriggerMode::Toggle },
             { true, AssignSourceType::ExpPedal, 11, 0, RigParamId::WahPosition,       0.0f,  1.0f,        AssignTriggerMode::Continuous }
         };
         p.ensureDefaultScenesPopulated();
@@ -1289,41 +1217,30 @@ std::vector<PresetData> PresetManager::buildFactoryPresets()
         p.reverbPreDelayMs = 30.0f; p.reverbDecay = 0.60f; p.reverbTone = 0.58f;
         p.reverbDrip = 0.48f; p.reverbShimmer = 0.25f; p.reverbMix = 0.34f; p.reverbTrails = true;
 
-        p.ctrlMacros = AssignManager::makeDefaultCtrlMacros();
-        p.ctrlMacros[0] = { "SOLO",  CtrlColor::Gold,   false };
-        p.ctrlMacros[1] = { "SWELL", CtrlColor::Violet, false };
-        p.assigns = {
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::Ts8Enabled,  0.0f,  1.0f,        AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::BbEnabled,   0.0f,  1.0f,        AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::SoloBoostDb, 0.0f,  2.5f / 6.0f, AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl2, 21, 0, RigParamId::PogEnabled,  0.0f,  1.0f,        AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl2, 21, 0, RigParamId::ReverbMode,  0.0f,  2.0f,        AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl2, 21, 0, RigParamId::ReverbMix,   0.34f, 0.48f,       AssignTriggerMode::Toggle }
-        };
 
         // Populate 8 bespoke Dual-Amp Stereo Scenes!
         p.ensureDefaultScenesPopulated();
-        p.scenes[0].name = "Stereo Clean"; p.scenes[0].color = CtrlColor::Cyan;
+        p.scenes[0].name = "Stereo Clean"; p.scenes[0].color = SceneColor::Cyan;
         p.scenes[1] = p.scenes[0];
-        p.scenes[1].name = "Edge Stack"; p.scenes[1].color = CtrlColor::Gold;
+        p.scenes[1].name = "Edge Stack"; p.scenes[1].color = SceneColor::Gold;
         p.scenes[1].bbEnabled = true; p.scenes[1].ampGain = 0.48f; p.scenes[1].ampBGain = 0.40f;
         p.scenes[2] = p.scenes[1];
-        p.scenes[2].name = "Liquid Solo"; p.scenes[2].color = CtrlColor::Crimson;
+        p.scenes[2].name = "Liquid Solo"; p.scenes[2].color = SceneColor::Crimson;
         p.scenes[2].ts8Enabled = true; p.scenes[2].soloBoostDb = 2.8f;
         p.scenes[2].delayMode = static_cast<int>(DelayMode::WarmTape); p.scenes[2].delayMix = 0.25f;
         p.scenes[2].reverbMode = static_cast<int>(ReverbMode::Plate); p.scenes[2].reverbDecay = 0.46f;
         p.scenes[3] = p.scenes[0];
-        p.scenes[3].name = "Cloud Swell"; p.scenes[3].color = CtrlColor::Violet;
+        p.scenes[3].name = "Cloud Swell"; p.scenes[3].color = SceneColor::Violet;
         p.scenes[3].pogEnabled = true; p.scenes[3].pogAttackMs = 420.0f;
         p.scenes[3].reverbMode = static_cast<int>(ReverbMode::Cloud); p.scenes[3].reverbDecay = 0.84f; p.scenes[3].reverbMix = 0.50f;
         p.scenes[4] = p.scenes[3];
-        p.scenes[4].name = "Shimmer Pad"; p.scenes[4].color = CtrlColor::Violet;
+        p.scenes[4].name = "Shimmer Pad"; p.scenes[4].color = SceneColor::Violet;
         p.scenes[4].reverbMode = static_cast<int>(ReverbMode::Shimmer); p.scenes[4].reverbShimmer = 0.48f;
         p.scenes[5] = p.scenes[0];
-        p.scenes[5].name = "AC30 Focus"; p.scenes[5].color = CtrlColor::Gold;
+        p.scenes[5].name = "AC30 Focus"; p.scenes[5].color = SceneColor::Gold;
         p.scenes[5].mergeBalance = 0.15f; p.scenes[5].mergePanA = 0.0f;
         p.scenes[6] = p.scenes[0];
-        p.scenes[6].name = "Fender Focus"; p.scenes[6].color = CtrlColor::Emerald;
+        p.scenes[6].name = "Fender Focus"; p.scenes[6].color = SceneColor::Emerald;
         p.scenes[6].mergeBalance = 0.85f; p.scenes[6].mergePanB = 0.0f;
         p.scenes[7].name = "Outro Wash";
 
@@ -1359,12 +1276,6 @@ std::vector<PresetData> PresetManager::buildFactoryPresets()
         p.delay2Enabled = true; p.delay2Mode = static_cast<int>(DelayMode::Digital); p.delay2Subdiv = static_cast<int>(DelaySubdivision::Quarter);
         p.delay2Feedback= 0.34f; p.delay2Mix = 0.24f; p.delay2Trails = true;
 
-        p.ctrlMacros = AssignManager::makeDefaultCtrlMacros();
-        p.ctrlMacros[0] = { "SOLO", CtrlColor::Gold, false };
-        p.assigns = {
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::SoloBoostDb, 0.0f, 2.5f / 6.0f, AssignTriggerMode::Toggle },
-            { true, AssignSourceType::Ctrl1, 20, 0, RigParamId::Ts8Drive,    0.36f, 0.72f,      AssignTriggerMode::Toggle }
-        };
         p.ensureDefaultScenesPopulated();
         p.scenes[0].name = "Studio";
         p.scenes[0].mod2Enabled   = true;
@@ -1771,22 +1682,42 @@ bool PresetManager::selectBank(int bankIdx)
 
 int PresetManager::createBank(const juce::String& bankName)
 {
-    const auto clean = sanitizeFileName(bankName);
-    const auto dir   = libraryDir.getChildFile(clean);
-    dir.createDirectory();
+    return writeNewBank(bankName, false, [](const juce::File&) { return true; });
+}
+
+int PresetManager::writeNewBank(const juce::String& name, bool numberCopies,
+                                const std::function<bool(const juce::File&)>& writeFiles)
+{
+    const auto clean = sanitizeFileName(name);
+    if (name.trim().isEmpty() || clean.startsWithChar('.') || clean.endsWithChar('.'))
+        return -1;
+    const auto dir = numberCopies ? libraryDir.getNonexistentChildFile(clean, "", true)
+                                  : libraryDir.getChildFile(clean);
+    if (dir.getParentDirectory() != libraryDir || dir.exists()) return -1;
+
+    // scanLibrary ignores dot folders. Only expose a complete bank, then
+    // parse the library once, even when importing hundreds of patches.
+    const auto staging = libraryDir.getChildFile(".pending-" + juce::Uuid().toString());
+    if (staging.exists() || staging.createDirectory().failed()) return -1;
+    if (!writeFiles(staging) || dir.exists() || !staging.moveFileTo(dir))
+    {
+        staging.deleteRecursively();
+        return -1;
+    }
     scanLibrary();
     for (size_t i = 0; i < banks.size(); ++i)
         if (banks[i].folder == dir) return static_cast<int>(i);
-    return activeBankIndex;
+    return -1;
 }
 
 bool PresetManager::renameBank(int bankIdx, const juce::String& newName)
 {
-    if (bankIdx < 0 || bankIdx >= static_cast<int>(banks.size()))
+    if (bankIdx < 0 || bankIdx >= getNumBanks() || isFactoryBank(bankIdx) || newName.trim().isEmpty())
         return false;
     const auto clean = sanitizeFileName(newName);
+    if (clean.startsWithChar('.') || clean.endsWithChar('.')) return false;
     const auto dst   = libraryDir.getChildFile(clean);
-    if (dst.exists())
+    if (dst.getParentDirectory() != libraryDir || dst.exists())
         return false;
     const bool ok = banks[static_cast<size_t>(bankIdx)].folder.moveFileTo(dst);
     scanLibrary();
@@ -1802,19 +1733,13 @@ int PresetManager::duplicateBank(int bankIdx, const juce::String& newName)
 {
     if (bankIdx < 0 || bankIdx >= static_cast<int>(banks.size()))
         return -1;
-    const auto clean = sanitizeFileName(newName);
-    const auto dst   = libraryDir.getChildFile(clean);
-    dst.createDirectory();
-    const auto& src = banks[static_cast<size_t>(bankIdx)];
-    for (const auto& p : src.patches)
+    return writeNewBank(newName, false, [this, bankIdx](const juce::File& dst)
     {
-        if (p.file.existsAsFile())
-            p.file.copyFileTo(dst.getChildFile(p.file.getFileName()));
-    }
-    scanLibrary();
-    for (size_t i = 0; i < banks.size(); ++i)
-        if (banks[i].folder == dst) return static_cast<int>(i);
-    return -1;
+        for (const auto& p : banks[static_cast<size_t>(bankIdx)].patches)
+            if (!p.file.existsAsFile() || !p.file.copyFileTo(dst.getChildFile(p.file.getFileName())))
+                return false;
+        return true;
+    });
 }
 
 bool PresetManager::isFactoryBank(int bankIdx) const
@@ -1878,57 +1803,38 @@ int PresetManager::importBankFromFile(const juce::File& srcJsonFile)
 {
     if (!srcJsonFile.existsAsFile())
         return -1;
-    const auto imported = AssetLibrary::importAssetToLibrary(srcJsonFile, AssetType::Preset);
-    const auto fileToParse = (imported.success && imported.managedFile.existsAsFile())
-                                 ? imported.managedFile
-                                 : srcJsonFile;
-    const auto parsed = juce::JSON::parse(fileToParse);
+    const auto parsed = juce::JSON::parse(srcJsonFile);
     auto* obj = parsed.getDynamicObject();
-    if (obj == nullptr || !obj->hasProperty("patches"))
-        return -1;
-
-    const auto bName = sanitizeFileName(obj->hasProperty("bankName")
-                                            ? obj->getProperty("bankName").toString()
-                                            : fileToParse.getFileNameWithoutExtension());
-    const int newIdx = createBank(bName);
-    if (newIdx < 0 || newIdx >= static_cast<int>(banks.size()))
-        return -1;
-
-    if (auto* arr = obj->getProperty("patches").getArray())
+    const auto* arr = obj != nullptr ? obj->getProperty("patches").getArray() : nullptr;
+    if (arr == nullptr) return -1;
+    const auto name = obj->hasProperty("bankName") ? obj->getProperty("bankName").toString()
+                                                   : srcJsonFile.getFileNameWithoutExtension();
+    const int index = writeNewBank(name, true, [arr](const juce::File& dir)
     {
         for (const auto& item : *arr)
         {
             PresetData p;
-            if (fromJsonVar(item, p))
+            if (!fromJsonVar(item, p) || p.name.trim().isEmpty()) return false;
+            const auto file = dir.getChildFile(sanitizeFileName(p.name) + ".json");
+            if (file.getParentDirectory() != dir || file.exists()) return false;
+            const auto resolve = [](juce::String& path, AssetType type)
             {
-                if (p.namFilePath.isNotEmpty())
-                {
-                    const auto r = AssetLibrary::resolveAssetPath(p.namFilePath, AssetType::Model, true);
-                    if (r.exists) p.namFilePath = r.portablePath;
-                }
-                if (p.namBFilePath.isNotEmpty())
-                {
-                    const auto r = AssetLibrary::resolveAssetPath(p.namBFilePath, AssetType::Model, true);
-                    if (r.exists) p.namBFilePath = r.portablePath;
-                }
-                if (p.cabIrPath.isNotEmpty())
-                {
-                    const auto r = AssetLibrary::resolveAssetPath(p.cabIrPath, AssetType::IR, true);
-                    if (r.exists) p.cabIrPath = r.portablePath;
-                }
-                if (p.cabIrBPath.isNotEmpty())
-                {
-                    const auto r = AssetLibrary::resolveAssetPath(p.cabIrBPath, AssetType::IR, true);
-                    if (r.exists) p.cabIrBPath = r.portablePath;
-                }
-                p.isFactory = false;
-                if (!savePatchObject(newIdx, p))
-                    return -1;
-            }
+                if (path.isEmpty()) return;
+                const auto r = AssetLibrary::resolveAssetPath(path, type, true);
+                if (r.exists) path = r.portablePath;
+            };
+            resolve(p.namFilePath, AssetType::Model);
+            resolve(p.namBFilePath, AssetType::Model);
+            resolve(p.cabIrPath, AssetType::IR);
+            resolve(p.cabIrBPath, AssetType::IR);
+            p.isFactory = false;
+            if (!file.replaceWithText(juce::JSON::toString(toJsonVar(p), false))) return false;
         }
-    }
-    scanLibrary();
-    return newIdx;
+        return true;
+    });
+    if (index >= 0)
+        AssetLibrary::importAssetToLibrary(srcJsonFile, AssetType::Preset);
+    return index;
 }
 
 const std::vector<PresetData>& PresetManager::getPresets() const noexcept
@@ -2390,7 +2296,7 @@ PresetData PresetManager::captureFromState(const juce::String& name,
     }
     for (int i = 1; i < RigState::trimCount; ++i) p.blockTrimDb[i] = s.blockTrimDb[i].load();
     p.soloBoostDb      = s.soloBoostDb.load(std::memory_order_relaxed);
-    assignManager.exportPresetConfig(p.ctrlMacros, p.assigns);
+    assignManager.exportPresetConfig(p.assigns);
     p.ensureDefaultScenesPopulated();
     return p;
 }
@@ -2668,9 +2574,9 @@ void PresetManager::applyToState(const PresetData& p,
         s.blockTrimDb[i].store(std::clamp(p.blockTrimDb[i], -12.f, 6.f));
     s.presetTrimDb.store(std::clamp(p.presetTrimDb, -12.f, 6.f));
     if (!revision) s.masterVolumeDb.store(kLockedMasterVolumeDb, std::memory_order_relaxed);
-    assignManager.loadPresetConfig(p.ctrlMacros, p.assigns, s);
-    // A regular patch load disarms the solo macro. An explicit revision or
-    // a pinned boost restores its actual gain after the macro reset.
+    assignManager.loadPresetConfig(p.assigns, s);
+    // A regular patch load disarms solo boost. An explicit revision or
+    // a pinned boost restores its actual gain.
     if (revision || (retained & (1ull<<int(ChainNodeType::SoloBoost))))
         s.soloBoostDb.store(p.soloBoostDb, std::memory_order_relaxed);
     if (chainGraph != nullptr)
@@ -2935,7 +2841,6 @@ juce::var PresetManager::toJsonVar(const PresetData& p)
             trims->setProperty(ChainTopology::getNodeKey(ChainNodeType(i)), p.blockTrimDb[i]);
     obj->setProperty("blockTrimDb", juce::var(trims));
     obj->setProperty("soloBoostDb",       p.soloBoostDb);
-    obj->setProperty("ctrlMacros",        AssignManager::ctrlMacrosToJson(p.ctrlMacros));
     obj->setProperty("assigns",           AssignManager::assignSlotsToJson(p.assigns));
 
     obj->setProperty("activeSceneIndex",  p.activeSceneIndex);
@@ -3221,11 +3126,6 @@ bool PresetManager::fromJsonVar(const juce::var& v, PresetData& out)
     {
         out.chainTopology = ChainTopology::makeDefaultSeries(out.driveOrderBbFirst);
     }
-
-    if (obj->hasProperty("ctrlMacros"))
-        AssignManager::ctrlMacrosFromJson(obj->getProperty("ctrlMacros"), out.ctrlMacros);
-    else
-        out.ctrlMacros = AssignManager::makeDefaultCtrlMacros();
 
     if (obj->hasProperty("assigns"))
         AssignManager::assignSlotsFromJson(obj->getProperty("assigns"), out.assigns);

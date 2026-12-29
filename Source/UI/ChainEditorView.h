@@ -1658,7 +1658,7 @@ private:
             {
                 const bool full = (usedBlocks >= 16);
                 headerLabel.setText(full ? "Chain full (16 / 16 blocks)"
-                                         : (juce::String(usedBlocks) + " / 16 blocks  •  Type to filter"),
+                                         : (juce::String(usedBlocks) + juce::String::fromUTF8(" / 16 blocks  •  Type to filter")),
                                     juce::dontSendNotification);
                 headerLabel.setFont(assets.makeFont(12.0f, true));
                 headerLabel.setColour(juce::Label::textColourId,
@@ -1672,11 +1672,12 @@ private:
                 searchBox.setColour(juce::TextEditor::outlineColourId, PixelPalette::emeraldWill.withAlpha(0.65f));
                 searchBox.setColour(juce::TextEditor::focusedOutlineColourId, PixelPalette::emeraldMint);
                 searchBox.setFont(assets.makeFont(13.0f, false));
-                searchBox.setEscapeAndReturnKeysConsumed(false);
                 searchBox.addListener(this);
                 addAndMakeVisible(searchBox);
 
                 listBox.setModel(this);
+                listBox.setWantsKeyboardFocus(false);
+                listBox.setMouseClickGrabsKeyboardFocus(false);
                 listBox.setRowHeight(36);
                 listBox.setColour(juce::ListBox::backgroundColourId, juce::Colour(0xFF0B1512));
                 listBox.setColour(juce::ListBox::outlineColourId, juce::Colour(0xFF1F3830));
@@ -1733,8 +1734,6 @@ private:
 
         private:
             void textEditorTextChanged(juce::TextEditor&) override { rebuildFilter(); }
-            void textEditorEscapeKeyPressed(juce::TextEditor&) override { closeParentCallOut(); }
-            void textEditorReturnKeyPressed(juce::TextEditor&) override { triggerRow(listBox.getSelectedRow()); }
 
             void rebuildFilter()
             {
@@ -1810,7 +1809,7 @@ private:
                 const auto& e = entries[filtered[static_cast<size_t>(row)]];
                 if (!e.enabled)
                     return;
-                auto cb = onSelect;
+                auto cb = std::move(onSelect);
                 const auto chosen = e.type;
                 const int driveModel = e.driveModel;
                 closeParentCallOut();
@@ -1828,7 +1827,7 @@ private:
             std::vector<size_t>      filtered;
             std::function<void(ChainNodeType,int)> onSelect;
             juce::Label      headerLabel;
-            juce::TextEditor searchBox;
+            BlockSearchEditor searchBox;
             juce::ListBox    listBox;
         };
 

@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include <array>
+#include <functional>
 #include <vector>
 #include "Audio/AssignManager.h"
 #include "Audio/RigState.h"
@@ -22,7 +23,7 @@ struct SceneSnapshot
     static constexpr int kNumScenes = 8;
 
     juce::String name       { "Scene" };
-    CtrlColor    color      { CtrlColor::Cyan };
+    SceneColor    color      { SceneColor::Cyan };
     bool         configured { false };
 
     // Bypass states for every modular block
@@ -170,7 +171,7 @@ struct SceneSnapshot
     float reverb2DuckReleaseMs { 180.0f };
     bool  reverb2Trails { true };
 
-    static SceneSnapshot captureFromState(const RigState& s, const juce::String& sceneName, CtrlColor col) noexcept;
+    static SceneSnapshot captureFromState(const RigState& s, const juce::String& sceneName, SceneColor col) noexcept;
     static void applyToStateGapless(const SceneSnapshot& sc, RigState& s) noexcept;
 
     juce::var toJsonVar() const;
@@ -430,7 +431,7 @@ struct PresetData
     float reverb2DuckReleaseMs { 180.0f };
     bool  reverb2Trails        { true };
 
-    // Section 7: Output, Boss-Style CTRL Macros / Assigns & 8 Gapless Scenes
+    // Output, assignments and scenes
     float masterVolumeDb    { -18.0f };
     float presetTrimDb      { 0.f };
     ChainEqSettings chainEq;
@@ -438,7 +439,6 @@ struct PresetData
     std::array<juce::var,16> instances;
     std::array<float, RigState::trimCount> blockTrimDb {};
     float soloBoostDb       { 0.0f };
-    std::array<CtrlMacroConfig, AssignManager::kNumCtrlMacros> ctrlMacros { AssignManager::makeDefaultCtrlMacros() };
     std::vector<AssignSlot> assigns;
 
     int                                                 activeSceneIndex { 0 };
@@ -552,6 +552,8 @@ public:
 
 private:
     void migrateLegacyPresetsIfNeeded();
+    int writeNewBank(const juce::String& name, bool numberCopies,
+                     const std::function<bool(const juce::File&)>& writeFiles);
     static std::vector<PresetData> buildFactoryPresets();
     static juce::String sanitizeFileName(const juce::String& name);
 

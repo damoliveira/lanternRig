@@ -47,7 +47,8 @@ class StereoReverb
 public:
     explicit StereoReverb(bool isSecondarySlot = false) noexcept : secondarySlot(isSecondarySlot) {}
 
-    void prepare(double sampleRate, int maxBlockSize);
+    // The unsplit schedule is retained for reference renders and short delay lines.
+    void prepare(double sampleRate, int maxBlockSize, bool spreadShimmer = true);
     void reset() noexcept;
 
     void processStereo(float* left, float* right, int numSamples, RigState& state,
@@ -210,14 +211,23 @@ private:
             writePos = 0;
         }
 
-        inline float process(float x, float g, float modScale) noexcept
+        inline float nextDelay(float modScale) noexcept
         {
             const float d = std::clamp(baseDelay + fastSin01(lfoPhase) * (modDepth * modScale),
                                        4.0f, static_cast<float>(mask - 4));
             lfoPhase += lfoInc;
             if (lfoPhase >= 1.0f)
                 lfoPhase -= 1.0f;
+            return d;
+        }
 
+        inline float process(float x, float g, float modScale) noexcept
+        {
+            return processAtDelay(x, g, nextDelay(modScale));
+        }
+
+        inline float processAtDelay(float x, float g, float d) noexcept
+        {
             const int   i0   = (writePos - static_cast<int>(d)) & mask;
             const int   i1   = (i0 - 1) & mask;
             const float frac = d - std::floor(d);
@@ -245,6 +255,7 @@ private:
     };
 
     void configureModeGeometry(ReverbMode mode, bool crossfadeFromCurrent) noexcept;
+    void processShimmerQuantum(int pitchA, int pitchB) noexcept;
 
     double fs { 48000.0 };
     int    maxBlock { 4096 };
@@ -260,6 +271,11 @@ private:
     // Independent moving returns, outside the recirculating network.
     std::array<ModAllpassLine, 4> cloudReturn, shimmerReturn;
     std::array<FdnLine,4> shimmerField;
+    // Controls follow their pitch samples across the extra analysis hop.
+    struct ShimmerReturnSettings { float balance, amount, cutoff; std::array<float,4> delays; };
+    std::vector<ShimmerReturnSettings> shimmerControls;
+    int shimmerControlPos = 0;
+    float appliedShimmerCutoff = -1.f;
 
     // 4-stage stereo input diffusers + 8-channel pitch-locked Walsh-Hadamard FDN tank
     std::array<AllpassLine, kNumDiffusers> diffL;
@@ -274,7 +290,7 @@ private:
     FdnLine springLineB; // ~42.8 ms mechanical spring B
     float   springMeanSec { 0.037f };
 
-    // Dedicated Shimmer +1 Octave Pitch Shifter (pre-allocated, pitch-locked, zero LFO!)
+    // Two pitch voices, fed by the same late field.
     signalsmith::stretch::SignalsmithStretch<float> shimmerStretch;
     signalsmith::stretch::SignalsmithStretch<float> shimmerStretchB;
     juce::SmoothedValue<float> voiceBalance, shimmerRegen;
@@ -282,6 +298,9 @@ private:
     // A small, fixed processing quantum independent of the host's maximum block.
     int shimmerQuantum = 0;
     int shimmerCursor = 0;
+    int shimmerQuietSamples = 0;
+    bool shimmerSleeping = true, shimmerBPrimed = false;
+    std::vector<float> shimmerSilence;
     std::vector<float> shimmerFeedBuf;
     std::vector<float> shimmerOutBuf;
     BiquadFilter       shimmerHpf;
@@ -400,6 +419,7 @@ private:
     bool  clearedOnHardBypass   { false };
     bool  secondarySlot         { false };
     bool  currentlyActive       { false };
+    bool fieldDirty = false, springDirty = false, supernovaDirty = false;
 
     // Clean-DI Dynamic Ducking Envelope Follower
     float duckEnv         { 0.0f };
