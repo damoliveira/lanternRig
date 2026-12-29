@@ -44,10 +44,6 @@ enum class MidiTarget : int
     Scene8,
     ScenePrev,
     SceneNext,
-    Ctrl1,
-    Ctrl2,
-    Ctrl3,
-    Ctrl4,
     CompBypass,
     ModBypass,
     PadToggle,
@@ -258,8 +254,6 @@ public:
     int      consumePendingSceneStep() noexcept        { return pendingSceneStep.exchange(0, std::memory_order_acq_rel); }
     bool     consumePendingTunerToggle() noexcept          { return pendingTunerToggle.exchange(false, std::memory_order_acq_rel); }
     bool     consumePendingGlobalEqProfileToggle() noexcept { return pendingGlobalEqProfileToggle.exchange(false, std::memory_order_acq_rel); }
-    uint32_t consumePendingCtrlToggleMask() noexcept   { return pendingCtrlToggleMask.exchange(0u, std::memory_order_acq_rel); }
-    uint32_t consumePendingCtrlSwitchMask() noexcept   { return pendingCtrlSwitchMask.exchange(0u, std::memory_order_acq_rel); }
     uint32_t consumePendingInternalTrigMask() noexcept { return pendingInternalTrigMask.exchange(0u, std::memory_order_acq_rel); }
     bool     consumeUiSyncDirty() noexcept             { return uiSyncDirty.exchange(false, std::memory_order_acq_rel); }
     bool     consumeMappingDirtyToSave() noexcept      { return mappingDirtyToSave.exchange(false, std::memory_order_acq_rel); }
@@ -339,8 +333,6 @@ private:
     std::atomic<int>      pendingSceneStep             { 0 };  // -1 / +1
     std::atomic<bool>     pendingTunerToggle           { false };
     std::atomic<bool>     pendingGlobalEqProfileToggle { false };
-    std::atomic<uint32_t> pendingCtrlToggleMask        { 0u };
-    std::atomic<uint32_t> pendingCtrlSwitchMask        { 0u };
     std::atomic<uint32_t> pendingInternalTrigMask      { 0u };
     std::atomic<bool>     uiSyncDirty                  { false };
     std::atomic<bool>     mappingDirtyToSave           { false };

@@ -526,7 +526,7 @@ void pog()
           "POG legacy patch");
     SceneSnapshot scene;
     RigState restored;
-    check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(s, "Pad", CtrlColor::Gold).toJsonVar(), scene),
+    check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(s, "Pad", SceneColor::Gold).toJsonVar(), scene),
           "POG scene load");
     SceneSnapshot::applyToStateGapless(scene, restored);
     check(restored.fxMode == 2 && restored.octaveTone == 0.67f, "Octave scene recall");
@@ -945,8 +945,10 @@ void topology()
           && migrated.contains(ChainNodeType::Pog), "legacy capo removal");
     std::vector<AssignSlot> slots;
     AssignManager::assignSlotsFromJson(juce::JSON::parse(
-        R"([{"target":"TransposeSemitones"},{"target":"SoloBoostDb"}])"), slots);
-    check(slots.size() == 1 && slots.front().target == RigParamId::SoloBoostDb, "legacy capo assignment");
+        R"([{"source":"MIDI_CC","target":"TransposeSemitones"},{"target":"SoloBoostDb"},
+            {"source":"MIDI_CC","target":"SoloBoostDb","midiCc":73}])"), slots);
+    check(slots.size() == 1 && slots.front().target == RigParamId::SoloBoostDb
+          && slots.front().midiCc == 73, "skip obsolete targets and rules without a source");
 
     SignalChainGraph graph;
     ChainTopology result = graph.getCurrentTopology();
@@ -1189,7 +1191,12 @@ void transitions()
         b.source=AssignSourceType::MidiCc;
         b.triggerMode=AssignTriggerMode::Continuous;
         b.midiCc=73;
-        mgr.loadPresetConfig(AssignManager::makeDefaultCtrlMacros(),{b},rig);
+        mgr.loadPresetConfig({b},rig);
+        auto legacy = AssignManager::assignSlotsToJson({b,b});
+        legacy[0].getDynamicObject()->setProperty("source","CTRL_1");
+        AssignManager::assignSlotsFromJson(legacy,decoded);
+        check(decoded.size()==1 && decoded.front().source==b.source && decoded.front().target==b.target,
+              "Retired source must not become a MIDI mapping");
         router.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(1,73,64),rig,&mgr);
         check(std::abs(rig.hex2.values[HexSettings::Width]-(.9f-.8f*AssignManager::shape(64.f/127,b.curve)))<.0001f,
               "Continuous MIDI CC curve");
@@ -1244,7 +1251,7 @@ void transitions()
         live.delayMode=1;
         live.delayMix=.35f;
         live.codex.bloom=.2f;
-        const auto source=SceneSnapshot::captureFromState(live,"A",CtrlColor::Gold);
+        const auto source=SceneSnapshot::captureFromState(live,"A",SceneColor::Gold);
         auto target=source;
         target.ampGain=.9f;
         target.modRateHz=8.f;
@@ -1328,6 +1335,11 @@ void transitions()
                   && restored.labels[0]=="Intro" && restored.get(6).low==20
                   && restored.get(1).target==MidiTarget::Scene4,"MIDI profile roundtrip");
             check(!restored.import(juce::var()) && restored.get(0).event==cc,"Invalid import keeps bindings");
+            auto oldProfile = one.encode();
+            oldProfile["controls"][0].getDynamicObject()->setProperty("target","Ctrl1");
+            check(restored.import(oldProfile) && restored.get(0).event==0
+                  && restored.get(1).target==MidiTarget::Scene4 && restored.get(6).low==20,
+                  "Retired MIDI destination leaves scenes and expression intact");
         }
         check(midi.isGt100("BOSS GT-100") && midi.isGt100("2- GT 100 MIDI")
               && !midi.isGt100("GT-1000") && !midi.isGt100("ASIO4ALL v2"),"GT-100 driver matching");
@@ -1525,7 +1537,7 @@ void codex()
     s.codex2.fifth = 0.56f;
     s.reverb2Shimmer = 0.84f;
     s.reverb2Freeze = true;
-    const auto snap = SceneSnapshot::captureFromState(s, "Codex", CtrlColor::Gold);
+    const auto snap = SceneSnapshot::captureFromState(s, "Codex", SceneColor::Gold);
     SceneSnapshot copy;
     check(SceneSnapshot::fromJsonVar(juce::JSON::parse(juce::JSON::toString(snap.toJsonVar())), copy), "scene read");
     RigState restored;
@@ -1760,7 +1772,7 @@ void shimmerVoices()
     state.shimmer.set({ 12, 19, 0.32f, 0.65f, 0.75f });
     state.shimmer2.set({ -12, 7, 0.1f, 0.25f, 0.3f });
     SceneSnapshot scene;
-    check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(state, "Shimmer", CtrlColor::Gold).toJsonVar(), scene),
+    check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(state, "Shimmer", SceneColor::Gold).toJsonVar(), scene),
           "Shimmer scene read");
     RigState restored;
     SceneSnapshot::applyToStateGapless(scene, restored);
@@ -2150,7 +2162,7 @@ void hexRegression()
     RigState old;
     check(blockSettings::apply(old,ChainNodeType::Reverb,fav) && old.hex.values[H::HighCut]==0,"HEX v1 favorite");
     SceneSnapshot sc;
-    auto data=SceneSnapshot::captureFromState(s,"HEX",CtrlColor::Gold).toJsonVar();
+    auto data=SceneSnapshot::captureFromState(s,"HEX",SceneColor::Gold).toJsonVar();
     check(SceneSnapshot::fromJsonVar(data,sc) && sc.hex.values[H::Size]==.22f
           && sc.hex2.values[H::Size]==.89f,"HEX scene");
     AssignManager mgr;
@@ -2310,7 +2322,7 @@ void delayTiming()
     check(PresetManager::fromJsonVar(json, decoded) && decoded.delaySync && !decoded.delay2Sync,
           "legacy rhythm and free times");
     SceneSnapshot scene;
-    check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(state, "Tempo", CtrlColor::Gold).toJsonVar(), scene),
+    check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(state, "Tempo", SceneColor::Gold).toJsonVar(), scene),
           "delay scene read");
     RigState recalled;
     SceneSnapshot::applyToStateGapless(scene, recalled);
@@ -2582,7 +2594,7 @@ void testDriveVoices()
         check(s.od1Model==model && s.od2Model==model && s.instances[0] && s.instances[0]->od1Model==model
               && s.instances[0]->bbVolume==.43f,"Restore three drive slots");
         SceneSnapshot scene;
-        check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(s,"Lead",CtrlColor::Gold).toJsonVar(),scene),
+        check(SceneSnapshot::fromJsonVar(SceneSnapshot::captureFromState(s,"Lead",SceneColor::Gold).toJsonVar(),scene),
               "Drive scene round trip");
         for (auto id : {RigParamId::AmpBGain, RigParamId::Od1Ts8Drive})
         {

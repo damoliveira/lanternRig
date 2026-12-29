@@ -6,7 +6,7 @@ namespace worship
 {
 const char* MidiPortProfile::defaultName(int row)
 {
-    static constexpr const char* names[]{"FOOT 1","FOOT 2","FOOT 3","FOOT 4","CTRL 1","CTRL 2","EXP 1","EXP 2","BANK -","BANK +"};
+    static constexpr const char* names[]{"FOOT 1","FOOT 2","FOOT 3","FOOT 4","FOOT 5","FOOT 6","EXP 1","EXP 2","BANK -","BANK +"};
     return names[row];
 }
 
@@ -87,8 +87,11 @@ bool MidiPortProfile::import(const juce::var& data)
         const auto& item=rows[i];
         const auto target=item.getProperty("target","").toString();
         const auto t=MidiControllerManager::targetFromKey(target);
+        // Keep other footswitches when a profile includes an obsolete macro.
+        if (target == "Ctrl1" || target == "Ctrl2" || target == "Ctrl3" || target == "Ctrl4") continue;
         if(target!=MidiControllerManager::getTargetKey(t)) return false;
         temp.labels[i]=item.getProperty("label","").toString().trim().substring(0,18);
+        if ((i==4 || i==5) && temp.labels[i]=="CTRL "+juce::String(i-3)) temp.labels[i]=defaultName(i);
         if(temp.labels[i].isEmpty() || !temp.set(i,{int(item.getProperty("event",-1)),t,
             int(item.getProperty("mode",-1)),int(item.getProperty("low",-1)),int(item.getProperty("high",-1))})) return false;
     }
@@ -849,26 +852,6 @@ void MidiControllerManager::applyButtonTarget(MidiTarget target,
             pendingInternalTrigMask.fetch_or(1u << internalBit, std::memory_order_release);
     };
 
-    auto applyCtrl = [&](int ctrlIdx) noexcept
-    {
-        if (mode == MidiTriggerMode::Toggle)
-        {
-            if (risingEdge)
-                pendingCtrlToggleMask.fetch_or(1u << ctrlIdx, std::memory_order_release);
-        }
-        else
-        {
-            const uint32_t bitDirty = (1u << ctrlIdx);
-            const uint32_t bitVal   = isHigh ? (1u << (ctrlIdx + 4)) : 0u;
-            uint32_t expected = pendingCtrlSwitchMask.load(std::memory_order_relaxed);
-            uint32_t desired = 0u;
-            do
-            {
-                desired = (expected & ~(1u << (ctrlIdx + 4))) | bitDirty | bitVal;
-            } while (!pendingCtrlSwitchMask.compare_exchange_weak(expected, desired, std::memory_order_acq_rel));
-        }
-    };
-
     switch (target)
     {
         case MidiTarget::PogBypass:    applyBoolWithInternal(state.pogEnabled,    2); break;
@@ -883,10 +866,6 @@ void MidiControllerManager::applyButtonTarget(MidiTarget target,
         case MidiTarget::DelayBypass:  applyBool(state.delayEnabled); break;
         case MidiTarget::ReverbBypass: applyBool(state.reverbEnabled); break;
         case MidiTarget::ReverbFreeze: applyBoolWithInternal(state.reverbFreeze,  4); break;
-        case MidiTarget::Ctrl1:        applyCtrl(0); break;
-        case MidiTarget::Ctrl2:        applyCtrl(1); break;
-        case MidiTarget::Ctrl3:        applyCtrl(2); break;
-        case MidiTarget::Ctrl4:        applyCtrl(3); break;
         case MidiTarget::CompBypass:   applyBoolWithInternal(state.compEnabled, 5); break;
         case MidiTarget::ModBypass:    applyBoolWithInternal(state.modEnabled,  6); break;
         case MidiTarget::PadToggle:    applyBool(state.padEnabled); break;
@@ -1039,10 +1018,6 @@ juce::String MidiControllerManager::getTargetDisplayName(MidiTarget target)
         case MidiTarget::Scene8:                return "Scene 8";
         case MidiTarget::ScenePrev:             return "Scene Prev";
         case MidiTarget::SceneNext:             return "Scene Next";
-        case MidiTarget::Ctrl1:                 return "CTRL 1 Macro";
-        case MidiTarget::Ctrl2:                 return "CTRL 2 Macro";
-        case MidiTarget::Ctrl3:                 return "CTRL 3 Macro";
-        case MidiTarget::Ctrl4:                 return "CTRL 4 Macro";
         case MidiTarget::CompBypass:            return "Parallel Comp Bypass";
         case MidiTarget::ModBypass:             return "Stereo Mod Bypass";
         case MidiTarget::PadToggle:             return "Worship Pad ON/OFF";
@@ -1117,10 +1092,6 @@ juce::String MidiControllerManager::getTargetKey(MidiTarget target)
         case MidiTarget::Scene8:                return "Scene8";
         case MidiTarget::ScenePrev:             return "ScenePrev";
         case MidiTarget::SceneNext:             return "SceneNext";
-        case MidiTarget::Ctrl1:                 return "Ctrl1";
-        case MidiTarget::Ctrl2:                 return "Ctrl2";
-        case MidiTarget::Ctrl3:                 return "Ctrl3";
-        case MidiTarget::Ctrl4:                 return "Ctrl4";
         case MidiTarget::CompBypass:            return "CompBypass";
         case MidiTarget::ModBypass:             return "ModBypass";
         case MidiTarget::PadToggle:             return "PadToggle";

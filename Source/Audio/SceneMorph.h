@@ -15,7 +15,7 @@ public:
     void stop() { running=false; }
     void start(RigState& s, SceneSnapshot target, double now, int milliseconds, bool expressionMode)
     {
-        a=SceneSnapshot::captureFromState(s,"Live",CtrlColor::Gold);
+        a=SceneSnapshot::captureFromState(s,"Live",SceneColor::Gold);
         b=std::move(target);
         if (b.pogToneHz<=0) { b.pogToneHz=a.pogToneHz; b.pogSwellAll=a.pogSwellAll; }
         last=a;

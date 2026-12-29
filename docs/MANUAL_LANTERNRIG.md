@@ -27,7 +27,7 @@ Escolha banco e preset, confira entrada e saída e encontre os controles globais
 Clique em um bloco para abrir seus parâmetros. A lista MODE troca o modelo dentro da família. Os controles disponíveis mudam com a seleção. Em controles compatíveis, use o botão direito para digitar um valor e o duplo clique para restaurar o padrão.
 
 ### Pedaleira e atalhos
-Em BOARD, confira quais efeitos estão ligados antes de começar. Use A, A+ ou A++ para ampliar o texto de palco. Selecione uma cena com F1 a F8 ou dispare um dos quatro controles CTRL com Q, W, E e R.
+Em BOARD, confira quais efeitos estão ligados antes de começar. Use A, A+ ou A++ para ampliar o texto de palco. Selecione uma cena com F1 a F8.
 
 ### O que fica salvo
 O preset guarda a cadeia, os ajustes e as cenas. O perfil de saída e a calibração de entrada têm vida própria. Os cadeados e a captura de Infinite Freeze duram apenas na sessão. Antes de trocar de música, use SAVE para guardar as edições.
@@ -320,10 +320,10 @@ Abra MIDI → Controladoras MIDI, escolha a entrada e clique em GUIADO. Pression
 Use um toque, toque duplo ou pressão longa quando a função permitir. Para escolher bancos e presets, confira Bank Select por CC 0 e CC 32 e a mensagem Program Change. Teste a primeira posição, pois controladoras podem exibir a numeração começando em 1.
 
 ### Crie uma regra
-Em ASSIGN, escolha EXP PEDAL ou use LEARN CC e mova o pedal. Selecione CONT para CC contínuo. Escolha o destino, inclusive HEX 1 ou HEX 2. SET MIN e SET MAX copiam o valor atual do destino. A curva exponencial muda mais no final e a logarítmica no início.
+Em ASSIGN, clique em + EXP PEDAL ou em + MIDI CC. Para aprender, use LEARN CC e mova o pedal. Selecione CONT para CC contínuo. Escolha o destino, inclusive HEX 1 ou HEX 2. SET MIN e SET MAX copiam o valor atual do destino. A curva exponencial muda mais no final e a logarítmica no início.
 
 ### Monte um botão de solo
-Use CTRL 1 como fonte de duas regras. Na primeira, ligue o Solo Boost. Na segunda, diminua o Mix do reverb com a faixa invertida. Teste a ida e a volta com Q. Grave com SAVE e confira novamente depois de recarregar o preset.
+Crie duas regras MIDI CC com o mesmo número e modo Toggle. Na primeira, aumente o Solo Boost. Na segunda, reduza o Mix do reverb com INVERTER. Teste os dois estados com o footswitch. Grave com SAVE e confira após recarregar o preset.
 
 > Se um parâmetro mudar duas vezes por toque, verifique se o mesmo CC está no mapa global e na matriz. Teste uma atribuição por vez.
 
@@ -368,7 +368,7 @@ Use esta página como referência rápida. Os atalhos funcionam com o foco na ja
 V alterna CHAIN e BOARD. Ctrl+Z desfaz, Ctrl+Y refaz e Ctrl+B alterna as versões de comparação. Em CHAIN, Ctrl+C copia e Ctrl+V cola ajustes entre blocos da mesma família. Esc encerra MIDI Learn, fecha o menu de busca ou cancela a digitação do BPM. Enter confirma o andamento digitado.
 
 ### Repertório e macros
-1 a 8 escolhem os oito primeiros presets da lista atual. F1 a F8 chamam as cenas A a H dentro do preset. Q, W, E e R acionam CTRL 1, 2, 3 e 4, respectivamente. Confira o banco atual antes de usar as teclas numéricas.
+1 a 8 escolhem os oito primeiros presets da lista atual. F1 a F8 chamam as cenas A a H dentro do preset. Confira o banco atual antes de usar as teclas numéricas.
 
 ### Tempo e sustentação
 Espaço marca o TAP. M alterna o metrônomo e T chama o afinador. F sustenta o reverb. G captura ou solta o acorde do Infinite Freeze. Se uma nota continuar após a troca de preset, confira também o estado do PAD.

@@ -69,11 +69,11 @@ O recurso está disponível em parâmetros compatíveis de compressor, POG, Wham
 
 ## Pedal de expressão e curvas no ASSIGN
 
-Clique com o botão direito em um knob compatível e escolha **ASSIGN (preset)**. A janela mostra somente as regras daquele parâmetro. Abrir a janela não cria regras. Edite uma regra existente ou clique em **+ EXP PEDAL**, **+ MIDI CC** ou **+ CTRL**. Cada regra ocupa uma das 16 vagas do preset. **INVERTER** troca os valores mínimo e máximo. Salve o preset para conservar os ajustes.
+Clique com o botão direito em um knob compatível e escolha **ASSIGN (preset)**. A janela mostra somente as regras daquele parâmetro. Abrir a janela não cria regras. Edite uma regra existente ou clique em **+ EXP PEDAL** ou **+ MIDI CC**. Cada regra ocupa uma das 16 vagas do preset. **INVERTER** troca os valores mínimo e máximo. Salve o preset para conservar os ajustes.
 
 O indicador **ASG** marca uma regra habilitada no preset. **CC** identifica um vínculo MIDI global. Se os dois aparecerem, confira as fontes para evitar que comandem o mesmo parâmetro ao mesmo tempo.
 
-1. Em **ASSIGN**, use **+ ADD** e escolha **EXP PEDAL** para aproveitar a calibração da controladora. Para aprender um CC direto, selecione o destino, clique em **LEARN CC**, mova o pedal e escolha **CONT**. Clique em **CANCELAR** para interromper. A captura usa Omni e respeita o filtro global. Se o perfil já redireciona o CC para outra ação, confira o vínculo em MIDI.
+1. Em **ASSIGN**, use **+ EXP PEDAL** para aproveitar a calibração da controladora. Para aprender um CC direto, clique em **+ MIDI CC**, selecione o destino, clique em **LEARN CC**, mova o pedal e escolha **CONT**. Clique em **CANCELAR** para interromper. A captura usa Omni e respeita o filtro global. Se o perfil já redireciona o CC para outra ação, confira o vínculo em MIDI.
 2. Ajuste o destino no editor do efeito. Em **ASSIGN**, clique em **SET MIN** para copiar o valor atual. Repita com outra regulagem e **SET MAX**. Os dois botões leem o parâmetro de destino, não a posição do pedal. Inverta os limites para reduzir o efeito ao avançar o pedal.
 3. Escolha uma curva por regra. **Linear** acompanha o curso do pedal, **Exponencial** concentra a mudança no final e **Logarítmica** no início. Salve o preset com **SAVE**.
 
@@ -185,7 +185,7 @@ Use um preset com delay e reverb e abra **AMBIENT**.
 | **[Botão direito no bloco](docs/MANUAL_LANTERNRIG.md#favoritos-e-comparação-ab)** | Copie ajustes, crie favoritos e defina padrões para novos blocos ou modelos compatíveis. |
 | **EDIT A ou EDIT B** | Compare A e B com até 32 passos de histórico por lado. SAVE grava o lado ativo. |
 | **[Smart Level Match e Auto Gain Match](docs/MANUAL_LANTERNRIG.md#volume-entre-timbres)** | Compare o volume entre presets ou com um bloco ligado e desligado. Ouça a prévia antes de aplicar. |
-| **[ASSIGN e MIDI](docs/MANUAL_LANTERNRIG.md#midi-e-assign-matrix)** | Configure MIDI Learn, trocas de banco e preset, quatro controles CTRL e até 16 regras por preset. |
+| **[ASSIGN e MIDI](docs/MANUAL_LANTERNRIG.md#midi-e-assign-matrix)** | Configure MIDI Learn, trocas de banco e preset e até 16 regras por preset. |
 | **[PAD, Metronome e afinador](docs/MANUAL_LANTERNRIG.md#freeze-pad-e-spillover)** | Sustente uma base em uma das 12 tonalidades, ensaie com o clique e confira a afinação. |
 | **[Phone Wi-Fi Remote e CALL](docs/MANUAL_LANTERNRIG.md#palco-celular-e-chamada)** | Controle o computador pelo celular na rede local ou envie guitarra e microfone para uma chamada com cabo virtual. |
 
@@ -196,7 +196,6 @@ Use um preset com delay e reverb e abra **AMBIENT**.
 | **V** · **T** · **M** | Alternar CHAIN/BOARD · Afinador · Metrônomo |
 | **Espaço** · **F** · **G** | TAP · Freeze do reverb · Infinite Freeze |
 | **1–8** · **F1–F8** | Primeiros oito presets da lista · Cenas A–H do preset atual |
-| **Q / W / E / R** | Acionar CTRL 1 a 4 |
 | **Ctrl+Z** · **Ctrl+Y** · **Ctrl+B** | Desfazer · Refazer · Alternar A/B |
 | **Esc** | Sair de MIDI Learn ou cancelar a edição do BPM |
 

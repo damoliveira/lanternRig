@@ -64,9 +64,6 @@ public:
                                const std::array<SceneRemoteMeta, 8>& scenes,
                                int activeSceneIdx);
 
-    /** Called on UI thread whenever CTRL macro labels/colors/assign counts change. */
-    void updateCtrlMetadata(const std::array<CtrlMacroConfig, AssignManager::kNumCtrlMacros>& macros,
-                            const std::array<int, AssignManager::kNumCtrlMacros>& assignCounts);
 
 
 private:
@@ -95,8 +92,6 @@ private:
     int                           cachedActivePreset { 0 };
     std::array<SceneRemoteMeta, 8> cachedScenes {};
     int                           cachedActiveScene  { 0 };
-    std::array<CtrlMacroConfig, AssignManager::kNumCtrlMacros> cachedCtrlMacros { AssignManager::makeDefaultCtrlMacros() };
-    std::array<int, AssignManager::kNumCtrlMacros>             cachedCtrlCounts { 0, 0, 0, 0 };
     juce::String                  cachedLanIp { "127.0.0.1" };
 };
 

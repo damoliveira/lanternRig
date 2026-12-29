@@ -12,20 +12,16 @@ namespace worship
 
 enum class AssignSourceType : int
 {
-    Ctrl1          = 0,
-    Ctrl2          = 1,
-    Ctrl3          = 2,
-    Ctrl4          = 3,
-    MidiCc         = 4,
-    ExpPedal       = 5,
-    InternalTs8    = 6,
-    InternalBb     = 7,
-    InternalPog    = 8,
-    InternalWhammy = 9,
-    InternalFreeze = 10,
-    InternalComp   = 11,
-    InternalMod    = 12,
-    InternalWah    = 13,
+    MidiCc,
+    ExpPedal,
+    InternalTs8,
+    InternalBb,
+    InternalPog,
+    InternalWhammy,
+    InternalFreeze,
+    InternalComp,
+    InternalMod,
+    InternalWah,
     Count
 };
 
@@ -36,7 +32,7 @@ enum class AssignTriggerMode : int
     Continuous = 2
 };
 
-enum class CtrlColor : int
+enum class SceneColor : int
 {
     Gold    = 0,
     Crimson = 1,
@@ -176,19 +172,12 @@ enum class RigParamId : int
     Count
 };
 
-struct CtrlMacroConfig
-{
-    juce::String label     { "CTRL" }; // Up to 10 chars (e.g., "SOLO", "AMBIENT")
-    CtrlColor    color     { CtrlColor::Gold };
-    bool         momentary { false };  // false = Toggle, true = Momentary
-};
-
 enum class AssignCurve { Linear, Exponential, Logarithmic };
 
 struct AssignSlot
 {
     bool              enabled     { true };
-    AssignSourceType  source      { AssignSourceType::Ctrl1 };
+    AssignSourceType  source      { AssignSourceType::MidiCc };
     int               midiCc      { 20 };  // Used when source == MidiCc (0..127)
     int               midiChannel { 0 };   // 0 = Omni, 1..16
     RigParamId        target      { RigParamId::SoloBoostDb };
@@ -201,7 +190,7 @@ struct AssignSlot
 /**
  * Boss GT-1000 / GX-100 Style Multi-Parameter Assign Matrix Engine.
  *
- * - Up to 16 Assign Slots + 4 Programmable CTRL Macros per preset.
+ * - Up to 16 assignments per preset.
  * - Evaluates all matching Assigns atomically in one tight pass so drives, Solo Boost,
  *   Delay mode/mix, and Reverb mode/decay switch in lockstep with zero clicks.
  * - Pre-allocated lock-free atomic RT mirror allows MIDI_CC and EXP_PEDAL Assigns to
@@ -210,34 +199,24 @@ struct AssignSlot
 class AssignManager
 {
 public:
-    static constexpr int kNumCtrlMacros  = 4;
     static constexpr int kMaxAssignSlots = 16;
 
     AssignManager();
 
     // Load / Export per-preset configuration (UI thread)
-    void loadPresetConfig(const std::array<CtrlMacroConfig, kNumCtrlMacros>& macros,
-                          const std::vector<AssignSlot>& slots,
+    void loadPresetConfig(const std::vector<AssignSlot>& slots,
                           RigState& state);
-    void exportPresetConfig(std::array<CtrlMacroConfig, kNumCtrlMacros>& macrosOut,
-                            std::vector<AssignSlot>& slotsOut) const;
+    void exportPresetConfig(std::vector<AssignSlot>& slotsOut) const;
 
-    // CTRL Macro metadata accessors
-    CtrlMacroConfig&       getCtrlMacro(int idx)       { return ctrlMacros[static_cast<size_t>(std::clamp(idx, 0, kNumCtrlMacros - 1))]; }
-    const CtrlMacroConfig& getCtrlMacro(int idx) const { return ctrlMacros[static_cast<size_t>(std::clamp(idx, 0, kNumCtrlMacros - 1))]; }
-    int                    countAssignsForCtrl(int ctrlIdx) const noexcept;
 
     // Assign Slots editing (UI thread — call syncToRtTable() after edits)
     std::vector<AssignSlot>&       getSlots()       { return assignSlots; }
     const std::vector<AssignSlot>& getSlots() const { return assignSlots; }
     bool                           addSlot(const AssignSlot& slot);
     void                           removeSlot(int index);
-    void                           addQuickSoloCombo(int ctrlIdx = 0);
     void                           syncToRtTable() noexcept;
 
     // Simultaneous Multi-Parameter Evaluation (UI / Message Thread)
-    bool toggleCtrl(int ctrlIdx, RigState& state);
-    bool setCtrlState(int ctrlIdx, bool active, RigState& state);
     bool evaluateInternalTrigger(AssignSourceType internalSource, bool isActive, RigState& state);
 
     // Negative values are UI requests. The MIDI thread publishes one CC without touching the editor.
@@ -274,17 +253,14 @@ public:
     static juce::String     getSourceDisplayName(AssignSourceType src);
     static juce::String     getSourceKey(AssignSourceType src);
     static AssignSourceType sourceFromKey(const juce::String& key);
-    static juce::Colour     getCtrlColour(CtrlColor col) noexcept;
-    static juce::String     getCtrlColourName(CtrlColor col);
-    static juce::String     getCtrlColourKey(CtrlColor col);
-    static CtrlColor        ctrlColourFromKey(const juce::String& key);
+    static juce::Colour     getSceneColour(SceneColor col) noexcept;
+    static juce::String     getSceneColourName(SceneColor col);
+    static juce::String     getSceneColourKey(SceneColor col);
+    static SceneColor        sceneColourFromKey(const juce::String& key);
     static juce::String     getTriggerModeKey(AssignTriggerMode m);
     static AssignTriggerMode triggerModeFromKey(const juce::String& key);
 
     // JSON helpers for PresetManager
-    static std::array<CtrlMacroConfig, kNumCtrlMacros> makeDefaultCtrlMacros();
-    static juce::var  ctrlMacrosToJson(const std::array<CtrlMacroConfig, kNumCtrlMacros>& macros);
-    static void       ctrlMacrosFromJson(const juce::var& v, std::array<CtrlMacroConfig, kNumCtrlMacros>& out);
     static juce::var  assignSlotsToJson(const std::vector<AssignSlot>& slots);
     static void       assignSlotsFromJson(const juce::var& v, std::vector<AssignSlot>& out);
 
@@ -304,7 +280,6 @@ private:
         std::atomic<int>   curve { 0 };
     };
 
-    std::array<CtrlMacroConfig, kNumCtrlMacros> ctrlMacros;
     std::atomic<int> learnCc {-1};
     std::vector<AssignSlot>                     assignSlots;
     bool                                        inEvaluateGuard { false };
