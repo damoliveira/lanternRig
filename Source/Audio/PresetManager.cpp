@@ -1682,22 +1682,42 @@ bool PresetManager::selectBank(int bankIdx)
 
 int PresetManager::createBank(const juce::String& bankName)
 {
-    const auto clean = sanitizeFileName(bankName);
-    const auto dir   = libraryDir.getChildFile(clean);
-    dir.createDirectory();
+    return writeNewBank(bankName, false, [](const juce::File&) { return true; });
+}
+
+int PresetManager::writeNewBank(const juce::String& name, bool numberCopies,
+                                const std::function<bool(const juce::File&)>& writeFiles)
+{
+    const auto clean = sanitizeFileName(name);
+    if (name.trim().isEmpty() || clean.startsWithChar('.') || clean.endsWithChar('.'))
+        return -1;
+    const auto dir = numberCopies ? libraryDir.getNonexistentChildFile(clean, "", true)
+                                  : libraryDir.getChildFile(clean);
+    if (dir.getParentDirectory() != libraryDir || dir.exists()) return -1;
+
+    // scanLibrary ignores dot folders. Only expose a complete bank, then
+    // parse the library once, even when importing hundreds of patches.
+    const auto staging = libraryDir.getChildFile(".pending-" + juce::Uuid().toString());
+    if (staging.exists() || staging.createDirectory().failed()) return -1;
+    if (!writeFiles(staging) || dir.exists() || !staging.moveFileTo(dir))
+    {
+        staging.deleteRecursively();
+        return -1;
+    }
     scanLibrary();
     for (size_t i = 0; i < banks.size(); ++i)
         if (banks[i].folder == dir) return static_cast<int>(i);
-    return activeBankIndex;
+    return -1;
 }
 
 bool PresetManager::renameBank(int bankIdx, const juce::String& newName)
 {
-    if (bankIdx < 0 || bankIdx >= static_cast<int>(banks.size()))
+    if (bankIdx < 0 || bankIdx >= getNumBanks() || isFactoryBank(bankIdx) || newName.trim().isEmpty())
         return false;
     const auto clean = sanitizeFileName(newName);
+    if (clean.startsWithChar('.') || clean.endsWithChar('.')) return false;
     const auto dst   = libraryDir.getChildFile(clean);
-    if (dst.exists())
+    if (dst.getParentDirectory() != libraryDir || dst.exists())
         return false;
     const bool ok = banks[static_cast<size_t>(bankIdx)].folder.moveFileTo(dst);
     scanLibrary();
@@ -1713,19 +1733,13 @@ int PresetManager::duplicateBank(int bankIdx, const juce::String& newName)
 {
     if (bankIdx < 0 || bankIdx >= static_cast<int>(banks.size()))
         return -1;
-    const auto clean = sanitizeFileName(newName);
-    const auto dst   = libraryDir.getChildFile(clean);
-    dst.createDirectory();
-    const auto& src = banks[static_cast<size_t>(bankIdx)];
-    for (const auto& p : src.patches)
+    return writeNewBank(newName, false, [this, bankIdx](const juce::File& dst)
     {
-        if (p.file.existsAsFile())
-            p.file.copyFileTo(dst.getChildFile(p.file.getFileName()));
-    }
-    scanLibrary();
-    for (size_t i = 0; i < banks.size(); ++i)
-        if (banks[i].folder == dst) return static_cast<int>(i);
-    return -1;
+        for (const auto& p : banks[static_cast<size_t>(bankIdx)].patches)
+            if (!p.file.existsAsFile() || !p.file.copyFileTo(dst.getChildFile(p.file.getFileName())))
+                return false;
+        return true;
+    });
 }
 
 bool PresetManager::isFactoryBank(int bankIdx) const
@@ -1789,57 +1803,38 @@ int PresetManager::importBankFromFile(const juce::File& srcJsonFile)
 {
     if (!srcJsonFile.existsAsFile())
         return -1;
-    const auto imported = AssetLibrary::importAssetToLibrary(srcJsonFile, AssetType::Preset);
-    const auto fileToParse = (imported.success && imported.managedFile.existsAsFile())
-                                 ? imported.managedFile
-                                 : srcJsonFile;
-    const auto parsed = juce::JSON::parse(fileToParse);
+    const auto parsed = juce::JSON::parse(srcJsonFile);
     auto* obj = parsed.getDynamicObject();
-    if (obj == nullptr || !obj->hasProperty("patches"))
-        return -1;
-
-    const auto bName = sanitizeFileName(obj->hasProperty("bankName")
-                                            ? obj->getProperty("bankName").toString()
-                                            : fileToParse.getFileNameWithoutExtension());
-    const int newIdx = createBank(bName);
-    if (newIdx < 0 || newIdx >= static_cast<int>(banks.size()))
-        return -1;
-
-    if (auto* arr = obj->getProperty("patches").getArray())
+    const auto* arr = obj != nullptr ? obj->getProperty("patches").getArray() : nullptr;
+    if (arr == nullptr) return -1;
+    const auto name = obj->hasProperty("bankName") ? obj->getProperty("bankName").toString()
+                                                   : srcJsonFile.getFileNameWithoutExtension();
+    const int index = writeNewBank(name, true, [arr](const juce::File& dir)
     {
         for (const auto& item : *arr)
         {
             PresetData p;
-            if (fromJsonVar(item, p))
+            if (!fromJsonVar(item, p) || p.name.trim().isEmpty()) return false;
+            const auto file = dir.getChildFile(sanitizeFileName(p.name) + ".json");
+            if (file.getParentDirectory() != dir || file.exists()) return false;
+            const auto resolve = [](juce::String& path, AssetType type)
             {
-                if (p.namFilePath.isNotEmpty())
-                {
-                    const auto r = AssetLibrary::resolveAssetPath(p.namFilePath, AssetType::Model, true);
-                    if (r.exists) p.namFilePath = r.portablePath;
-                }
-                if (p.namBFilePath.isNotEmpty())
-                {
-                    const auto r = AssetLibrary::resolveAssetPath(p.namBFilePath, AssetType::Model, true);
-                    if (r.exists) p.namBFilePath = r.portablePath;
-                }
-                if (p.cabIrPath.isNotEmpty())
-                {
-                    const auto r = AssetLibrary::resolveAssetPath(p.cabIrPath, AssetType::IR, true);
-                    if (r.exists) p.cabIrPath = r.portablePath;
-                }
-                if (p.cabIrBPath.isNotEmpty())
-                {
-                    const auto r = AssetLibrary::resolveAssetPath(p.cabIrBPath, AssetType::IR, true);
-                    if (r.exists) p.cabIrBPath = r.portablePath;
-                }
-                p.isFactory = false;
-                if (!savePatchObject(newIdx, p))
-                    return -1;
-            }
+                if (path.isEmpty()) return;
+                const auto r = AssetLibrary::resolveAssetPath(path, type, true);
+                if (r.exists) path = r.portablePath;
+            };
+            resolve(p.namFilePath, AssetType::Model);
+            resolve(p.namBFilePath, AssetType::Model);
+            resolve(p.cabIrPath, AssetType::IR);
+            resolve(p.cabIrBPath, AssetType::IR);
+            p.isFactory = false;
+            if (!file.replaceWithText(juce::JSON::toString(toJsonVar(p), false))) return false;
         }
-    }
-    scanLibrary();
-    return newIdx;
+        return true;
+    });
+    if (index >= 0)
+        AssetLibrary::importAssetToLibrary(srcJsonFile, AssetType::Preset);
+    return index;
 }
 
 const std::vector<PresetData>& PresetManager::getPresets() const noexcept

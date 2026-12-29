@@ -42,6 +42,9 @@ As verificações de desempenho e escuta abaixo acompanham as entregas.
 
 ## Ponto de retomada
 
+- Otimização dos reverbs comparada com `1743b55` no Ryzen 7 5800H. As saídas estéreo dos nove modos coincidiram amostra por amostra no teste sintético, inclusive em Freeze e na cauda. Próxima medição com guitarra, NAM e cadeia completa. Os picos das duas vozes do Shimmer continuam pendentes.
+- LIB agora recusa nomes repetidos em criação e duplicação. Importar um banco com nome existente cria uma cópia numerada. A biblioteca é lida uma vez após a gravação do banco completo. Worship e Gospel Groove também têm proteção contra renomeação no motor. Live Setlist continua editável.
+- Verificação manual pendente na CHAIN com a área de transferência do Windows. Repetir HE-02 e conferir os acentos em ASSIGN, LIB e Audio. O teste `text-focus` cobre seleção, exclusão e navegação sem escrever na área de transferência.
 - Conferir a base com `git status -sb` e `git log -5 --oneline`. As tarefas atuais ficam no início deste arquivo.
 - Em validação nesta entrega: menu de bloco na CHAIN para favoritos, padrão, cópia, colagem e reset de Gate, Comp, Wah, Boost, Mod, Delay e Reverb. Arquivos locais em BlockFavorites/<família>. Os slots 1 e 2 compartilham a mesma família. O ajuste padrão é usado ao inserir um bloco e não ao carregar presets.
 - Pendências de validação manual incluem favoritos FX e padrão por modelo, entrada numérica e troca de favoritos NAM e IR com áudio real. Para novas implementações, consultar as filas acima.
@@ -68,8 +71,28 @@ if ($LASTEXITCODE) { throw "Falha no build" }
 $ctest = Join-Path (Split-Path $cmake) ctest.exe
 & $ctest --test-dir build -C Release --output-on-failure
 if ($LASTEXITCODE) { throw "Falha nos testes" }
+& ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe text-focus
+& ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe perf-reverb
 git diff --check
 ```
+
+### Medição dos reverbs
+
+O comando `perf-reverb` informa a mediana, o percentil 95, o custo mediano de `reset()` em microssegundos e uma assinatura dos dois canais. São 200 blocos de aquecimento e 1.500 medidos por modo, a 48 kHz com 128 amostras. Compare a assinatura na mesma máquina e compilação. O tempo de limpeza é uma operação isolada e não representa a duração da troca de preset.
+
+Em uma comparação separada, as versões anterior e otimizada processaram o mesmo sinal estéreo alternando qual executava primeiro. A tabela mostra a mediana de três rodadas de 2.400 blocos, com 201 limpezas por modo, em Release. Os valores em µs indicam antes → depois.
+
+| Reverb | Mediana por bloco | Percentil 95 | Limpeza |
+| --- | ---: | ---: | ---: |
+| Hall | 25,4 → 24,1 | 26,1 → 25,0 | 32,0 → 9,1 |
+| Plate | 24,3 → 23,3 | 25,0 → 24,1 | 32,3 → 9,2 |
+| Cloud | 36,7 → 35,5 | 37,9 → 36,6 | 32,3 → 9,2 |
+| Shimmer | 39,1 → 38,3 | 157,4 → 156,8 | 34,3 → 9,9 |
+| Room | 25,5 → 23,9 | 26,4 → 24,9 | 32,0 → 9,0 |
+| Spring | 10,1 → 10,0 | 10,2 → 10,2 | 32,2 → 2,2 |
+| Supernova | 76,2 → 76,4 | 80,1 → 80,5 | 32,2 → 18,1 |
+| Codex | 76,0 → 65,9 | 79,1 → 68,8 | 32,8 → 1,6 |
+| HEX | 36,4 → 36,5 | 38,2 → 38,0 | 32,5 → 1,6 |
 
 Se não existir build/CMakeCache.txt, configurar primeiro com CMake e BUILD_TESTING=ON conforme README. Para conferir todas as capturas locais após mudanças de áudio, executar build/LanternRigTests_artefacts/Release/LanternRigTests.exe nam Models. Não versionar os modelos.
 

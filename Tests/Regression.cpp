@@ -26,6 +26,7 @@
 #include <filesystem>
 #include "Audio/CabRouting.h"
 #include "DSP/StereoReverb.h"
+#include "DSP/Hadamard.h"
 #include "DSP/StereoDelay.h"
 #include "DSP/StereoModulation.h"
 #include "UI/CodexPanel.h"
@@ -35,6 +36,7 @@
 #include "UI/MidiControllers.h"
 #include "UI/BpmField.h"
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -841,6 +843,7 @@ void presets()
     check(temp.root.createDirectory().wasOk(), "temp directory");
     PresetManager library(temp.root.getChildFile("legacy"), temp.root.getChildFile("library"));
     check(library.isFactoryBank(0) && library.isFactoryBank(1)
+          && !library.renameBank(0, "Renamed") && !library.renameBank(1, "Renamed")
           && !library.deleteBank(0) && !library.deleteBank(1), "protect factory banks");
     const auto edited = library.getPatch(0, 0)->file;
     const auto editedJson = edited.loadFileAsString() + "  ";
@@ -860,6 +863,27 @@ void presets()
     const auto a = library.getPatch(bank, 0)->file;
     const auto b = library.getPatch(bank, 1)->file;
     const auto original = b.loadFileAsString();
+    check(library.createBank("Test") == -1 && library.createBank("..") == -1
+          && library.createBank(".hidden") == -1 && !library.renameBank(bank, ".hidden")
+          && library.duplicateBank(bank, "01 - Worship") == -1
+          && library.duplicateBank(0, "Test") == -1
+          && library.duplicateBank(bank, "Test") == -1, "reject bank collisions");
+    const int clone = library.duplicateBank(bank, "Test Copy");
+    check(clone >= 0 && library.getPatch(clone, 1) != nullptr
+          && library.getPatch(clone, 1)->file.loadFileAsString() == original, "duplicate complete bank");
+    const auto exported = temp.root.getChildFile("Test.worshipbank.json");
+    check(library.exportBankToFile(bank, exported), "export test bank");
+    const int imported = library.importBankFromFile(exported);
+    check(imported >= 0 && imported != bank && library.getPatch(imported, 1) != nullptr
+          && library.getPatch(imported, 1)->name == "B:C" && b.loadFileAsString() == original,
+          "import into separate bank without overwriting");
+    const auto count = library.getNumBanks();
+    check(exported.replaceWithText(R"({"bankName":"Invalid","patches":[{"name":"B:C"},{"name":"B?C"}]})")
+          && library.importBankFromFile(exported) == -1
+          && !temp.root.getChildFile("library/Invalid").exists(), "no partial bank on patch collision");
+    check(exported.replaceWithText(R"({"bankName":"Invalid","patches":false})")
+          && library.importBankFromFile(exported) == -1 && library.getNumBanks() == count,
+          "reject malformed patch collection");
     check(!library.renamePatch(bank, 0, "B?C"), "rename collision");
     check(!library.createBlankPatch(bank, "B-C"), "create collision");
     check(library.getPatch(bank, 0)->name == "A" && a.existsAsFile()
@@ -870,6 +894,8 @@ void presets()
     check(library.savePatchObject(bank, copy, renamed), "explicit overwrite");
     check(library.deletePatch(bank, 0) && !renamed.exists(), "delete AA");
     check(b.deleteFile() && !library.deletePatch(bank, 0), "missing patch reported as deleted");
+    check(library.duplicateBank(bank, "Incomplete") == -1
+          && !temp.root.getChildFile("library/Incomplete").exists(), "no partial copy on missing file");
 }
 
 void topology()
@@ -2245,8 +2271,132 @@ void hexRegression()
     }
 }
 
+// Manual comparison on a single machine. Wall-clock timings are not CI gates.
+void benchmarkReverbs()
+{
+    juce::ScopedNoDenormals noDenormals;
+    constexpr int n = 128, blocks = 1500;
+    std::array<float, n> input {};
+    for (int i = 0; i < n; ++i)
+        input[i] = 0.08f * std::sin(0.049087385f * i) + 0.03f * std::sin(0.147262156f * i);
+
+    for (int mode = 0; mode <= lastReverbMode; ++mode)
+    {
+        RigState state;
+        state.reverbEnabled = true;
+        state.reverbMode = mode;
+        state.reverbDecay = 0.72f;
+        state.reverbMix = 0.65f;
+        state.reverbShimmer = 0.65f;
+        state.reverbMod = 0.58f;
+        StereoReverb fx;
+        fx.prepare(48000, n);
+        double energy = 0;
+        std::uint64_t fingerprint = 14695981039346656037ULL;
+        std::array<double, blocks> times {};
+        for (int b = -200; b < blocks; ++b)
+        {
+            auto left = input, right = input;
+            const auto start = juce::Time::getHighResolutionTicks();
+            fx.processStereo(left.data(), right.data(), n, state);
+            const auto end = juce::Time::getHighResolutionTicks();
+            if (b < 0) continue;
+            times[size_t(b)] = 1.e6 * juce::Time::highResolutionTicksToSeconds(end - start);
+            // Compare every byte of both channels outside the timed interval.
+            for (const auto* channel : { left.data(), right.data() })
+            {
+                const auto* bytes = reinterpret_cast<const unsigned char*>(channel);
+                for (size_t i = 0; i < n * sizeof(float); ++i)
+                    fingerprint = (fingerprint ^ bytes[i]) * 1099511628211ULL;
+            }
+            for (int i = 0; i < n; ++i)
+                energy += left[i] * left[i] + right[i] * right[i];
+        }
+        std::array<double, 101> resets {};
+        for (auto& time : resets)
+        {
+            const auto start = juce::Time::getHighResolutionTicks();
+            fx.reset();
+            const auto end = juce::Time::getHighResolutionTicks();
+            time = 1.e6 * juce::Time::highResolutionTicksToSeconds(end - start);
+            auto left = input, right = input;
+            fx.processStereo(left.data(), right.data(), n, state);
+        }
+        std::sort(times.begin(), times.end());
+        std::sort(resets.begin(), resets.end());
+        check(std::isfinite(energy) && energy > 0, "Reverb benchmark signal");
+        std::cout << getReverbModeName(mode) << " median_us=" << times[blocks / 2]
+                  << " p95_us=" << times[blocks * 95 / 100] << " reset_us=" << resets[resets.size() / 2]
+                  << " energy=" << juce::String(energy, 9)
+                  << " hash=" << std::hex << fingerprint << std::dec << std::endl;
+    }
+}
+
+template<size_t N>
+void checkReverbMatrix()
+{
+    // Each column must retain the sign and gain of the original Walsh matrix.
+    const float gain = N == 8 ? 0.353553391f : 0.25f;
+    for (size_t column = 0; column < N; ++column)
+    {
+        std::array<float, N> v {};
+        v[column] = 1.0f;
+        reverbMix::hadamard(v);
+        for (size_t row = 0; row < N; ++row)
+        {
+            float expected = gain;
+            for (auto bits = column & row; bits != 0; bits &= bits - 1)
+                expected = -expected;
+            check(v[row] == expected, "Reverb matrix polarity or normalization");
+        }
+    }
+}
+
+void reverbResetAfterSwitch()
+{
+    juce::ScopedNoDenormals noDenormals;
+    RigState state;
+    state.reverbEnabled = true;
+    state.reverbMix = 1.0f;
+    state.reverbShimmer = 0.85f;
+    state.reverbDecay = 0.9f;
+    StereoReverb fx;
+    std::array<float, 127> left {}, right {};
+    for (int rate : { 44100, 48000, 96000 })
+    {
+        fx.prepare(rate, int(left.size()));
+        const auto pass = [&](bool excite)
+        {
+            for (int mode = 0; mode <= lastReverbMode; ++mode)
+            {
+                state.reverbMode = mode;
+                for (int pos = 0; pos < rate / 3; pos += int(left.size()))
+                {
+                    left.fill(0);
+                    right.fill(0);
+                    if (excite && pos % (127 * 13) == 0)
+                    {
+                        left[0] = 0.3f;
+                        right[0] = -0.15f;
+                    }
+                    fx.processStereo(left.data(), right.data(), int(left.size()), state);
+                    if (!excite)
+                        for (size_t i = 0; i < left.size(); ++i)
+                            check(left[i] == 0 && right[i] == 0, "stale reverb tail after switching and clearing");
+                }
+            }
+        };
+        pass(true);
+        fx.reset();
+        pass(false);
+    }
+}
+
 void reverb()
 {
+    checkReverbMatrix<8>();
+    checkReverbMatrix<16>();
+    reverbResetAfterSwitch();
     hexRegression();
     reverbTailLevels();
     shimmerVoices();
@@ -2931,6 +3081,18 @@ int main(int argc, char** argv)
         if (argc==2 && juce::String(argv[1])=="text-focus")
         {
             juce::ScopedJuceInitialiser_GUI gui;
+            worship::BlockSearchEditor filter;
+            filter.setText("Auto Swell", false);
+            filter.moveCaretToEnd();
+            check(filter.keyPressed(juce::KeyPress('A', juce::ModifierKeys::commandModifier, 1))
+                  && filter.getHighlightedText() == "Auto Swell", "Select all in block search");
+            check(filter.keyPressed(juce::KeyPress(juce::KeyPress::backspaceKey))
+                  && filter.isEmpty(), "Search clears the complete selection");
+            filter.insertTextAtCaret("zzzinexistente");
+            for (int key : { juce::KeyPress::upKey, juce::KeyPress::downKey,
+                             juce::KeyPress::returnKey, juce::KeyPress::escapeKey })
+                check(!filter.keyPressed(juce::KeyPress(key)), "Picker handles navigation and confirmation");
+            check(filter.getText() == "zzzinexistente", "Navigation leaves filter untouched");
             for(const auto* id:{"val","name","filter","presetName","scName","value"})
             {
                 juce::AlertWindow dialog("Edit","",juce::MessageBoxIconType::NoIcon);
@@ -3117,7 +3279,8 @@ int main(int argc, char** argv)
             return 0;
         }
         const juce::String test = argc == 2 ? argv[1] : "";
-        if (test == "presets") presets();
+        if (test == "perf-reverb") benchmarkReverbs();
+        else if (test == "presets") presets();
         else if (test == "pog") pog();
         else if (test == "cab") cab();
         else if (test == "codex") codex();

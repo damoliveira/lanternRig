@@ -400,6 +400,7 @@ private:
     bool  clearedOnHardBypass   { false };
     bool  secondarySlot         { false };
     bool  currentlyActive       { false };
+    bool fieldDirty = false, springDirty = false, supernovaDirty = false;
 
     // Clean-DI Dynamic Ducking Envelope Follower
     float duckEnv         { 0.0f };

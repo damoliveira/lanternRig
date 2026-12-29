@@ -1,4 +1,5 @@
 #include "DSP/StereoReverb.h"
+#include "DSP/Hadamard.h"
 #include <algorithm>
 #include <cmath>
 
@@ -7,67 +8,6 @@ namespace worship
 
 namespace
 {
-constexpr float kHadamardScale   = 0.35355339059f; // 1 / sqrt(8)
-constexpr float kHadamard16Scale = 0.25f;          // 1 / sqrt(16)
-
-// In-place orthonormal 8x8 Walsh-Hadamard mixing transform (zero allocations, maximally diffuse!)
-inline void hadamard8(float v[8]) noexcept
-{
-    for (int i = 0; i < 8; i += 2)
-    {
-        const float a = v[i], b = v[i + 1];
-        v[i] = a + b;
-        v[i + 1] = a - b;
-    }
-    for (int i = 0; i < 8; i += 4)
-    {
-        for (int j = 0; j < 2; ++j)
-        {
-            const float a = v[i + j], b = v[i + j + 2];
-            v[i + j] = a + b;
-            v[i + j + 2] = a - b;
-        }
-    }
-    for (int j = 0; j < 4; ++j)
-    {
-        const float a = v[j], b = v[j + 4];
-        v[j] = (a + b) * kHadamardScale;
-        v[j + 4] = (a - b) * kHadamardScale;
-    }
-}
-
-// In-place orthonormal 16x16 Walsh-Hadamard mixing transform (exclusively for SUPERNOVA 16-ch FDN!)
-inline void hadamard16(float v[16]) noexcept
-{
-    for (int i = 0; i < 16; i += 2)
-    {
-        const float a = v[i], b = v[i + 1];
-        v[i] = a + b; v[i + 1] = a - b;
-    }
-    for (int i = 0; i < 16; i += 4)
-    {
-        for (int j = 0; j < 2; ++j)
-        {
-            const float a = v[i + j], b = v[i + j + 2];
-            v[i + j] = a + b; v[i + j + 2] = a - b;
-        }
-    }
-    for (int i = 0; i < 16; i += 8)
-    {
-        for (int j = 0; j < 4; ++j)
-        {
-            const float a = v[i + j], b = v[i + j + 4];
-            v[i + j] = a + b; v[i + j + 4] = a - b;
-        }
-    }
-    for (int j = 0; j < 8; ++j)
-    {
-        const float a = v[j], b = v[j + 8];
-        v[j]     = (a + b) * kHadamard16Scale;
-        v[j + 8] = (a - b) * kHadamard16Scale;
-    }
-}
-
 // Hermite 4-point circular ring read (used by SUPERNOVA MicroPitch, Tri-Harmonic Shimmer & Micro-Grains)
 inline float readRingHermite(const float* buf, int mask, int writePos, float delaySamples) noexcept
 {
@@ -386,6 +326,7 @@ void StereoReverb::prepare(double sampleRate, int maxBlockSize)
     hexBlend.setCurrentAndTargetValue(0.f);
     activeModeInt = -1;
     clearedOnHardBypass = false;
+    fieldDirty = springDirty = supernovaDirty = true;
     configureModeGeometry(ReverbMode::Hall, false);
     reset();
 }
@@ -397,59 +338,60 @@ void StereoReverb::reset() noexcept
     std::fill(preDelayL.begin(), preDelayL.end(), 0.0f);
     std::fill(preDelayR.begin(), preDelayR.end(), 0.0f);
     preDelayWrite = 0;
-    for (auto& line : cloudLeft) line.clear();
-    for (auto& line : cloudRight) line.clear();
+    // Several engines may have run during a crossfade. Clear the union
+    // since the last reset, including an outgoing engine even if now idle.
+    if (fieldDirty)
+    {
+        for (auto& line : cloudLeft) line.clear();
+        for (auto& line : cloudRight) line.clear();
+        for (auto& line : cloudReturn) line.clear();
+        for (auto& d : diffL) d.clear();
+        for (auto& d : diffR) d.clear();
+        for (auto& line : fdn) line.clear();
+    }
+    if (springDirty)
+    {
+        springInHpfL.reset();
+        springInHpfR.reset();
+        for (auto& s : springDispA) s.clear();
+        for (auto& s : springDispB) s.clear();
+        springLineA.clear();
+        springLineB.clear();
+    }
 
-    for (auto& d : diffL) d.clear();
-    for (auto& d : diffR) d.clear();
-    for (auto& line : fdn) line.clear();
-
-    springInHpfL.reset();
-    springInHpfR.reset();
-    for (auto& s : springDispA) s.clear();
-    for (auto& s : springDispB) s.clear();
-    springLineA.clear();
-    springLineB.clear();
-
-    std::fill(shimmerFeedBuf.begin(), shimmerFeedBuf.end(), 0.0f);
-    std::fill(shimmerVoiceB.begin(), shimmerVoiceB.end(), 0.f);
-    shimmerCursor = 0;
-    for (auto& line : shimmerReturn) line.clear();
-    for (auto& line : shimmerField) line.clear();
-    for (auto& line : cloudReturn) line.clear();
-    std::fill(shimmerOutBuf.begin(), shimmerOutBuf.end(), 0.0f);
-    shimmerStretch.reset();
-    shimmerStretchB.reset();
-    shimmerInputLpf.reset();
-    shimmerHpf.reset();
-    shimmerLpf.reset();
+    // Shimmer clears both pitch engines, filters and returns on activation.
+    // Its entire input quantum is overwritten before either FFT reads it.
     wetOutHpfL.reset();
     wetOutHpfR.reset();
 
-    // Clear SUPERNOVA buffers & filter states cleanly
-    snExciterHpL.reset(); snExciterHpR.reset();
-    snExciterLpL.reset(); snExciterLpR.reset();
-    std::fill(snHaloBufL.begin(), snHaloBufL.end(), 0.0f);
-    std::fill(snHaloBufR.begin(), snHaloBufR.end(), 0.0f);
-    snHaloWrite = 0;
-    for (auto& d : snDiffL) d.clear();
-    for (auto& d : snDiffR) d.clear();
-    for (auto& l : snFdn)   l.clear();
-    std::fill(snShimBuf.begin(), snShimBuf.end(), 0.0f);
-    snShimWrite = 0;
-    snShimPreHpf.reset(); snShimPreLpf.reset();
-    snOctUpHpfL.reset();  snOctUpHpfR.reset();
-    snOctUpLpfL.reset();  snOctUpLpfR.reset();
-    snFifthLpf.reset();
-    snSubHpf.reset();     snSubLpf.reset();
-    std::fill(snGrainBufL.begin(), snGrainBufL.end(), 0.0f);
-    std::fill(snGrainBufR.begin(), snGrainBufR.end(), 0.0f);
-    snGrainWrite = 0;
-    snGrainHpfL.reset();  snGrainHpfR.reset();
-    snAirShelfL.reset();  snAirShelfR.reset();
-    snTankOutL = snTankOutR = 0.0f;
-    snGrainRetL = snGrainRetR = 0.0f;
-    snShimRetL = snShimRetR = 0.0f;
+    if (supernovaDirty)
+    {
+        // Clear SUPERNOVA buffers & filter states cleanly
+        snExciterHpL.reset(); snExciterHpR.reset();
+        snExciterLpL.reset(); snExciterLpR.reset();
+        std::fill(snHaloBufL.begin(), snHaloBufL.end(), 0.0f);
+        std::fill(snHaloBufR.begin(), snHaloBufR.end(), 0.0f);
+        snHaloWrite = 0;
+        for (auto& d : snDiffL) d.clear();
+        for (auto& d : snDiffR) d.clear();
+        for (auto& l : snFdn)   l.clear();
+        std::fill(snShimBuf.begin(), snShimBuf.end(), 0.0f);
+        snShimWrite = 0;
+        snShimPreHpf.reset(); snShimPreLpf.reset();
+        snOctUpHpfL.reset();  snOctUpHpfR.reset();
+        snOctUpLpfL.reset();  snOctUpLpfR.reset();
+        snFifthLpf.reset();
+        snSubHpf.reset();     snSubLpf.reset();
+        std::fill(snGrainBufL.begin(), snGrainBufL.end(), 0.0f);
+        std::fill(snGrainBufR.begin(), snGrainBufR.end(), 0.0f);
+        snGrainWrite = 0;
+        snGrainHpfL.reset();  snGrainHpfR.reset();
+        snAirShelfL.reset();  snAirShelfR.reset();
+        snTankOutL = snTankOutR = 0.0f;
+        snGrainRetL = snGrainRetR = 0.0f;
+        snShimRetL = snShimRetR = 0.0f;
+    }
+    fieldDirty = springDirty = supernovaDirty = false;
 
     shimmerWasActive   = false;
     tailEnergy         = 0.0f;
@@ -765,6 +707,9 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
     const bool needFdn = (!isHex && mode != ReverbMode::Spring && mode != ReverbMode::Supernova && mode != ReverbMode::Codex)
                       || (springBlendSmooth.getCurrentValue() < 0.999f && supernovaBlendSmooth.getCurrentValue() < 0.999f
                           && codexBlend.getCurrentValue() < 0.999f && hexBlend.getCurrentValue()<.999f);
+    fieldDirty |= needFdn;
+    springDirty |= needSpring;
+    supernovaDirty |= needSupernova;
     if (needCodex)
     {
         const auto c = (secondarySlot ? state.codex2 : state.codex).read();
@@ -794,8 +739,8 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             shimmerWasActive = true;
     }
 
-    float fdnRead[kNumFdnLines];
-    float snFdnRead[kNumSupernovaFdn];
+    std::array<float, kNumFdnLines> fdnRead;
+    std::array<float, kNumSupernovaFdn> snFdnRead;
     const float snOctInc   = 1.0f       / std::max(64.0f, snOctWinSmp);
     const float snFifthInc = 0.498307f  / std::max(64.0f, snFifthWinSmp);
     const float snSubInc   = 0.500000f  / std::max(64.0f, snSubWinSmp);
@@ -1041,7 +986,7 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             fdnWetL = returnL;
             fdnWetR = returnR;
 
-            hadamard8(fdnRead);
+            reverbMix::hadamard(fdnRead);
 
             const float inScale = 0.36f;
             for (int k = 0; k < kNumFdnLines; ++k)
@@ -1224,7 +1169,7 @@ void StereoReverb::processStereo(float* left, float* right, int numSamples, RigS
             snTankOutR = (snFdnRead[1] - snFdnRead[3] + snFdnRead[5] + snFdnRead[7]
                         - snFdnRead[9] + snFdnRead[11] - snFdnRead[13] + snFdnRead[15]) * 0.30f;
 
-            hadamard16(snFdnRead);
+            reverbMix::hadamard(snFdnRead);
 
             const float snInScale = 0.28f;
             for (int k = 0; k < kNumSupernovaFdn; ++k)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Audio/RigState.h"
+#include "DSP/Hadamard.h"
 #include <JuceHeader.h>
 #include <array>
 #include <cmath>
@@ -19,12 +20,12 @@ class CodexTank
     struct Delay
     {
         std::vector<float> samples;
-        unsigned mask = 0, length = 0;
+        unsigned mask = 0;
 
         void prepare(float n)
         {
-            length = static_cast<unsigned>(std::max(4, juce::roundToInt(n)));
-            const auto capacity = juce::nextPowerOfTwo(static_cast<int>(length + 8));
+            const int length = std::max(4, juce::roundToInt(n));
+            const auto capacity = juce::nextPowerOfTwo(length + 8);
             samples.assign(static_cast<size_t>(capacity), 0.0f);
             mask = static_cast<unsigned>(capacity - 1);
         }
@@ -37,10 +38,26 @@ class CodexTank
         // Four-point Lagrange delay. Integral reads are exact during hold.
         float tap(unsigned cursor, unsigned age, float delay) const noexcept
         {
-            const auto i = static_cast<unsigned>(delay);
-            const float t = delay - static_cast<float>(i);
-            const float a = at(cursor, age, i - 1), b = at(cursor, age, i);
-            const float c = at(cursor, age, i + 1), d = at(cursor, age, i + 2);
+            const int integral = static_cast<int>(delay);
+            const float t = delay - static_cast<float>(integral);
+            const auto i = static_cast<unsigned>(integral);
+            const unsigned pos = cursor - i;
+            float a, b, c, d;
+            if (age >= i + 2)
+            {
+                a = samples[(pos + 1) & mask];
+                b = samples[pos & mask];
+                c = samples[(pos - 1) & mask];
+                d = samples[(pos - 2) & mask];
+            }
+            else
+            {
+                // The read window may straddle the last logical clear.
+                a = at(cursor, age, i - 1);
+                b = at(cursor, age, i);
+                c = at(cursor, age, i + 1);
+                d = 0.0f;
+            }
             const float slope = (c - a) * 0.5f;
             const float curve = (a + c) * 0.5f - b;
             const float cubic = (d - a + 3.0f * (b - c)) / 6.0f;
@@ -49,22 +66,6 @@ class CodexTank
 
         void put(unsigned cursor, float x) noexcept { samples[cursor & mask] = x; }
     };
-
-    template<size_t N>
-    static void scatter(std::array<float, N>& v) noexcept
-    {
-        static_assert(N == 8 || N == 16);
-        for (size_t step = 1; step < N; step *= 2)
-            for (size_t i = 0; i < N; i += 2 * step)
-                for (size_t j = i; j < i + step; ++j)
-                {
-                    const float a = v[j], b = v[j + step];
-                    v[j] = a + b;
-                    v[j + step] = a - b;
-                }
-        for (auto& x : v)
-            x *= N == 8 ? 0.353553391f : 0.25f;
-    }
 
     struct Line
     {
@@ -100,7 +101,14 @@ class CodexTank
         float hp = 0, lp1 = 0, lp2 = 0;
     };
 
-    std::array<std::array<Delay, 8>, 7> diffusion;
+    // The 56 unmodulated lines only need their exact length. Read the
+    // oldest sample and replace it at the same address in one allocation.
+    struct FixedDelay
+    {
+        unsigned first = 0, end = 0, pos = 0;
+    };
+    std::array<std::array<FixedDelay, 8>, 7> diffusion;
+    std::vector<float> diffusionData;
     std::array<Line, 16> lines;
     std::array<Choir, 2> choir;
     Smooth bloom, width, cut, fifth, sub, drift, air, inputGain, trebleLoss;
@@ -120,11 +128,13 @@ class CodexTank
         for (size_t j = 0; j < f.size(); ++j)
         {
             auto& d = row[j];
-            const float delayed = d.at(cursor, age, d.length);
-            d.put(cursor, f[j]);
+            const unsigned pos = d.pos;
+            const float delayed = age >= d.end - d.first ? diffusionData[pos] : 0.0f;
+            diffusionData[pos] = f[j];
+            d.pos = pos + 1 == d.end ? d.first : pos + 1;
             f[j] = ((j + 3 * stage) & 2) != 0 ? -delayed : delayed;
         }
-        scatter(f);
+        reverbMix::hadamard(f);
     }
 
     float harmonise(Choir& ch, float x, float octave, float interval, float lower) noexcept
@@ -165,9 +175,15 @@ public:
             { 54.31f, 28.93f, 70.39f, 43.79f, 16.61f, 62.27f, 35.17f, 79.19f },
             { 93.37f, 53.83f, 122.11f, 29.71f, 82.61f, 109.57f, 67.43f, 41.03f }
         };
+        unsigned total = 0;
         for (size_t i = 0; i < diffusion.size(); ++i)
             for (size_t j = 0; j < 8; ++j)
-                diffusion[i][j].prepare(ms[i][j] * 0.001f * rate);
+            {
+                const auto length = static_cast<unsigned>(std::max(4, juce::roundToInt(ms[i][j] * 0.001f * rate)));
+                diffusion[i][j] = { total, total + length, total };
+                total += length;
+            }
+        diffusionData.resize(total);
 
         constexpr float times[] = { 47.71f, 89.41f, 67.73f, 121.39f, 59.81f, 139.03f, 79.97f, 106.57f,
                                     96.17f, 52.37f, 128.83f, 73.19f, 149.87f, 85.09f, 113.51f, 63.07f };
@@ -202,6 +218,8 @@ public:
     void reset() noexcept
     {
         cursor = age = 0;
+        for (auto& row : diffusion)
+            for (auto& d : row) d.pos = d.first;
         starting = true;
         inputLowL = inputLowR = outputL = outputR = 0.0f;
         for (size_t i = 0; i < lines.size(); ++i)
@@ -285,7 +303,7 @@ public:
             mid += (i & 2) ? -wet : wet;
             side += (i & 4) ? -wet : wet;
         }
-        scatter(feedback);
+        reverbMix::hadamard(feedback);
         for (size_t i = 0; i < lines.size(); ++i)
         {
             const size_t j = i & 7;

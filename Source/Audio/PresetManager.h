@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include <array>
+#include <functional>
 #include <vector>
 #include "Audio/AssignManager.h"
 #include "Audio/RigState.h"
@@ -551,6 +552,8 @@ public:
 
 private:
     void migrateLegacyPresetsIfNeeded();
+    int writeNewBank(const juce::String& name, bool numberCopies,
+                     const std::function<bool(const juce::File&)>& writeFiles);
     static std::vector<PresetData> buildFactoryPresets();
     static juce::String sanitizeFileName(const juce::String& name);
 

@@ -38,7 +38,7 @@ public:
         titleLabel.setColour(juce::Label::textColourId, PixelPalette::textPrimary);
         addAndMakeVisible(titleLabel);
 
-        subLabel.setText("Vincule MIDI CC, pedal de expressão ou um efeito interno ao parâmetro.",
+        subLabel.setText(juce::String::fromUTF8("Vincule MIDI CC, pedal de expressão ou um efeito interno ao parâmetro."),
                          juce::dontSendNotification);
         subLabel.setFont(juce::FontOptions(13.5f, juce::Font::bold));
         subLabel.setColour(juce::Label::textColourId, PixelPalette::textSecondary);
@@ -342,7 +342,7 @@ private:
             };
             addAndMakeVisible(modeBox);
 
-            curveBox.addItemList({"Linear","Exponencial","Logarítmica"},1);
+            curveBox.addItemList({"Linear","Exponencial",juce::String::fromUTF8("Logarítmica")},1);
             curveBox.setSelectedId(int(slot.curve)+1,juce::dontSendNotification);
             curveBox.onChange=[this]
             {
@@ -609,7 +609,7 @@ private:
                     if(cancel) return;
                     learning=i;
                     rows[size_t(i)]->learn.setButtonText("CANCELAR");
-                    footerHintLabel.setText("Mova o pedal ou pressione um botão MIDI CC.",juce::dontSendNotification);
+                    footerHintLabel.setText(juce::String::fromUTF8("Mova o pedal ou pressione um botão MIDI CC."),juce::dontSendNotification);
                     assignMgr.beginLearn();
                     startTimerHz(30);
                 };
