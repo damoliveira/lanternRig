@@ -812,7 +812,11 @@ bool CorpsThemeManager::syncExecutableIcon(const CorpsVisualConfig& cfg)
                 if ([DateTimeOffset]::new([IO.File]::GetLastWriteTimeUtc($dst)).ToUnixTimeMilliseconds() -ne $stamp) { return };
                 $backup=$src+'.bak';
                 [IO.File]::Replace($src,$dst,$backup);
-                [IO.File]::Delete($backup)
+                [IO.File]::Delete($backup);
+                $decl='[System.Runtime.InteropServices.DllImport(@shell32.dll@,CharSet=System.Runtime.InteropServices.CharSet.Unicode,ExactSpelling=true)] public static extern void SHChangeNotify(int e,uint f,string p,System.IntPtr q);';
+                Add-Type -Namespace LanternRig -Name Shell -MemberDefinition ($decl.Replace('@',[string][char]34));
+                [LanternRig.Shell]::SHChangeNotify(0x08000000,0x1000,$null,[IntPtr]::Zero);
+                [LanternRig.Shell]::SHChangeNotify(0x2000,0x1005,$dst,[IntPtr]::Zero)
             } finally { if ([IO.File]::Exists($src)) { [IO.File]::Delete($src) } })ps";
     std::wstring cmd = (shell.getFullPathName().quoted() + " -NoProfile -NonInteractive -Command \"" + script + "\"").toWideCharPointer();
     STARTUPINFOW start {};
