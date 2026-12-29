@@ -3702,39 +3702,107 @@ private:
                 const int m = (kind == ChainNodeType::Bb)
                     ? eff.od1Model.load(std::memory_order_relaxed)
                     : eff.od2Model.load(std::memory_order_relaxed);
-                if (m>=int(OdModel::Klon))
+                switch (static_cast<OdModel>(std::clamp(m, 0, lastOdModel)))
                 {
-                    v.pngFile="pedal_art_obsidian.png";
-                    v.brandTitle=odName(m).toUpperCase();
-                    v.subTitle="OD";
-                    v.inkColour=juce::Colour(0xFFF0F6FA);
-                    v.ledColour=PixelPalette::emeraldMint;
-                }
-                else if (m == 1) // BB Preamp -> Brushed Champagne Gold Solar Preamp Art
-                {
-                    v.pngFile      = "pedal_art_bb.png";
-                    v.brandTitle   = "BB PREAMP";
-                    v.subTitle     = "BOUTIQUE DRIVE";
-                    v.inkColour    = juce::Colour(0xFF1E1308);
-                    v.ledColour    = juce::Colour(0xFFF59E0B);
-                    v.lightSurface = true;
-                }
-                else if (m == 2) // NAM Drive -> Titanium Eclipse Shield Art
-                {
-                    v.pngFile      = "pedal_art_obsidian.png";
-                    v.brandTitle   = "NAM DRIVE";
-                    v.subTitle     = "NEURAL CAPTURE";
-                    v.inkColour    = juce::Colour(0xFFF0F6FA);
-                    v.ledColour    = juce::Colour(0xFF34D399);
-                }
-                else // TS8 Overdrive -> Emerald Art-Deco Willpower Lantern Art
-                {
-                    v.pngFile      = "pedal_art_ts8.png";
-                    v.brandTitle   = "TS8 OVERDRIVE";
-                    v.subTitle     = "TUBE SCREAMER";
-                    v.inkColour    = juce::Colour(0xFFF7F0DA);
-                    v.ledColour    = juce::Colour(0xFF22C55E);
-                    v.lightSurface = false;
+                    case OdModel::Klon:
+                        v.pngFile      = "pedal_art_klon.png";
+                        v.brandTitle   = "KLON CENTAUR";
+                        v.subTitle     = "GOLDEN OVERDRIVE";
+                        v.inkColour    = juce::Colour(0xFF28120B);
+                        v.ledColour    = juce::Colour(0xFFF59E0B);
+                        v.lightSurface = true;
+                        break;
+
+                    case OdModel::Timmy:
+                        v.pngFile      = "pedal_art_timmy.png";
+                        v.brandTitle   = "TIMMY";
+                        v.subTitle     = "TRANSPARENT DRIVE";
+                        v.inkColour    = juce::Colour(0xFFEDF6FF);
+                        v.ledColour    = juce::Colour(0xFF38BDF8);
+                        v.lightSurface = false;
+                        break;
+
+                    case OdModel::MorningGlory:
+                        v.pngFile      = "pedal_art_morning_glory.png";
+                        v.brandTitle   = "MORNING GLORY";
+                        v.subTitle     = "BLUESBREAKER DRIVE";
+                        v.inkColour    = juce::Colour(0xFF2B1A0D);
+                        v.ledColour    = juce::Colour(0xFFF59E0B);
+                        v.lightSurface = true;
+                        break;
+
+                    case OdModel::Ocd:
+                        v.pngFile      = "pedal_art_ocd.png";
+                        v.brandTitle   = "OCD";
+                        v.subTitle     = "MOSFET OVERDRIVE";
+                        v.inkColour    = juce::Colour(0xFF14181F);
+                        v.ledColour    = juce::Colour(0xFF3B82F6);
+                        v.lightSurface = true;
+                        break;
+
+                    case OdModel::Rat:
+                        v.pngFile      = "pedal_art_rat.png";
+                        v.brandTitle   = "RAT";
+                        v.subTitle     = "CLASSIC DISTORTION";
+                        v.inkColour    = juce::Colour(0xFFF2F0EA);
+                        v.ledColour    = juce::Colour(0xFFEF4444);
+                        v.lightSurface = false;
+                        break;
+
+                    case OdModel::Muff:
+                        v.pngFile      = "pedal_art_muff.png";
+                        v.brandTitle   = "BIG MUFF";
+                        v.subTitle     = "FUZZ SUSTAINER";
+                        v.inkColour    = juce::Colour(0xFF16161A);
+                        v.ledColour    = juce::Colour(0xFFDC2626);
+                        v.lightSurface = true;
+                        break;
+
+                    case OdModel::FuzzFace:
+                        v.pngFile      = "pedal_art_fuzzface.png";
+                        v.brandTitle   = "FUZZ FACE";
+                        v.subTitle     = "VINTAGE GERMANIUM";
+                        v.inkColour    = juce::Colour(0xFF0E1D28);
+                        v.ledColour    = juce::Colour(0xFFFB7185);
+                        v.lightSurface = true;
+                        break;
+
+                    case OdModel::EpBoost:
+                        v.pngFile      = "pedal_art_epboost.png";
+                        v.brandTitle   = "EP BOOSTER";
+                        v.subTitle     = "TAPE PREAMP BOOST";
+                        v.inkColour    = juce::Colour(0xFFF8E8C8);
+                        v.ledColour    = juce::Colour(0xFFF59E0B);
+                        v.lightSurface = false;
+                        break;
+
+                    case OdModel::Bb:
+                        v.pngFile      = "pedal_art_bb.png";
+                        v.brandTitle   = "BB PREAMP";
+                        v.subTitle     = "BOUTIQUE DRIVE";
+                        v.inkColour    = juce::Colour(0xFF1E1308);
+                        v.ledColour    = juce::Colour(0xFFF59E0B);
+                        v.lightSurface = true;
+                        break;
+
+                    case OdModel::Nam:
+                        v.pngFile      = "pedal_art_obsidian.png";
+                        v.brandTitle   = "NAM DRIVE";
+                        v.subTitle     = "NEURAL CAPTURE";
+                        v.inkColour    = juce::Colour(0xFFF0F6FA);
+                        v.ledColour    = juce::Colour(0xFF34D399);
+                        v.lightSurface = false;
+                        break;
+
+                    case OdModel::Ts8:
+                    default:
+                        v.pngFile      = "pedal_art_ts8.png";
+                        v.brandTitle   = "TS8 OVERDRIVE";
+                        v.subTitle     = "TUBE SCREAMER";
+                        v.inkColour    = juce::Colour(0xFFF7F0DA);
+                        v.ledColour    = juce::Colour(0xFF22C55E);
+                        v.lightSurface = false;
+                        break;
                 }
                 break;
             }
@@ -3779,11 +3847,29 @@ private:
             case ChainNodeType::Reverb2:
             {
                 const int rm = std::clamp((selectedNode == ChainNodeType::Reverb2 ? eff.reverb2Mode : eff.reverbMode).load(std::memory_order_relaxed), 0, lastReverbMode);
-                v.pngFile    = "pedal_art_reverb.png";
                 v.brandTitle = (selectedNode == ChainNodeType::Reverb2) ? "WORSHIP REVERB 2" : "WORSHIP REVERB";
                 v.subTitle   = juce::String(getReverbModeName(rm)).toUpperCase();
-                v.inkColour  = juce::Colour(0xFFF5F0FF);
-                v.ledColour  = juce::Colour(0xFFC084FC);
+                if (rm == static_cast<int>(ReverbMode::Supernova))
+                {
+                    v.pngFile      = "pedal_art_rev_supernova.png";
+                    v.inkColour    = juce::Colour(0xFFF6EEFF);
+                    v.ledColour    = juce::Colour(0xFFE879F9);
+                    v.lightSurface = false;
+                }
+                else if (rm == static_cast<int>(ReverbMode::Cloud))
+                {
+                    v.pngFile      = "pedal_art_rev_cloud.png";
+                    v.inkColour    = juce::Colour(0xFFF4F9FF);
+                    v.ledColour    = juce::Colour(0xFF7DD3FC);
+                    v.lightSurface = false;
+                }
+                else
+                {
+                    v.pngFile      = "pedal_art_reverb.png";
+                    v.inkColour    = juce::Colour(0xFFF5F0FF);
+                    v.ledColour    = juce::Colour(0xFFC084FC);
+                    v.lightSurface = false;
+                }
                 break;
             }
 
