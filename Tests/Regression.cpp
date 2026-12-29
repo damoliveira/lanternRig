@@ -1286,6 +1286,35 @@ void transitions()
         check(midi.isGt100("BOSS GT-100") && midi.isGt100("2- GT 100 MIDI")
               && !midi.isGt100("GT-1000") && !midi.isGt100("ASIO4ALL v2"),"GT-100 driver matching");
         midi.setChannelFilter(2);
+        {
+            MidiControllerManager learn;
+            learn.setChannelFilter(2);
+            learn.setMapping(75, MidiTarget::DelayMix);
+            const auto before = live.delayMix.load();
+            check(learn.startKnobCapture() && !learn.startKnobCapture(), "one knob capture at a time");
+            for (auto cc : {0,32})
+                learn.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(2,cc,0),live,nullptr);
+            learn.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(1,75,127),live,nullptr);
+            check(learn.previewKnobCc()==-1, "ignore bank select and other channels");
+            for (auto value : {0,127})
+                learn.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(2,75,value),live,nullptr);
+            check(learn.previewKnobCc()==75 && live.delayMix.load()==before, "silent CC preview");
+            learn.cancelKnobCapture();
+            check(learn.getCcForTarget(MidiTarget::DelayMix)==75, "cancel keeps mapping");
+            learn.setMapping(75,MidiTarget::ReverbMix);
+            learn.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(2,75,127),live,nullptr);
+            check(live.reverbMix.load()==1.f && learn.getCcForTarget(MidiTarget::DelayMix)<0, "reassign continuous CC");
+            learn.clearTargetMapping(MidiTarget::ReverbMix);
+            check(learn.getCcForTarget(MidiTarget::ReverbMix)<0, "unlink knob");
+            RigState swapped;
+            swapped.od1Model = int(OdModel::Ts8);
+            swapped.od2Model = int(OdModel::Bb);
+            learn.setMapping(75, MidiTarget::BbGain);
+            learn.setMapping(76, MidiTarget::Ts8Drive);
+            learn.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(2,75,127),swapped,nullptr);
+            learn.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(2,76,0),swapped,nullptr);
+            check(swapped.od1Ts8Drive==1.f && swapped.od2BbGain==0.f, "MIDI gain follows swapped drive models");
+        }
         midi.processIncomingMidiMessage(juce::MidiMessage::controllerEvent(1,80,127),live,nullptr);
         check(midi.monitorCc.load()==((1<<16)|(80<<8)|127),"monitor before MIDI filter");
         midi.setPcScenes(true);

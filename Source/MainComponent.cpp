@@ -3747,6 +3747,11 @@ bool MainComponent::keyPressed(const juce::KeyPress& key)
         }
     }
 
+    if (key == juce::KeyPress::escapeKey && audioEngine.getMidiController().previewKnobCc() == -1)
+    {
+        audioEngine.getMidiController().cancelKnobCapture();
+        return true;
+    }
     if (key == juce::KeyPress::escapeKey && audioEngine.getMidiController().isGlobalLearnMode())
     {
         toggleGlobalMidiLearn();

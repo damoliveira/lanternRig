@@ -198,6 +198,15 @@ public:
     bool isGlobalLearnMode() const noexcept { return globalLearnMode.load(std::memory_order_relaxed); }
 
     void armTargetForLearn(MidiTarget target) noexcept;
+    // Keep the existing mapping intact while the user previews the incoming CC.
+    bool startKnobCapture() noexcept
+    {
+        int idle = -2;
+        return !isRawCcCaptureArmed() && getArmedTarget() == MidiTarget::None
+            && !isGlobalLearnMode() && knobCapture.compare_exchange_strong(idle, -1);
+    }
+    int previewKnobCc() const noexcept { return knobCapture.load(); }
+    void cancelKnobCapture() noexcept { knobCapture.store(-2); }
     void armRawCcCapture() noexcept { rawCcLearnArmed.store(true, std::memory_order_release); }
     bool isRawCcCaptureArmed() const noexcept { return rawCcLearnArmed.load(std::memory_order_relaxed); }
     int  consumeCapturedRawCc() noexcept { return capturedRawCc.exchange(-1, std::memory_order_acq_rel); }
@@ -317,6 +326,7 @@ private:
     std::atomic<int>  armedTarget          { 0 };
     std::atomic<bool> rawCcLearnArmed      { false };
     std::atomic<int>  capturedRawCc        { -1 };
+    std::atomic<int> knobCapture { -2 }; // idle, waiting (-1), or captured CC
     std::atomic<int>  lastLearnedCc        { -1 };
     std::atomic<int>  lastLearnedTarget    { 0 };
 

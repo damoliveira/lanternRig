@@ -498,6 +498,17 @@ void MidiControllerManager::processIncomingMidiMessage(const juce::MidiMessage& 
     if(port && (port->learning.load() >= 0 || !globalCcCapture)
        && routePort(*port,message,state,assignManager)) return;
 
+    // Only preview CCs that reach the global map after device-specific routing.
+    if (message.isController() && knobCapture.load() != -2)
+    {
+        const int cc = message.getControllerNumber();
+        int waiting = -1;
+        if (cc != 0 && cc != 32)
+            knobCapture.compare_exchange_strong(waiting, cc);
+        if (knobCapture.load() == cc)
+            return;
+    }
+
     // 1. MIDI Program Change (PC 0..127) + optional preceding Bank Select (CC 0 / CC 32)
     if (message.isProgramChange())
     {
@@ -781,9 +792,11 @@ void MidiControllerManager::applyContinuousTarget(MidiTarget target, float norm0
         case MidiTarget::PogUp2:        state.pogOct2Up.store(n, std::memory_order_relaxed); break;
         case MidiTarget::PogAttack:     state.pogAttackMs.store(n * 800.0f, std::memory_order_relaxed); break;
         case MidiTarget::Ts8Drive:
-            (state.od2Model.load()>=int(OdModel::Klon) ? state.od2BbGain : state.ts8Drive).store(n,std::memory_order_relaxed);
+            (state.od2Model.load()==int(OdModel::Ts8) ? state.ts8Drive : state.od2BbGain).store(n,std::memory_order_relaxed);
             break;
-        case MidiTarget::BbGain:        state.bbGain.store(n, std::memory_order_relaxed); break;
+        case MidiTarget::BbGain:
+            (state.od1Model.load()==int(OdModel::Ts8) ? state.od1Ts8Drive : state.bbGain).store(n,std::memory_order_relaxed);
+            break;
         case MidiTarget::AmpGain:       state.ampGain.store(n, std::memory_order_relaxed); break;
         case MidiTarget::AmpBGain:      state.ampBGain.store(n, std::memory_order_relaxed); break;
         case MidiTarget::MergeBalance:  state.mergeBalance.store(n, std::memory_order_relaxed); break;

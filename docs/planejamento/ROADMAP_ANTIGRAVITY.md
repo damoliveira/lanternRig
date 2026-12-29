@@ -20,7 +20,7 @@ O Codex revisa os resultados, resolve conflitos, atualiza este índice, gera o P
 **Ordem aprovada para os próximos desenvolvimentos**
 
 1. Central NAM/IR, entregue para validação com guitarra.
-2. Assign e MIDI já têm curvas, captura dos limites, Learn CC por regra e destinos HEX. Próxima etapa é oferecer atribuição direta nos knobs compatíveis e indicadores de vínculo. Manter as macros independentes para uma revisão futura.
+2. MIDI Learn global nos knobs compatíveis com indicador de CC, confirmação e remoção. Validar em pedaleira física. Próxima etapa é abrir o Assign por parâmetro com limites, inversão e curvas por preset. Prever destinos independentes para os segundos slots e as instâncias extras. Manter as macros independentes para uma revisão futura.
 3. Setlist para apresentações.
 4. Oito novos drives implementados a pedido do usuário. Validar a resposta com guitarra.
 5. Novas modulações.

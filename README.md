@@ -49,6 +49,15 @@ O painel aprende CC, Program Change e notas. Configure CC 0 e 32 manualmente, po
 
 Por padrão, comandos sem vínculo seguem o mapa global. Marque **Somente perfil** para ignorá-los. Você pode reutilizar destinos do mapa global e exportar ou importar perfis do LanternRig. O aprendizado usa as mensagens transmitidas pela pedaleira e não lê os Assigns internos do fabricante.
 
+## MIDI Learn direto no knob
+
+1. Clique com o botão direito no knob e escolha **MIDI Learn (global)**. Para digitar um número, escolha **Editar valor**.
+2. Mova o pedal de expressão em até 15 segundos. **Esc** cancela a espera.
+3. Confira o CC e os vínculos que serão substituídos. **Vincular** salva o novo mapa global para todos os presets. **Cancelar** preserva o mapa anterior.
+4. O número do CC aparece no knob. Use **Desvincular CC** no mesmo menu para remover o vínculo.
+
+O recurso está disponível em parâmetros compatíveis de compressor, POG, Whammy, Wah, drives, amplificadores, modulação, delay e reverb. O segundo delay, a segunda modulação, o segundo reverb e as instâncias extras ainda não têm destinos individuais nesse mapa. Os perfis de controladora têm prioridade. Se um CC já aciona uma função no perfil, escolha outro CC livre. Para limites e curvas por preset, use **ASSIGN**.
+
 ## Pedal de expressão e curvas no ASSIGN
 
 1. Em **ASSIGN**, use **+ ADD** e escolha **EXP PEDAL** para aproveitar a calibração da controladora. Para aprender um CC direto, selecione o destino, clique em **LEARN CC**, mova o pedal e escolha **CONT**. Clique em **CANCELAR** para interromper. A captura usa Omni e respeita o filtro global. Se o perfil já redireciona o CC para outra ação, confira o vínculo em MIDI.

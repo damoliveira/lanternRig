@@ -2868,6 +2868,7 @@ private:
             auto& lvl = isOd1 ? slot.od1Ts8Level : slot.ts8Level;
             addKnob("DRIVE", 0.0, 100.0, drv.load() * 100.0, start.gain, "%", 0, acc,
                     [&drv](float v) { drv.store(v * 0.01f, std::memory_order_relaxed); });
+            if (&slot == &rigState) genericKnobs.back()->bindMidi(audioEngine, rigState, isOd1 ? MidiTarget::BbGain : MidiTarget::Ts8Drive, drv);
             addKnob("TONE", 0.0, 100.0, ton.load() * 100.0, start.tone, "%", 0, acc,
                     [&ton](float v) { ton.store(v * 0.01f, std::memory_order_relaxed); });
             addKnob("LEVEL", 0.0, 100.0, lvl.load() * 100.0, start.output, "%", 0, acc,
@@ -2881,6 +2882,7 @@ private:
             auto& trb = isOd1 ? slot.bbTrebleDb : slot.od2BbTrebleDb;
             addKnob("GAIN", 0.0, 100.0, gn.load() * 100.0, start.gain, "%", 0, acc,
                     [&gn](float v) { gn.store(v * 0.01f, std::memory_order_relaxed); });
+            if (&slot == &rigState) genericKnobs.back()->bindMidi(audioEngine, rigState, isOd1 ? MidiTarget::BbGain : MidiTarget::Ts8Drive, gn);
             addKnob("VOLUME", 0.0, 100.0, vol.load() * 100.0, start.output, "%", 0, acc,
                     [&vol](float v) { vol.store(v * 0.01f, std::memory_order_relaxed); });
             addKnob("BASS", -15.0, 15.0, bas.load(), start.bass, " dB", 1, acc,
@@ -3102,6 +3104,7 @@ private:
                            [this](int m) { rigState.compType.store(m, std::memory_order_relaxed); syncInspectorHeader(); });
                 addKnob("SUST / COMP", 0.0, 100.0, rigState.compSustain.load() * 100.0, 45.0, "%", 0, acc,
                         [this](float v) { rigState.compSustain.store(v * 0.01f, std::memory_order_relaxed); });
+                genericKnobs.back()->bindMidi(audioEngine, rigState, MidiTarget::CompSustain, rigState.compSustain);
                 addKnob("ATTACK", 0.1, 80.0, rigState.compAttackMs.load(), 15.0, " ms", 1, acc,
                         [this](float v) { rigState.compAttackMs.store(v, std::memory_order_relaxed); });
                 addKnob("RELEASE", 30.0, 800.0, rigState.compReleaseMs.load(), 140.0, " ms", 0, acc,
@@ -3119,23 +3122,30 @@ private:
             case ChainNodeType::Pog:
                 addKnob("DRY", 0.0, 100.0, rigState.pogDry.load() * 100.0, 100.0, "%", 0, acc,
                         [this](float v) { rigState.pogDry.store(v * 0.01f, std::memory_order_relaxed); });
+                genericKnobs.back()->bindMidi(audioEngine, rigState, MidiTarget::PogDry, rigState.pogDry);
                 addKnob("SUB -2", 0.0, 100.0, rigState.pogSub2Oct.load() * 100.0, 0.0, "%", 0, acc,
                         [this](float v) { rigState.pogSub2Oct.store(v * 0.01f, std::memory_order_relaxed); });
+                genericKnobs.back()->bindMidi(audioEngine, rigState, MidiTarget::PogSub2, rigState.pogSub2Oct);
                 addKnob("SUB -1", 0.0, 100.0, rigState.pogSubOct.load() * 100.0, 35.0, "%", 0, acc,
                         [this](float v) { rigState.pogSubOct.store(v * 0.01f, std::memory_order_relaxed); });
+                genericKnobs.back()->bindMidi(audioEngine, rigState, MidiTarget::PogSub, rigState.pogSubOct);
                 addKnob("OCT +1", 0.0, 100.0, rigState.pogOctUp.load() * 100.0, 55.0, "%", 0, acc,
                         [this](float v) { rigState.pogOctUp.store(v * 0.01f, std::memory_order_relaxed); });
+                genericKnobs.back()->bindMidi(audioEngine, rigState, MidiTarget::PogUp1, rigState.pogOctUp);
                 addKnob("+2 OCT", 0.0, 100.0, rigState.pogOct2Up.load() * 100.0, 25.0, "%", 0, acc,
                         [this](float v) { rigState.pogOct2Up.store(v * 0.01f, std::memory_order_relaxed); });
+                genericKnobs.back()->bindMidi(audioEngine, rigState, MidiTarget::PogUp2, rigState.pogOct2Up);
                 addKnob("TONE", 800.0, 14000.0, rigState.pogToneHz.load(), 4500.0, " Hz", 0, acc,
                         [this](float v) { rigState.pogToneHz.store(v, std::memory_order_relaxed); }, 1.0);
                 addKnob("DETUNE", 0.0, 15.0, rigState.pogDetune.load(), 0.0, " ct", 1, acc,
                         [this](float v) { rigState.pogDetune.store(v, std::memory_order_relaxed); }, 0.1);
+                genericKnobs.back()->bindMidi(audioEngine, rigState, MidiTarget::PogDetune, rigState.pogDetune, 1.0);
                 addOctaveVoicings();
                 addComboBox("MODE", { "SWELL WET", "SWELL ALL" }, rigState.pogSwellAll.load() ? 1 : 0,
                            [this](int i) { rigState.pogSwellAll.store(i != 0, std::memory_order_relaxed); });
                 addKnob("SWELL", 0.0, 800.0, rigState.pogAttackMs.load(), 0.0, " ms", 0, acc,
                         [this](float v) { rigState.pogAttackMs.store(v, std::memory_order_relaxed); }, 1.0);
+                genericKnobs.back()->bindMidi(audioEngine, rigState, MidiTarget::PogAttack, rigState.pogAttackMs, 1.0);
                 break;
 
             case ChainNodeType::Whammy:
@@ -3143,8 +3153,10 @@ private:
                            [this](int i) { rigState.whammyMode.store(i, std::memory_order_relaxed); });
                 addKnob("TREADLE", 0.0, 100.0, rigState.whammyPosition.load() * 100.0, 0.0, "%", 0, acc,
                         [this](float v) { rigState.whammyPosition.store(v * 0.01f, std::memory_order_relaxed); });
+                genericKnobs.back()->bindMidi(audioEngine, rigState, MidiTarget::WhammyTreadle, rigState.whammyPosition);
                 addKnob("MIX", 0.0, 100.0, rigState.whammyMix.load() * 100.0, 100.0, "%", 0, acc,
                         [this](float v) { rigState.whammyMix.store(v * 0.01f, std::memory_order_relaxed); });
+                genericKnobs.back()->bindMidi(audioEngine, rigState, MidiTarget::WhammyMix, rigState.whammyMix);
                 break;
 
             case ChainNodeType::Wah:
@@ -3152,6 +3164,7 @@ private:
                            [this](int i) { rigState.wahMode.store(i, std::memory_order_relaxed); });
                 addKnob("POSITION", 0.0, 100.0, rigState.wahPosition.load() * 100.0, 50.0, "%", 0, acc,
                         [this](float v) { rigState.wahPosition.store(v * 0.01f, std::memory_order_relaxed); });
+                genericKnobs.back()->bindMidi(audioEngine, rigState, MidiTarget::WahPosition, rigState.wahPosition);
                 addKnob("SENS", 0.0, 100.0, rigState.wahSensitivity.load() * 100.0, 55.0, "%", 0, acc,
                         [this](float v) { rigState.wahSensitivity.store(v * 0.01f, std::memory_order_relaxed); });
                 addKnob("RES / Q", 0.0, 100.0, rigState.wahResonance.load() * 100.0, 55.0, "%", 0, acc,
@@ -3259,10 +3272,12 @@ private:
                             [&rateA](float v) { rateA.store(v, std::memory_order_relaxed); });
                 addKnob(micro ? "DETUNE" : "DEPTH", 0.0, 100.0, depA.load() * 100.0, 55.0, "%", 0, acc,
                         [&depA](float v) { depA.store(v * 0.01f, std::memory_order_relaxed); });
+                if (&depA == &rigState.modDepth) genericKnobs.back()->bindMidi(audioEngine, rigState, MidiTarget::ModDepth, depA);
                 addKnob("TONE / RES", 0.0, 100.0, toneA.load() * 100.0, 60.0, "%", 0, acc,
                         [&toneA](float v) { toneA.store(v * 0.01f, std::memory_order_relaxed); });
                 addKnob("MIX", 0.0, 100.0, mixA.load() * 100.0, 50.0, "%", 0, acc,
                         [&mixA](float v) { mixA.store(v * 0.01f, std::memory_order_relaxed); });
+                if (&mixA == &rigState.modMix) genericKnobs.back()->bindMidi(audioEngine, rigState, MidiTarget::ModMix, mixA);
                 break;
             }
 
@@ -3316,8 +3331,10 @@ private:
 
                 addKnob("FEEDBACK", 0.0, 95.0, fbA.load() * 100.0, 42.0, "%", 0, acc,
                         [&fbA](float v) { fbA.store(v * 0.01f, std::memory_order_relaxed); });
+                if (&fbA == &rigState.delayFeedback) genericKnobs.back()->bindMidi(audioEngine, rigState, MidiTarget::DelayFeedback, fbA);
                 addKnob("MIX", 0.0, 100.0, mixA.load() * 100.0, 30.0, "%", 0, acc,
                         [&mixA](float v) { mixA.store(v * 0.01f, std::memory_order_relaxed); });
+                if (&mixA == &rigState.delayMix) genericKnobs.back()->bindMidi(audioEngine, rigState, MidiTarget::DelayMix, mixA);
                 addKnob("MOD", 0.0, 100.0, modA.load() * 100.0, 28.0, "%", 0, acc,
                         [&modA](float v) { modA.store(v * 0.01f, std::memory_order_relaxed); });
                 addKnob("SPREAD", 0.0, 100.0, spdA.load() * 100.0, 85.0, "%", 0, acc,
@@ -3407,6 +3424,7 @@ private:
                         [&preA](float v) { preA.store(v, std::memory_order_relaxed); });
                 addKnob("DECAY", 0.0, 100.0, decA.load() * 100.0, 58.0, "%", 0, acc,
                         [&decA](float v) { decA.store(v * 0.01f, std::memory_order_relaxed); });
+                if (&decA == &rigState.reverbDecay) genericKnobs.back()->bindMidi(audioEngine, rigState, MidiTarget::ReverbDecay, decA);
                 addKnob("TONE", 0.0, 100.0, toneA.load() * 100.0, 55.0, "%", 0, acc,
                         [&toneA](float v) { toneA.store(v * 0.01f, std::memory_order_relaxed); });
                 addKnob("MOD", 0.0, 100.0, modA.load() * 100.0, 35.0, "%", 0, acc,
@@ -3416,9 +3434,12 @@ private:
                             [&dripA](float v) { dripA.store(v * 0.01f, std::memory_order_relaxed); });
                 if (curEnum == static_cast<int>(ReverbMode::Shimmer) || curEnum == static_cast<int>(ReverbMode::Supernova)
                     || curEnum == static_cast<int>(ReverbMode::Codex))
+                {
                     addKnob("SHIM", 0.0, 100.0, shimA.load() * 100.0,
                             curEnum == static_cast<int>(ReverbMode::Supernova) ? 60.0 : 35.0, "%", 0, acc,
                             [&shimA](float v) { shimA.store(v * 0.01f, std::memory_order_relaxed); });
+                    if (&shimA == &rigState.reverbShimmer) genericKnobs.back()->bindMidi(audioEngine, rigState, MidiTarget::ReverbShimmer, shimA);
+                }
                 if (curEnum == static_cast<int>(ReverbMode::Shimmer))
                 {
                     addKnob("A/B BLEND", 0, 100, voices.balance.load() * 100, 24, "%", 0, acc,
@@ -3433,6 +3454,7 @@ private:
                 addKnob("MIX", 0.0, 100.0, mixA.load() * 100.0,
                         curEnum == static_cast<int>(ReverbMode::Supernova) ? 50.0 : 34.0, "%", 0, acc,
                         [&mixA](float v) { mixA.store(v * 0.01f, std::memory_order_relaxed); });
+                if (&mixA == &rigState.reverbMix) genericKnobs.back()->bindMidi(audioEngine, rigState, MidiTarget::ReverbMix, mixA);
                 if (curEnum == static_cast<int>(ReverbMode::Supernova) && !genericKnobs.empty())
                 {
                     genericKnobs.back()->setCustomTextFormatter(

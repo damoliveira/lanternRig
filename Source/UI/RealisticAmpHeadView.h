@@ -171,7 +171,7 @@ private:
  * - Preserves right-click exact numeric editor ("Edit value") and double-click reset!
  * - ZERO heap allocations in paint()!
  */
-class StudioHardwareKnob final : public juce::Slider
+class StudioHardwareKnob final : public juce::Slider, private juce::Timer
 {
 public:
     enum class Style
@@ -208,8 +208,59 @@ public:
 
     void mouseEnter(const juce::MouseEvent& e) override { hovering = true;  repaint(); juce::Slider::mouseEnter(e); }
     void mouseExit(const juce::MouseEvent& e)  override { hovering = false; repaint(); juce::Slider::mouseExit(e); }
+    ~StudioHardwareKnob() override { stopLearn(); }
+
+    void bindMidi(AudioEngine& engine, RigState& state, MidiTarget target,
+                  std::atomic<float>& parameter, double scale = 100.0)
+    {
+        if (target != midiTarget) stopLearn();
+        midi = &engine.getMidiController();
+        midiState = &state;
+        midiTarget = target;
+        midiParameter = &parameter;
+        midiScale = scale;
+        if (target == MidiTarget::None) stopTimer();
+        else startTimerHz(15);
+        repaint();
+    }
+
     void mouseDown(const juce::MouseEvent& e) override
     {
+        if (e.mods.isPopupMenu() && midiTarget != MidiTarget::None)
+        {
+            const auto cc = midi->getCcForTarget(midiTarget);
+            juce::PopupMenu menu;
+            menu.addSectionHeader(MidiControllerManager::getTargetDisplayName(midiTarget));
+            menu.addItem(1, "Editar valor", !customTextFormatter || bool(customDisplayToRaw));
+            menu.addItem(2, learning ? "Cancelar MIDI Learn" : "MIDI Learn (global)",
+                         learning || (midi->previewKnobCc() == -2 && !midi->isRawCcCaptureArmed()
+                         && !midi->isGlobalLearnMode() && midi->getArmedTarget() == MidiTarget::None));
+            if (cc >= 0) menu.addItem(3, "Desvincular CC " + juce::String(cc));
+            if (isDoubleClickReturnEnabled()) menu.addItem(4, "Restaurar valor inicial");
+            menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),
+                [safe = juce::Component::SafePointer<StudioHardwareKnob>(this), target = midiTarget, cc](int choice)
+                {
+                    if (!safe || safe->midiTarget != target) return;
+                    if (choice == 1) safe->editValue();
+                    if (choice == 2)
+                    {
+                        if (safe->learning) safe->stopLearn();
+                        else if (safe->midi->startKnobCapture())
+                        {
+                            safe->learning = true;
+                            safe->deadline = juce::Time::getMillisecondCounterHiRes() + 15000;
+                            safe->repaint();
+                        }
+                    }
+                    if (choice == 3 && safe->midi->getCcForTarget(target) == cc)
+                    {
+                        safe->midi->clearTargetMapping(target);
+                        safe->saveMidi();
+                    }
+                    if (choice == 4) safe->setValue(safe->getDoubleClickReturnValue(), juce::sendNotificationSync);
+                });
+            return;
+        }
         if (!e.mods.isPopupMenu() || (customTextFormatter && !customDisplayToRaw))
         {
             dragging = true;
@@ -217,6 +268,11 @@ public:
             juce::Slider::mouseDown(e);
             return;
         }
+        editValue();
+    }
+
+    void editValue()
+    {
         const auto currentText = customTextFormatter
             ? customTextFormatter(getValue()).trimCharactersAtEnd("% ")
             : juce::String(getValue(), decimals);
@@ -242,6 +298,19 @@ public:
             }), true);
     }
     void mouseUp(const juce::MouseEvent& e)    override { dragging = false; repaint(); juce::Slider::mouseUp(e); }
+
+    void paintOverChildren(juce::Graphics& g) override
+    {
+        if (midiTarget == MidiTarget::None || (!learning && linkedCc < 0)) return;
+        auto area = getLocalBounds().removeFromTop(15);
+        if (!learning) area = area.removeFromRight(43);
+        g.setColour(juce::Colour(0xff10191d));
+        g.fillRoundedRectangle(area.toFloat(), 4.0f);
+        g.setColour(learning ? juce::Colour(0xffffcb63) : juce::Colour(0xff70ebbe));
+        g.setFont(11.0f);
+        g.drawFittedText(learning ? juce::String("Mova o pedal") : "CC " + juce::String(linkedCc),
+                         area, juce::Justification::centred, 1);
+    }
 
     void paint(juce::Graphics& g) override
     {
@@ -507,6 +576,62 @@ private:
     int          decimals         { 1 };
     std::function<juce::String(double)> customTextFormatter;
     std::function<double(double)>       customDisplayToRaw;
+    MidiControllerManager* midi = nullptr;
+    RigState* midiState = nullptr;
+    MidiTarget midiTarget = MidiTarget::None;
+    std::atomic<float>* midiParameter = nullptr;
+    int linkedCc = -1;
+    double midiScale = 1.0, deadline = 0;
+    bool learning = false, confirming = false;
+
+    void stopLearn()
+    {
+        if (learning) midi->cancelKnobCapture();
+        learning = confirming = false;
+        repaint();
+    }
+
+    void saveMidi()
+    {
+        midiState->whammyMidiCc.store(midi->getCcForTarget(MidiTarget::WhammyTreadle));
+        midi->saveToDisk();
+    }
+
+    void timerCallback() override
+    {
+        if (!isShowing())
+        {
+            if (learning) stopLearn();
+            return;
+        }
+        const int current = midi->getCcForTarget(midiTarget);
+        if (current != linkedCc) { linkedCc = current; repaint(); }
+        if (current >= 0 && !dragging && !isMouseButtonDown())
+            setValue(midiParameter->load() * midiScale, juce::dontSendNotification);
+        if (!learning || confirming) return;
+        if (juce::Time::getMillisecondCounterHiRes() >= deadline) { stopLearn(); return; }
+        const int cc = midi->previewKnobCc();
+        if (cc == -2) { learning = false; repaint(); return; }
+        if (cc < 0) return;
+        confirming = true;
+        const auto old = midi->getMappingForCc(cc);
+        auto msg = "CC " + juce::String(cc) + " -> " + MidiControllerManager::getTargetDisplayName(midiTarget);
+        if (current >= 0 && current != cc) msg += "\nDesvincular CC " + juce::String(current);
+        for (auto t : {old.target, old.doubleTapTarget, old.longPressTarget})
+            if (t != MidiTarget::None) msg += "\nSubstituir " + MidiControllerManager::getTargetDisplayName(t);
+        juce::AlertWindow::showOkCancelBox(juce::MessageBoxIconType::QuestionIcon, "MIDI Learn global",
+            msg, "Vincular", "Cancelar", this, juce::ModalCallbackFunction::create(
+                [safe = juce::Component::SafePointer<StudioHardwareKnob>(this), cc, target = midiTarget](int result)
+                {
+                    if (!safe || !safe->learning || safe->midiTarget != target) return;
+                    if (result && safe->midi->previewKnobCc() == cc)
+                    {
+                        safe->midi->setMapping(cc, target);
+                        safe->saveMidi();
+                    }
+                    safe->stopLearn();
+                }));
+    }
     bool         hovering         { false };
     bool         dragging         { false };
 };
@@ -678,6 +803,8 @@ public:
         };
 
         const bool isB = (slotId == AmpSlotId::AmpB);
+        knobs[0]->bindMidi(audioEngine, rigState, mode == AmpMode::NAM ? MidiTarget::None
+            : (isB ? MidiTarget::AmpBGain : MidiTarget::AmpGain), isB ? rigState.ampBGain : rigState.ampGain, 10.0);
         if (mode == AmpMode::NAM)
         {
             cfg(0, "INPUT",  -18.0, 18.0, (isB ? rigState.namBInputDb  : rigState.namInputDb).load(),  0.0, " dB", 1);
