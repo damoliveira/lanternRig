@@ -43,6 +43,8 @@
 #include <stdexcept>
 #include <thread>
 
+std::unique_ptr<nam::DSP> loadReferenceA2(const std::filesystem::path& file);
+
 namespace
 {
 using namespace worship;
@@ -110,6 +112,71 @@ void compareNam(const juce::File& file)
     std::cout << file.getFileName() << " fullRig=" << amp.isFullRigActive()
               << " peakError=" << peak << " relativeRMS=" << std::sqrt(residual / signal) << std::endl;
     check(signal > 0 && std::isfinite(signal) && residual < 1.e-10 * signal, "NAM null test failed");
+}
+
+void compareA2(const juce::File& file, bool benchmark)
+{
+    juce::ScopedNoDenormals noDenormals;
+    check(file.existsAsFile(), "NAM A2 file not found");
+    const auto path = std::filesystem::path(file.getFullPathName().toWideCharPointer());
+    auto original = loadReferenceA2(path);
+    auto current = nam::get_dsp(path);
+    check(original && current && current->NumInputChannels() == 1 && current->NumOutputChannels() == 1,
+          "Expected a mono NAM A2");
+    const double rate = current->GetExpectedSampleRate();
+    check(std::isfinite(rate) && rate > 1000, "NAM A2 needs a valid sample rate");
+    std::array<double, 512> input {}, a {}, b {};
+    auto* in = input.data();
+    auto* outA = a.data();
+    auto* outB = b.data();
+    for (const int size : { 64, 128, 256, 512 })
+    {
+        original->Reset(rate, size);
+        current->Reset(rate, size);
+        double peak = 0, residual = 0, energy = 0;
+        const int blocks = benchmark ? 96000 / size : size;
+        std::vector<double> before(blocks), after(blocks);
+        int pos = 0;
+        for (int block = -16; block < blocks; ++block)
+        {
+            // Odd stride visits each length 1..size once for these power-of-two capacities.
+            const int n = benchmark || block < 0 ? size : 1 + (73 * block) % size;
+            for (int i = 0; i < n; ++i, ++pos)
+            {
+                const double t = juce::MathConstants<double>::twoPi * pos / rate;
+                input[i] = block < 0 ? 0.0 : ((pos % 1499 == 0) ? 0.8
+                    : 0.10 * std::sin(110 * t) + 0.04 * std::sin(597.3 * t) + 0.01 * std::sin(4250 * t));
+            }
+            const auto run = [&](nam::DSP& engine, double** out)
+            {
+                const auto start = juce::Time::getHighResolutionTicks();
+                engine.process(&in, out, n);
+                return 1.e6 * juce::Time::highResolutionTicksToSeconds(juce::Time::getHighResolutionTicks() - start);
+            };
+            double ta, tb;
+            if (block % 2) { ta = run(*original, &outA); tb = run(*current, &outB); }
+            else { tb = run(*current, &outB); ta = run(*original, &outA); }
+            if (block >= 0) { before[block] = ta; after[block] = tb; }
+            for (int i = 0; i < n; ++i)
+            {
+                const double delta = a[i] - b[i];
+                peak = std::max(peak, std::abs(delta));
+                residual += delta * delta;
+                energy += a[i] * a[i];
+            }
+        }
+        std::cout << file.getFileName() << " frames=" << size << " peak=" << peak
+                  << " relative=" << std::sqrt(residual / energy);
+        if (benchmark)
+        {
+            std::sort(before.begin(), before.end());
+            std::sort(after.begin(), after.end());
+            std::cout << " median_us=" << before[blocks / 2] << "/" << after[blocks / 2]
+                      << " p95_us=" << before[blocks * 95 / 100] << "/" << after[blocks * 95 / 100];
+        }
+        std::cout << std::endl;
+        check(energy > 0 && std::isfinite(energy) && residual == 0, "NAM A2 differs from the original core");
+    }
 }
 
 void namProfile(const juce::File& file)
@@ -2326,11 +2393,11 @@ void hexRegression()
 
 // Offline DSP path, without a driver, GUI, disk access or model loading in
 // the timed interval. Keep host buffer sizes independent of the pitch hop.
-void benchmarkShimmerChain(const juce::File& model)
+void benchmarkShimmerChain(const juce::File& model, int rate)
 {
     juce::ScopedNoDenormals noDenormals;
-    constexpr int rate = 48000;
     check(model.existsAsFile(), "Provide a mono 48 kHz NAM file");
+    check(rate == 44100 || rate == 48000 || rate == 96000, "Use 44100, 48000 or 96000 Hz");
     for (int n : {64, 128, 256})
     {
         RigState state;
@@ -2376,7 +2443,7 @@ void benchmarkShimmerChain(const juce::File& model)
         std::vector<double> total(blocks), pitch(blocks), nam(blocks);
         double energy = 0;
         const auto us = [](juce::int64 ticks) { return 1.0e6 * juce::Time::highResolutionTicksToSeconds(ticks); };
-        constexpr int warmup = 48128; // Same input history for all buffer sizes.
+        const int warmup = ((rate + 255) / 256) * 256; // Same input history for all buffer sizes.
         for (int b = -(warmup / n); b < blocks; ++b)
         {
             for (int i = 0; i < n; ++i)
@@ -2404,8 +2471,9 @@ void benchmarkShimmerChain(const juce::File& model)
             limiter.processStereo(l.data(), r.data(), n);
             const auto end = juce::Time::getHighResolutionTicks();
             if (b < 0) continue;
-            check(amp.isNamCurrentlyActive() && !state.namRateMismatch && reverb.isShimmerCurrentlyActive(),
-                  "Benchmark requires active native NAM and Shimmer");
+            check(amp.isNamCurrentlyActive() && reverb.isShimmerCurrentlyActive()
+                  && state.namRateMismatch.load() == (rate != 48000),
+                  "Benchmark requires an active 48 kHz NAM and Shimmer");
             total[b] = us(end - start);
             nam[b] = us(ampEnd - ampStart);
             pitch[b] = us(reverbEnd - reverbStart);
@@ -2413,6 +2481,7 @@ void benchmarkShimmerChain(const juce::File& model)
         }
         check(std::isfinite(energy) && energy > 0, "Invalid chain signal");
         std::cout << "Model=" << model.getFileName() << " fullRig=" << amp.isFullRigActive()
+                  << " host_hz=" << rate << " resampled=" << state.namRateMismatch.load()
                   << " buffer=" << n << " deadline_us=" << 1.e6 * n / rate
                   << " rms=" << std::sqrt(energy / (2 * n * blocks)) << std::endl;
         const auto report = [blocks](const char* label, std::vector<double>& times)
@@ -3165,7 +3234,11 @@ void testDsp()
 }
 }
 
+#if JUCE_WINDOWS && defined(_MSC_VER)
+int wmain(int argc, wchar_t** argv)
+#else
 int main(int argc, char** argv)
+#endif
 {
     if (argc == 4 && juce::String(argv[1]) == "ir-align")
     {
@@ -3179,19 +3252,28 @@ int main(int argc, char** argv)
     }
     try
     {
-        if (argc == 3 && juce::String(argv[1]) == "perf-shimmer")
+        const auto namPath = [argv]
         {
-            benchmarkShimmerChain(juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]));
+            return juce::File::getCurrentWorkingDirectory().getChildFile(juce::String(argv[2]));
+        };
+        if (argc == 3 && (juce::String(argv[1]) == "nam-a2" || juce::String(argv[1]) == "perf-nam"))
+        {
+            compareA2(namPath(), juce::String(argv[1]) == "perf-nam");
+            return 0;
+        }
+        if ((argc == 3 || argc == 4) && juce::String(argv[1]) == "perf-shimmer")
+        {
+            benchmarkShimmerChain(namPath(), argc == 4 ? juce::String(argv[3]).getIntValue() : 48000);
             return 0;
         }
         if (argc == 3 && juce::String(argv[1]) == "nam-profile")
         {
-            namProfile(juce::File(argv[2]));
+            namProfile(namPath());
             return 0;
         }
         if (argc == 3 && juce::String(argv[1]) == "nam")
         {
-            const auto path = juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]);
+            const auto path = namPath();
             if (path.isDirectory())
             {
                 const auto files = path.findChildFiles(juce::File::findFiles, true, "*.nam");
@@ -3441,7 +3523,7 @@ int main(int argc, char** argv)
             renderCodex(juce::File(argv[2]), juce::File(argv[3]));
             return 0;
         }
-        const juce::String test = argc == 2 ? argv[1] : "";
+        const auto test = argc == 2 ? juce::String(argv[1]) : juce::String();
         if (test == "perf-reverb") benchmarkReverbs();
         else if (test == "presets") presets();
         else if (test == "pog") pog();

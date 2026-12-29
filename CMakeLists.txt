@@ -67,6 +67,13 @@ file(GLOB NAM_CORE_SOURCES_SUB
     "${neuralampmodelercore_SOURCE_DIR}/NAM/*/*.cpp"
 )
 
+# The wrapper includes the pinned implementation and specialises just its
+# eight-channel layer. Never edit the downloaded dependency in place.
+if(MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    list(REMOVE_ITEM NAM_CORE_SOURCES_SUB "${neuralampmodelercore_SOURCE_DIR}/NAM/wavenet/a2_fast.cpp")
+    list(APPEND NAM_CORE_SOURCES_SUB Source/DSP/NamA2.cpp)
+endif()
+
 add_library(nam_core STATIC
     ${NAM_CORE_SOURCES_TOP}
     ${NAM_CORE_SOURCES_SUB}
@@ -344,6 +351,7 @@ if(BUILD_TESTING)
     juce_generate_juce_header(LanternRigTests)
     target_sources(LanternRigTests PRIVATE
         Tests/Regression.cpp
+        Tests/NamA2Reference.cpp
         Source/Audio/MidiControllerManager.cpp
         Source/DSP/ParallelCompressor.cpp
         Source/DSP/WahSection.cpp
@@ -368,6 +376,9 @@ if(BUILD_TESTING)
         JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0 JUCE_STRICT_REFCOUNTEDPOINTER=1 NOMINMAX WIN32_LEAN_AND_MEAN)
     if(MSVC)
         target_compile_options(LanternRigTests PRIVATE /utf-8 /fp:precise)
+        # Match the original nam_core math and instruction set in the reference.
+        set_source_files_properties(Tests/NamA2Reference.cpp PROPERTIES
+            COMPILE_OPTIONS "$<$<CONFIG:Release>:/O2;/Oi;/Ot;/arch:AVX2;/fp:fast;/GL>")
     endif()
     target_link_libraries(LanternRigTests PRIVATE
         nam_core signalsmith-stretch juce::juce_dsp juce::juce_audio_formats juce::juce_gui_basics juce::juce_recommended_config_flags)
@@ -375,7 +386,12 @@ if(BUILD_TESTING)
         "${neuralampmodelercore_SOURCE_DIR}/example_models/slimmable_container.nam")
     add_test(NAME LanternRig.nam-profile COMMAND LanternRigTests nam-profile
         "${neuralampmodelercore_SOURCE_DIR}/example_models/slimmable_container.nam")
-    set_tests_properties(LanternRig.nam LanternRig.nam-profile PROPERTIES TIMEOUT 30)
+    add_test(NAME LanternRig.nam-a2 COMMAND LanternRigTests nam-a2
+        "${neuralampmodelercore_SOURCE_DIR}/example_models/A2.nam")
+    add_test(NAME LanternRig.nam-a2-profile COMMAND LanternRigTests nam-profile
+        "${neuralampmodelercore_SOURCE_DIR}/example_models/A2.nam")
+    set_tests_properties(LanternRig.nam LanternRig.nam-profile LanternRig.nam-a2
+        LanternRig.nam-a2-profile PROPERTIES TIMEOUT 30)
     foreach(suite IN ITEMS presets topology dsp transitions reverb codex codex-controls pog cab)
         add_test(NAME LanternRig.${suite} COMMAND LanternRigTests ${suite})
         set_tests_properties(LanternRig.${suite} PROPERTIES TIMEOUT 30)

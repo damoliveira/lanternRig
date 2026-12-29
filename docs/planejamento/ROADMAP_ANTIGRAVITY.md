@@ -42,6 +42,7 @@ As verificações de desempenho e escuta abaixo acompanham as entregas.
 
 ## Ponto de retomada
 
+- O NAM A2 de oito canais ganhou uma rotina AVX2 para Windows x64. Os testes abaixo cobrem a saída contra o motor original e a conversão de taxa. Próxima verificação com a MK300 em 44,1 kHz e 64 amostras, usando o relatório de áudio durante trocas de cena. Na cadeia medida, o Shimmer agora ocupa mais tempo que o NAM.
 - A primeira otimização dos reverbs em `e8493af` preservou a saída dos nove modos amostra por amostra em relação a `1743b55`. A etapa seguinte distribuiu o processamento das vozes do Shimmer e mediu a cadeia com NAM. Falta validar a escuta e os picos com guitarra, interface física e trocas de cena.
 - LIB agora recusa nomes repetidos em criação e duplicação. Importar um banco com nome existente cria uma cópia numerada. A biblioteca é lida uma vez após a gravação do banco completo. Worship e Gospel Groove também têm proteção contra renomeação no motor. Live Setlist continua editável.
 - Verificação manual pendente na CHAIN com a área de transferência do Windows. Repetir HE-02 e conferir os acentos em ASSIGN, LIB e Audio. O teste `text-focus` cobre seleção, exclusão e navegação sem escrever na área de transferência.
@@ -73,15 +74,38 @@ $ctest = Join-Path (Split-Path $cmake) ctest.exe
 if ($LASTEXITCODE) { throw "Falha nos testes" }
 & ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe text-focus
 & ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe perf-reverb
+& ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe nam Models
+& ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe nam-a2 "Models/94 Match C30 A 3 MV30.nam"
+& ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe perf-nam "Models/94 Match C30 A 3 MV30.nam"
 & ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe perf-shimmer "Models/94 Match C30 A 3 MV30.nam"
+& ./build/LanternRigTests_artefacts/Release/LanternRigTests.exe perf-shimmer "Models/94 Match C30 A 3 MV30.nam" 44100
 git diff --check
 ```
+
+### NAM A2 de oito canais
+
+`Source/DSP/NamA2.cpp` especializa a convolução e a ligação residual 8 × 8 do NeuralAmpModelerCore v0.6.2. Mantém os pesos completos, o histórico, a ativação e a saída do modelo. O A2 Lite e as demais arquiteturas continuam no caminho original. Ao atualizar o NAM ou o Eigen 3.4.0, revisar o layout das matrizes e a ordem das somas antes de aceitar qualquer diferença de áudio.
+
+`nam-a2` compara cada amostra com uma cópia do A2 original compilada apenas nos testes. Alterna blocos de 1 até a capacidade configurada, cobrindo 64, 128, 256 e 512 amostras. O CTest usa o arquivo A2.nam da dependência. O teste `nam-a2-profile` verifica a conversão para 44,1 e 96 kHz. O comando `nam Models` compara o caminho de áudio do aplicativo com o motor vinculado para todas as capturas da pasta.
+
+Na validação local, as 30 capturas A2 deram diferença zero contra o motor original nas 120 combinações de captura e capacidade. As 31 capturas da pasta Models passaram pelo teste de integração do amplificador. A suíte Release passou nos 13 testes.
+
+Tempos em µs com o modelo 94 Match C30 A 3 MV30 a 48 kHz no Ryzen 7 5800H, em Release. O comparativo `perf-nam` alternou a ordem dos motores a cada bloco, usando o mesmo sinal sintético em cinco rodadas. Os valores centrais das cinco rodadas aparecem como original → otimizado.
+
+| Amostras | NAM, mediana | NAM, percentil 95 |
+| ---: | ---: | ---: |
+| 64 | 208,6 → 38,5 | 245,0 → 48,8 |
+| 128 | 304,1 → 58,8 | 466,2 → 95,2 |
+| 256 | 610,9 → 119,0 | 889,1 → 181,8 |
+| 512 | 1.359,9 → 277,5 | 1.836,9 → 394,1 |
+
+Na cadeia com Shimmer, três rodadas separadas de cada versão a 48 kHz deram medianas de 240,7 → 110,5 µs em 64 amostras, 414,3 → 205,0 µs em 128 e 789,4 → 427,0 µs em 256. O RMS exibido foi 0,25626 em todas. Houve picos isolados acima do prazo nas duas versões, inclusive 31,6 ms em 128 amostras na versão otimizada. O ensaio mede tempo de parede, sujeito à carga do sistema. Em uma rodada a 44,1 kHz com 64 amostras, a cadeia atingiu 214,4 µs no percentil 95 e 536,5 µs no máximo. Falta medir ao vivo com driver e guitarra.
 
 ### Shimmer em uma cadeia com NAM
 
 Ao iniciar com alturas diferentes, o Shimmer adianta o relógio de análise da voz B em meia janela de avanço (3 ms) usando silêncio. A saída desse trecho é descartada. As vozes recebem o mesmo intervalo de áudio real e mantêm a janela de análise de 32 ms. Em uníssono, as duas iniciam alinhadas. O alinhamento é escolhido ao iniciar ou sair do repouso para evitar reinicializações durante uma nota.
 
-O comando `perf-shimmer` aceita o caminho de um NAM mono nativo de 48 kHz. Mede seis segundos após 48.128 amostras de aquecimento, sem interface gráfica ou driver. A cadeia usa sinal sintético, entrada, gate, BB, NAM, gabinete quando aplicável, chorus, delay dual, Shimmer, EQ global e limitador. O modelo local acima inclui gabinete, então o bloco de gabinete foi ignorado.
+O comando `perf-shimmer` aceita o caminho de um NAM mono nativo de 48 kHz e a taxa opcional do sistema (44100, 48000 ou 96000). Mede seis segundos após aproximadamente um segundo de aquecimento, sem interface gráfica ou driver. A cadeia usa sinal sintético, entrada, gate, BB, NAM, gabinete quando aplicável, chorus, delay dual, Shimmer, EQ global e limitador. O modelo local acima inclui gabinete, então o bloco de gabinete foi ignorado.
 
 Comparação com `e8493af` no Ryzen 7 5800H em Release. As versões receberam o mesmo áudio após o delay, alternando a ordem de execução a cada bloco. A tabela mostra a mediana de cinco rodadas em µs, antes → depois. O percentil 95 indica o tempo dentro do qual 95% dos blocos terminaram.
 
